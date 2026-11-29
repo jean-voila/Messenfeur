@@ -35,6 +35,8 @@ type session struct {
 	SeqID    int64                         `json:"seq_id,omitempty"`
 	SeqTime  int64                         `json:"seq_time_ms,omitempty"`
 	State    json.RawMessage               `json:"state,omitempty"`
+	// The request limiter's recent history, so a restart does not reset it.
+	Limits *limiterState `json:"limits,omitempty"`
 }
 
 type client struct {
@@ -62,6 +64,23 @@ type client struct {
 	// Profile ids (IGIDs) of the people seen in threads, by messaging FBID: blocking and
 	// group membership take them.
 	igids map[string]string
+
+	stickers stickerCache
+
+	// Every request to Instagram goes through it.
+	limiter *limiter
+	// inbox: what the person has paged through, and the threads whose latest messages the
+	// core already has (thread id → time of its latest stored message, ms).
+	inboxMu    sync.Mutex
+	cursors    map[string]*folderCursor
+	known      map[string]int64
+	background context.Context
+}
+
+// folderCursor is where the next page of a mailbox folder starts.
+type folderCursor struct {
+	next string
+	more bool
 }
 
 // threadRef keeps the identifiers a thread is addressed by in different requests.
@@ -77,9 +96,18 @@ func newClient(config clientConfig, emitter emitter) *client {
 		session: config.Session,
 		threads: map[string]*threadRef{},
 		igids:   map[string]string{},
+		limiter: newLimiter(),
+		cursors: map[string]*folderCursor{},
+		known:   map[string]int64{},
 	}
 	if config.Session != nil {
 		c.device = config.Session.Device
+		c.limiter.restore(config.Session.Limits)
+	}
+	c.limiter.onPause = func(until time.Time, reason string) {
+		c.log.Warn().Time("until", until).Str("reason", reason).Msg("Paused requests to Instagram")
+		c.emitter.emit(map[string]any{"type": "paused", "until_ms": until.UnixMilli(), "reason": reason})
+		c.saveSession()
 	}
 	return c
 }
@@ -90,11 +118,47 @@ func (c *client) close() {
 	c.stopLocked()
 }
 
+// requestCost is how many requests to Instagram a method makes, and whether it waits for
+// the limiter. Signing in and out is counted but never held back.
+func requestCost(method string) (cost int, wait bool) {
+	switch method {
+	case "login.submit", "logout":
+		return 1, false
+	case "login.cancel", "disconnect", "reconnect":
+		return 0, false
+	case "connect":
+		return 3, true
+	case "mark_read", "send_media", "share.load":
+		return 2, true
+	default:
+		return 1, true
+	}
+}
+
+// limited runs a method through the limiter and lets it learn from Instagram's answer.
+func (c *client) limited(ctx context.Context, method string, run func() (any, error)) (any, error) {
+	cost, wait := requestCost(method)
+	if wait {
+		if err := c.limiter.wait(ctx, interactive, cost); err != nil {
+			return nil, err
+		}
+	} else if cost > 0 {
+		c.limiter.record(cost)
+	}
+	result, err := run()
+	c.limiter.observe(err)
+	return result, err
+}
+
 // callData runs a method that carries bytes as well as JSON parameters.
 func (c *client) callData(method string, params, data []byte) (any, error) {
 	// Uploads of long videos on slow networks take time.
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
 	defer cancel()
+	return c.limited(ctx, method, func() (any, error) { return c.callDataMethod(ctx, method, params, data) })
+}
+
+func (c *client) callDataMethod(ctx context.Context, method string, params, data []byte) (any, error) {
 	switch method {
 	case "send_media":
 		var request mediaRequest
@@ -116,6 +180,10 @@ func (c *client) call(method string, params []byte) (any, error) {
 		// minutes, and the service's polling must outlive each call.
 		ctx = context.Background()
 	}
+	return c.limited(ctx, method, func() (any, error) { return c.callMethod(ctx, method, params) })
+}
+
+func (c *client) callMethod(ctx context.Context, method string, params []byte) (any, error) {
 	switch method {
 	case "login.submit":
 		var input map[string]string
@@ -126,7 +194,16 @@ func (c *client) call(method string, params []byte) (any, error) {
 	case "login.cancel":
 		return c.loginCancel(ctx)
 	case "connect":
-		return c.connect(ctx)
+		var request struct {
+			// Threads whose latest messages the core has: thread id → time of the latest.
+			Known map[string]int64 `json:"known"`
+		}
+		_ = json.Unmarshal(params, &request)
+		return c.connect(ctx, request.Known)
+	case "inbox.more":
+		return c.loadMoreThreads(ctx, "INBOX")
+	case "requests.load":
+		return c.loadMoreThreads(ctx, "PENDING")
 	case "reconnect":
 		c.lock.Lock()
 		messaging := c.messaging
@@ -149,6 +226,19 @@ func (c *client) call(method string, params []byte) (any, error) {
 			return nil, withKind(errorInvalid, err)
 		}
 		return c.sendText(ctx, request.Thread, request.Text, request.OTID, request.ReplyTo)
+	case "send_sticker":
+		var request struct {
+			Thread  string `json:"thread"`
+			Sticker string `json:"sticker"`
+			OTID    string `json:"otid"`
+			ReplyTo string `json:"reply_to,omitempty"`
+		}
+		if err := json.Unmarshal(params, &request); err != nil {
+			return nil, withKind(errorInvalid, err)
+		}
+		return c.sendSticker(ctx, request.Thread, request.Sticker, request.OTID, request.ReplyTo)
+	case "stickers.tray":
+		return c.stickerTray(ctx)
 	case "mark_read":
 		var request struct {
 			Thread      string `json:"thread"`
@@ -169,6 +259,20 @@ func (c *client) call(method string, params []byte) (any, error) {
 			return nil, withKind(errorInvalid, err)
 		}
 		return c.messagesBefore(ctx, request.Thread, request.Before, request.Count)
+	case "share.redirect":
+		var request struct {
+			URL string `json:"url"`
+		}
+		if err := json.Unmarshal(params, &request); err != nil {
+			return nil, withKind(errorInvalid, errors.New("invalid share request"))
+		}
+		return redirectShare(ctx, request.URL)
+	case "share.load":
+		var request shareTarget
+		if err := json.Unmarshal(params, &request); err != nil {
+			return nil, withKind(errorInvalid, errors.New("invalid share request"))
+		}
+		return c.loadShare(ctx, request)
 	case "users.search":
 		var request struct {
 			Query string `json:"query"`
@@ -302,7 +406,11 @@ func (c *client) newInstameow(cookieJar *cookies.Cookies) *instameow.Client {
 
 // saveSession publishes the session so the core stores it.
 func (c *client) saveSession() {
+	limits := c.limiter.snapshot()
 	c.sessionMu.Lock()
+	if c.session != nil {
+		c.session.Limits = limits
+	}
 	data, err := json.Marshal(c.session)
 	empty := c.session == nil
 	c.sessionMu.Unlock()
@@ -332,9 +440,15 @@ func (c *client) stopLocked() {
 
 // connect starts messaging for the stored session: loads the inbox, publishes it, then
 // keeps the real-time stream open in the background.
-func (c *client) connect(ctx context.Context) (any, error) {
+func (c *client) connect(ctx context.Context, known map[string]int64) (any, error) {
 	c.lock.Lock()
 	defer c.lock.Unlock()
+	c.inboxMu.Lock()
+	c.known = map[string]int64{}
+	for thread, latest := range known {
+		c.known[thread] = latest
+	}
+	c.inboxMu.Unlock()
 	return c.connectLocked(ctx)
 }
 
@@ -369,12 +483,19 @@ func (c *client) connectLocked(ctx context.Context) (any, error) {
 	}
 	c.sessionMu.Unlock()
 	c.saveSession()
-	withoutPreview := c.publishMailbox(mailbox)
-
+	// Like the official app: the first page of the inbox, then the real-time stream. Older
+	// conversations load when the person scrolls to them; previews are fetched only for
+	// conversations that changed since the core last saw them.
+	stale := c.publishMailbox(mailbox)
+	page := mailbox.ThreadsByFolder.PageInfo
 	background, cancel := context.WithCancel(context.Background())
+	c.inboxMu.Lock()
+	c.cursors = map[string]*folderCursor{"INBOX": {next: page.EndCursor, more: page.HasNextPage && page.EndCursor != ""}}
+	c.background = background
+	c.inboxMu.Unlock()
 	c.cancel = cancel
 	go messaging.Connect(background)
-	go c.backfillThreads(background, messaging, mailbox.ThreadsByFolder.PageInfo, withoutPreview)
+	go c.fillPreviews(background, messaging, stale)
 	return account, nil
 }
 

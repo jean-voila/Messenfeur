@@ -422,8 +422,9 @@ impl Store {
             return Ok(false);
         };
         let mut changed = false;
-        if current.body != from_service.body || current.reply_to != from_service.reply_to {
-            let body = &from_service.body;
+        let merged = from_service.body.clone().merged_with_local(&current.body);
+        if current.body != merged || current.reply_to != from_service.reply_to {
+            let body = &merged;
             let (body_kind, body_text) = rows::body_to_row(body);
             let preview = body.preview();
             self.connection.execute(
@@ -481,8 +482,10 @@ impl Store {
     }
 
     fn insert_attachments(&self, id: &MessageId, body: &MessageBody) -> Result<()> {
-        let MessageBody::Media { attachments, .. } = body else {
-            return Ok(());
+        let attachments = match body {
+            MessageBody::Media { attachments, .. } => attachments.as_slice(),
+            MessageBody::Ephemeral { media: Some(media), .. } => std::slice::from_ref(media),
+            _ => return Ok(()),
         };
         let mut insert = self.connection.prepare_cached(
             "INSERT INTO attachments
@@ -599,16 +602,59 @@ impl Store {
         message.reactions = reactions
             .query_map([message.id.as_str()], rows::reaction_from_row)?
             .collect::<rusqlite::Result<_>>()?;
-        if let messenfeur_model::MessageBody::Media { attachments, .. } = &mut message.body {
-            let mut statement = self.connection.prepare_cached(
+        let stored = |connection: &Connection| -> Result<Vec<messenfeur_model::Attachment>> {
+            let mut statement = connection.prepare_cached(
                 "SELECT mime_type, file_name, size_bytes, width, height, duration_ms, local_uri, remote_ref, preview_ref, kind
                  FROM attachments WHERE message_id = ?1 ORDER BY position",
             )?;
-            *attachments = statement
+            Ok(statement
                 .query_map([message.id.as_str()], rows::attachment_from_row)?
-                .collect::<rusqlite::Result<_>>()?;
+                .collect::<rusqlite::Result<_>>()?)
+        };
+        match &mut message.body {
+            MessageBody::Media { attachments, .. } => *attachments = stored(&self.connection)?,
+            MessageBody::Ephemeral { media, .. } => *media = stored(&self.connection)?.into_iter().next(),
+            _ => {}
         }
         Ok(message)
+    }
+
+    /// For each conversation of the account, the time of its latest message known to the
+    /// service (sent or received), in milliseconds: what the transport need not fetch again.
+    pub fn latest_service_message_times(&self, account: &AccountId) -> Result<std::collections::HashMap<String, i64>> {
+        let mut statement = self.connection.prepare_cached(
+            "SELECT conversation_remote_id, max(sent_at_ms) FROM messages
+             WHERE account_id = ?1 AND remote_id IS NOT NULL GROUP BY conversation_remote_id",
+        )?;
+        let rows = statement.query_map([account.to_string()], |row| Ok((row.get::<_, String>(0)?, row.get::<_, i64>(1)?)))?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// Counts one opening of an ephemeral photo or video on this device and returns its media,
+    /// or `None` when it can no longer be opened. Once no openings are left, the reference to
+    /// the media is removed.
+    pub fn open_ephemeral(&self, id: &MessageId) -> Result<Option<messenfeur_model::Attachment>> {
+        let Some(message) = self.message(id)? else {
+            return Err(StoreError::NotFound(id.0.clone()));
+        };
+        if !message.body.can_open_ephemeral() {
+            return Ok(None);
+        }
+        let MessageBody::Ephemeral { video, view, media, views } = message.body else {
+            return Ok(None);
+        };
+        let views = views + 1;
+        let exhausted = view.allowed_views().is_some_and(|allowed| views >= allowed);
+        let body = MessageBody::Ephemeral { video, view, media: if exhausted { None } else { media.clone() }, views };
+        let (body_kind, body_text) = rows::body_to_row(&body);
+        self.connection.execute(
+            "UPDATE messages SET body_kind = ?2, body_text = ?3 WHERE id = ?1",
+            params![id.as_str(), body_kind, body_text],
+        )?;
+        if exhausted {
+            self.connection.execute("DELETE FROM attachments WHERE message_id = ?1", [id.as_str()])?;
+        }
+        Ok(media)
     }
 
     /// Moves an outgoing message forward. A state that would move it backwards is ignored,

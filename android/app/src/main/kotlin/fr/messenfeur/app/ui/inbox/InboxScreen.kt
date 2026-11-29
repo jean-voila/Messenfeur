@@ -40,6 +40,10 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.runtime.snapshotFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.material.icons.rounded.Archive
@@ -127,6 +131,16 @@ fun InboxScreen(
     val viewModel = viewModel { InboxViewModel(app.messenfeur, archived) }
     val state by viewModel.state.collectAsStateWithLifecycle()
     val listState = rememberLazyListState()
+    val loadingMore by viewModel.loadingMore.collectAsStateWithLifecycle()
+    // The end of the list asks the services for the next page, and nothing else does.
+    LaunchedEffect(listState, state.query, state.loading) {
+        if (state.loading || state.query.isNotBlank()) return@LaunchedEffect
+        snapshotFlow {
+            val layout = listState.layoutInfo
+            val last = layout.visibleItemsInfo.lastOrNull()?.index ?: -1
+            (layout.totalItemsCount > 0 && last >= layout.totalItemsCount - 3) to layout.totalItemsCount
+        }.distinctUntilChanged().collect { (atEnd, _) -> if (atEnd) viewModel.loadMore() }
+    }
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
     var actionsFor by remember { mutableStateOf<ConversationRef?>(null) }
     val snackbar = remember { SnackbarHostState() }
@@ -235,6 +249,17 @@ fun InboxScreen(
                     item(key = "recent-label") { SectionLabel(stringResource(R.string.inbox_recent)) }
                 }
                 conversationGroup(recent, onOpen, { actionsFor = it })
+                item(key = "loading-more") {
+                    AnimatedVisibility(
+                        visible = loadingMore,
+                        enter = fadeIn() + expandVertically(),
+                        exit = fadeOut() + shrinkVertically(),
+                    ) {
+                        Box(Modifier.fillMaxWidth().padding(vertical = 12.dp), contentAlignment = Alignment.Center) {
+                            LoadingIndicator(Modifier.size(36.dp))
+                        }
+                    }
+                }
             }
         }
     }

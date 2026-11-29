@@ -3,6 +3,9 @@ package fr.messenfeur.core
 import android.content.Context
 import fr.messenfeur.core.ffi.AccountRecord
 import fr.messenfeur.core.ffi.AccountStatus
+import fr.messenfeur.core.ffi.AttachmentRecord
+import fr.messenfeur.core.ffi.StickerPackRecord
+import fr.messenfeur.core.ffi.StickerRecord
 import fr.messenfeur.core.ffi.ContactRecord
 import fr.messenfeur.core.ffi.ConversationRef
 import fr.messenfeur.core.ffi.ConversationSummaryRecord
@@ -69,6 +72,8 @@ class Messenfeur private constructor(private val core: MessenfeurCore) {
     fun sharedContent(reference: ConversationRef, links: Boolean): Flow<List<MessageRecord>> =
         refreshedOn({ it is CoreChange.Conversation && it.reference == reference }) { core.sharedContent(reference, links) }
 
+    suspend fun loadInstagramShare(accountId: String, url: String) = io { core.loadInstagramShare(accountId, url) }
+
     suspend fun setMuted(reference: ConversationRef, muted: Boolean) = io { core.setMuted(reference, muted) }
 
     suspend fun leaveGroup(reference: ConversationRef) = io { core.leaveGroup(reference) }
@@ -98,6 +103,21 @@ class Messenfeur private constructor(private val core: MessenfeurCore) {
 
     suspend fun sendMedia(reference: ConversationRef, media: OutgoingMedia, replyTo: String? = null): MessageRecord =
         io { core.sendMedia(reference, media, replyTo) }
+
+    /** Loads the next page of older conversations; returns whether more remain. */
+    suspend fun loadMoreConversations(): Boolean = io { core.loadMoreConversations() }
+
+    /** Loads the first page of message requests from the services. */
+    suspend fun loadMessageRequests() = io { core.loadMessageRequests() }
+
+    /** The sticker packs the Instagram account can send. */
+    suspend fun instagramStickerTray(accountId: String): List<StickerPackRecord> = io { core.instagramStickerTray(accountId) }
+
+    suspend fun sendInstagramSticker(reference: ConversationRef, sticker: StickerRecord, replyTo: String? = null): MessageRecord =
+        io { core.sendInstagramSticker(reference, sticker, replyTo) }
+
+    /** Counts one opening of an ephemeral photo or video and returns it, or `null` if it is gone. */
+    suspend fun openEphemeral(messageId: String): AttachmentRecord? = io { core.openEphemeral(messageId) }
 
     /** Sets the account's reaction, or removes it with `null`. */
     suspend fun react(messageId: String, emoji: String?) = io { core.react(messageId, emoji) }

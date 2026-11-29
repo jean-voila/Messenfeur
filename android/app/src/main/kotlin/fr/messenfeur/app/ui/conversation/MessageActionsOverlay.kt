@@ -1,8 +1,11 @@
 package fr.messenfeur.app.ui.conversation
 
-import androidx.activity.compose.BackHandler
+import android.animation.ValueAnimator
+import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.MutableTransitionState
+import androidx.compose.animation.core.rememberTransition
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -30,6 +33,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -55,7 +59,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import fr.messenfeur.app.R
-import kotlinx.coroutines.launch
+import kotlinx.coroutines.CancellationException
 
 internal data class MessageAction(val icon: ImageVector, val label: String, val destructive: Boolean = false, val onClick: () -> Unit)
 
@@ -68,14 +72,22 @@ internal fun MessageActionsOverlay(
     currentReaction: String?,
     onReact: ((String) -> Unit)?,
     actions: List<MessageAction>,
+    visible: Boolean,
     onDismiss: () -> Unit,
+    onDismissed: () -> Unit,
 ) {
-    val appear = remember { Animatable(0f) }
-    val spatial = remember { Animatable(0f) }
-    val motion = MaterialTheme.motionScheme.defaultSpatialSpec<Float>()
-    LaunchedEffect(Unit) {
-        launch { spatial.animateTo(1f, motion) }
-        appear.animateTo(1f, tween(190))
+    val motion = MaterialTheme.motionScheme
+    val visibility = remember { MutableTransitionState(false) }.apply { targetState = visible }
+    val transition = rememberTransition(visibility, label = "Message actions")
+    val opacity by transition.animateFloat(transitionSpec = { motion.fastEffectsSpec() }, label = "Opacity") {
+        if (it) 1f else 0f
+    }
+    val position by transition.animateFloat(transitionSpec = { motion.defaultSpatialSpec() }, label = "Position") {
+        if (it) 1f else 0f
+    }
+    val back = remember { Animatable(0f) }
+    LaunchedEffect(visible, transition.currentState, transition.isRunning) {
+        if (!visible && !transition.currentState && !transition.isRunning) onDismissed()
     }
     val scrim = MaterialTheme.colorScheme.scrim.copy(alpha = 0.48f)
     val insets = WindowInsets.safeDrawing
@@ -88,10 +100,22 @@ internal fun MessageActionsOverlay(
     val rightInset = insets.getRight(density, layoutDirection) + margin
     val gap = with(density) { 6.dp.roundToPx() }
     val heading = stringResource(R.string.conversation_message_actions)
-    BackHandler(onBack = onDismiss)
+    val gestureMotion = ValueAnimator.areAnimatorsEnabled()
+    PredictiveBackHandler { events ->
+        if (visible) {
+            try {
+                events.collect { if (gestureMotion) back.snapTo(it.progress) }
+                onDismiss()
+            } catch (_: CancellationException) {
+                back.animateTo(0f, motion.fastSpatialSpec())
+            }
+        } else {
+            events.collect {}
+        }
+    }
     Box(Modifier.fillMaxSize().semantics { paneTitle = heading }) {
         Canvas(
-            Modifier.fillMaxSize().graphicsLayer { alpha = appear.value }
+            Modifier.fillMaxSize().graphicsLayer { alpha = (opacity * (1f - back.value)).coerceIn(0f, 1f) }
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,
@@ -108,23 +132,23 @@ internal fun MessageActionsOverlay(
         Layout(
             content = {
                 Box(Modifier.graphicsLayer {
-                    val progress = spatial.value
+                    val progress = position * (1f - back.value)
                     scaleX = 0.81f + 0.19f * progress
                     scaleY = scaleX
                     translationY = 16.dp.toPx() * (1f - progress)
                     transformOrigin = TransformOrigin(0.5f, 1f)
-                    alpha = appear.value
+                    alpha = (opacity * (1f - back.value)).coerceIn(0f, 1f)
                 }) {
-                    if (onReact != null) ReactionBar(currentReaction, onReact)
+                    if (onReact != null) ReactionBar(currentReaction) { if (visible) onReact(it) }
                 }
                 Box(Modifier.graphicsLayer {
-                    val progress = spatial.value
+                    val progress = position * (1f - back.value)
                     scaleX = 0.89f + 0.11f * progress
                     scaleY = scaleX
                     translationY = -12.dp.toPx() * (1f - progress)
                     transformOrigin = TransformOrigin(if (alignEnd) 0.85f else 0.15f, 0f)
-                    alpha = appear.value
-                }) { ActionMenu(actions) }
+                    alpha = (opacity * (1f - back.value)).coerceIn(0f, 1f)
+                }) { ActionMenu(actions, visible) }
             },
             modifier = Modifier.fillMaxSize(),
         ) { measurables, constraints ->
@@ -189,14 +213,14 @@ private fun ReactionBar(current: String?, onReact: (String) -> Unit) {
 }
 
 @Composable
-private fun ActionMenu(actions: List<MessageAction>) {
+private fun ActionMenu(actions: List<MessageAction>, visible: Boolean) {
     Surface(
         shape = MaterialTheme.shapes.large,
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
         shadowElevation = 8.dp,
     ) {
         Column(Modifier.widthIn(max = 252.dp).fillMaxWidth().verticalScroll(rememberScrollState()).padding(vertical = 6.dp)) {
-            actions.forEach { action -> ContextActionRow(action) }
+            actions.forEach { action -> ContextActionRow(action) { if (visible) action.onClick() } }
         }
     }
 }

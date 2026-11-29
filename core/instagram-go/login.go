@@ -137,6 +137,8 @@ func (c *client) loginSubmit(_ context.Context, input map[string]string) (any, e
 	c.sessionMu.Lock()
 	c.session = &session{Cookies: jar, Native: native, Device: c.device}
 	c.sessionMu.Unlock()
+	// A new session starts without the pause an ended one may have left.
+	c.limiter.clear()
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
 	account, err := c.connectLocked(ctx)

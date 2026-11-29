@@ -2,7 +2,7 @@
 
 use crate::types::{Message as IgMessage, Thread};
 use messenfeur_model::{
-    AccountId, Attachment, ContentKind, Conversation, ConversationKey, ConversationKind, Message, MessageBody, MessageId,
+    AccountId, Attachment, ContentKind, Conversation, EphemeralView, ConversationKey, ConversationKind, Message, MessageBody, MessageId,
     MessageState, Participant, Reaction, Sender,
 };
 
@@ -78,7 +78,12 @@ pub fn message_from_instagram(key: &ConversationKey, message: &IgMessage) -> Mes
     let body = if message.kind == "admin" {
         MessageBody::Notice { text: message.text.clone() }
     } else if message.kind == "ephemeral_image" || message.kind == "ephemeral_video" {
-        MessageBody::Ephemeral { video: message.kind == "ephemeral_video" }
+        MessageBody::Ephemeral {
+            video: message.kind == "ephemeral_video",
+            view: EphemeralView::from_code(&message.view_mode),
+            media: attachments.into_iter().next(),
+            views: 0,
+        }
     } else if !attachments.is_empty() {
         MessageBody::Media { attachments, caption: text }
     } else if let Some(text) = text {
@@ -146,9 +151,28 @@ mod tests {
         assert_eq!(messages[1].sender, Sender::Me);
         assert!(matches!(&messages[1].body, MessageBody::Media { attachments, .. }
             if attachments[0].kind == ContentKind::Sticker && attachments[0].mime_type == "image/webp"));
-        assert_eq!(messages[2].body, MessageBody::Ephemeral { video: false });
+        assert_eq!(messages[2].body, MessageBody::Ephemeral { video: false, view: EphemeralView::Once, media: None, views: 0 });
         assert!(matches!(&messages[3].body, MessageBody::Media { attachments, .. }
             if attachments[0].kind == ContentKind::Voice && attachments[0].duration_ms == Some(4200)));
+    }
+
+    #[test]
+    fn ephemeral_media_keeps_its_view_mode_and_picture() {
+        let key = ConversationKey::new(AccountId::new(Service::Instagram, "1"), "t");
+        let raven: IgMessage = serde_json::from_str(
+            r#"{"id":"mid.7","sender":"2","timestamp_ms":1,"kind":"ephemeral_video","view_mode":"replay",
+                "attachments":[{"kind":"video","url":"https://cdn.example/r.mp4","preview_url":"https://cdn.example/r.jpg","mime_type":"video/mp4"}]}"#,
+        )
+        .unwrap();
+        let MessageBody::Ephemeral { video, view, media, views } = message_from_instagram(&key, &raven).body else {
+            panic!("not ephemeral")
+        };
+        assert!(video);
+        assert_eq!(view, EphemeralView::Replay);
+        assert_eq!(views, 0);
+        let media = media.expect("media");
+        assert_eq!(media.kind, ContentKind::Video);
+        assert_eq!(media.remote_ref.as_deref(), Some("https://cdn.example/r.mp4"));
     }
 
     #[test]

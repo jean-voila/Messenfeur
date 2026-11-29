@@ -100,6 +100,9 @@ import fr.messenfeur.app.ui.common.style
 import fr.messenfeur.app.ui.compose.instagramResults
 import fr.messenfeur.app.ui.conversation.ContextActionsMenu
 import fr.messenfeur.app.ui.conversation.MediaViewer
+import fr.messenfeur.app.ui.conversation.labelRes
+import fr.messenfeur.core.ffi.InstagramShareLink
+import fr.messenfeur.core.ffi.instagramShareLink
 import fr.messenfeur.app.ui.conversation.MessageAction
 import fr.messenfeur.core.ffi.AttachmentRecord
 import fr.messenfeur.core.ffi.ContactRecord
@@ -119,7 +122,13 @@ import kotlinx.coroutines.launch
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun ConversationDetailsScreen(app: MessenfeurApp, reference: ConversationRef, onBack: () -> Unit, onLeft: () -> Unit) {
+fun ConversationDetailsScreen(
+    app: MessenfeurApp,
+    reference: ConversationRef,
+    onBack: () -> Unit,
+    onLeft: () -> Unit,
+    onOpenShare: (InstagramShareLink) -> Unit,
+) {
     val messenfeur = app.messenfeur
     val conversation by messenfeur.conversation(reference).collectAsStateWithLifecycle(initialValue = null)
     val context = LocalContext.current
@@ -277,7 +286,7 @@ fun ConversationDetailsScreen(app: MessenfeurApp, reference: ConversationRef, on
                     }
                 } else {
                     items(attachments.filter { it.kind == ContentKind.LINK }, span = { GridItemSpan(maxLineSpan) }) { attachment ->
-                        LinkRow(attachment)
+                        LinkRow(attachment, onOpenShare.takeIf { instagram })
                     }
                 }
             }
@@ -409,14 +418,18 @@ private fun MediaTile(attachment: AttachmentRecord, onOpen: () -> Unit) {
 }
 
 @Composable
-private fun LinkRow(attachment: AttachmentRecord) {
+private fun LinkRow(attachment: AttachmentRecord, onOpenShare: ((InstagramShareLink) -> Unit)?) {
+    val share = remember(attachment.remoteRef, onOpenShare != null) {
+        if (onOpenShare != null) attachment.remoteRef?.let(::instagramShareLink) else null
+    }
     val context = LocalContext.current
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier
             .fillMaxWidth()
             .clickable(enabled = attachment.remoteRef != null) {
-                attachment.remoteRef?.let { target ->
+                if (share != null && onOpenShare != null) onOpenShare(share)
+                else attachment.remoteRef?.let { target ->
                     try {
                         context.startActivity(Intent(Intent.ACTION_VIEW, target.toUri()))
                     } catch (_: ActivityNotFoundException) {
@@ -433,7 +446,7 @@ private fun LinkRow(attachment: AttachmentRecord) {
             }
         }
         Text(
-            attachment.fileName?.takeIf(String::isNotBlank) ?: stringResource(R.string.content_link),
+            attachment.fileName?.takeIf(String::isNotBlank) ?: stringResource(share?.kind?.labelRes ?: R.string.content_link),
             style = MaterialTheme.typography.bodyLarge,
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,

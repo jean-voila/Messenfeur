@@ -1,6 +1,14 @@
 package fr.messenfeur.app.ui.settings
 
 import android.content.Intent
+import androidx.compose.animation.animateContentSize
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.unit.IntSize
+import fr.messenfeur.designsystem.BubbleTextStyle
 import android.os.Build
 import android.os.PowerManager
 import android.provider.Settings
@@ -222,6 +230,8 @@ private fun TypographySettings(app: MessenfeurApp) {
     val typeface by app.preferences.typeface.collectAsStateWithLifecycle()
     val weight by app.preferences.fontWeight.collectAsStateWithLifecycle()
     Column(Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) {
+        BubblePreview()
+        HorizontalDivider(Modifier.padding(top = 4.dp, bottom = 8.dp))
         TypefaceChoice.entries.forEach { choice ->
             val label = stringResource(when (choice) {
                 TypefaceChoice.GoogleSansFlex -> R.string.typeface_google
@@ -253,9 +263,63 @@ private fun TypographySettings(app: MessenfeurApp) {
             },
             modifier = Modifier.semantics { contentDescription = weightLabel },
         )
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = androidx.compose.foundation.layout.Arrangement.SpaceBetween) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
             Text(stringResource(R.string.settings_font_light), style = MaterialTheme.typography.labelMedium)
             Text(stringResource(R.string.settings_font_bold), style = MaterialTheme.typography.labelMedium)
+        }
+    }
+}
+
+/**
+ * Two message bubbles drawn like the conversation draws them, in the typeface and weight being
+ * chosen: the theme follows the preferences, so the sample changes as the choice does.
+ */
+@Composable
+private fun BubblePreview() {
+    val colors = MaterialTheme.colorScheme
+    val large = 24.dp
+    val tail = 11.dp
+    val motion = MaterialTheme.motionScheme.defaultSpatialSpec<IntSize>()
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .padding(top = 6.dp, bottom = 10.dp)
+            .clip(MaterialTheme.shapes.large)
+            .background(colors.surfaceContainerLowest)
+            .padding(horizontal = 12.dp, vertical = 14.dp)
+            .animateContentSize(motion),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Text(
+            stringResource(R.string.settings_typography_preview),
+            style = MaterialTheme.typography.labelMedium,
+            color = colors.onSurfaceVariant,
+            modifier = Modifier.padding(start = 4.dp, bottom = 4.dp),
+        )
+        PreviewBubble(
+            text = stringResource(R.string.settings_typography_sample_received),
+            mine = false,
+            shape = RoundedCornerShape(topStart = large, topEnd = large, bottomEnd = large, bottomStart = tail),
+        )
+        PreviewBubble(
+            text = stringResource(R.string.settings_typography_sample_sent),
+            mine = true,
+            shape = RoundedCornerShape(topStart = large, topEnd = large, bottomEnd = tail, bottomStart = large),
+        )
+    }
+}
+
+@Composable
+private fun PreviewBubble(text: String, mine: Boolean, shape: Shape) {
+    val colors = MaterialTheme.colorScheme
+    Box(Modifier.fillMaxWidth(), contentAlignment = if (mine) Alignment.CenterEnd else Alignment.CenterStart) {
+        Surface(
+            color = if (mine) colors.primaryContainer else colors.surfaceContainerHighest,
+            contentColor = if (mine) colors.onPrimaryContainer else colors.onSurface,
+            shape = shape,
+            modifier = Modifier.padding(start = if (mine) 40.dp else 0.dp, end = if (mine) 0.dp else 40.dp),
+        ) {
+            Text(text, style = BubbleTextStyle, modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp))
         }
     }
 }

@@ -80,7 +80,7 @@ func mf_ig_call_data(handle C.uintptr_t, method *C.char, params *C.char, data *C
 func respond(client *client, name string, result any, err error) *C.char {
 	var response any
 	if err != nil {
-		if name != "login.submit" {
+		if name != "login.submit" && name != "share.load" && name != "share.redirect" {
 			client.log.Warn().Str("method", name).Err(err).Msg("Call failed")
 		}
 		response = map[string]any{"error": describeError(err)}

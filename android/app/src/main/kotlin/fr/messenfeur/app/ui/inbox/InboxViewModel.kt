@@ -37,7 +37,33 @@ data class InboxUiState(
 )
 
 @OptIn(ExperimentalCoroutinesApi::class, FlowPreview::class)
-class InboxViewModel(private val messenfeur: Messenfeur, archived: Boolean) : ViewModel() {
+class InboxViewModel(private val messenfeur: Messenfeur, private val archived: Boolean) : ViewModel() {
+
+    private var moreRemains = true
+
+    /** Older conversations are loading, after the list reached its end. */
+    val loadingMore = MutableStateFlow(false)
+
+    /**
+     * Loads older conversations from the services, one page at a time, as the official apps
+     * do when their list is scrolled to its end. Nothing is fetched otherwise.
+     */
+    fun loadMore() {
+        if (archived || !moreRemains || loadingMore.value) return
+        loadingMore.value = true
+        viewModelScope.launch {
+            try {
+                moreRemains = messenfeur.loadMoreConversations()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                // Not connected, or the request limit is reached: scrolling again retries.
+            } finally {
+                loadingMore.value = false
+            }
+        }
+    }
+
 
     private val flagUpdates = Mutex()
     private val _failures = MutableSharedFlow<Unit>(extraBufferCapacity = 1)

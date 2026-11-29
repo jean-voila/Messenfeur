@@ -333,3 +333,64 @@ fn secrets_edits_and_read_receipts() {
     store.remove_account(&ig.id).unwrap();
     assert_eq!(store.secret(&ig.id).unwrap(), None);
 }
+
+#[test]
+fn ephemeral_media_opens_as_often_as_its_mode_allows() {
+    let store = Store::open_in_memory(&KEY).unwrap();
+    let instagram = account(Service::Instagram, "1");
+    store.upsert_account(&instagram, 1).unwrap();
+    let conv = conversation(&instagram, "t", "Alice", 10);
+    store.upsert_conversation(&conv).unwrap();
+    let photo = Attachment {
+        kind: messenfeur_model::ContentKind::Photo,
+        mime_type: "image/jpeg".into(),
+        file_name: None,
+        size_bytes: None,
+        width: Some(720),
+        height: Some(1280),
+        duration_ms: None,
+        local_uri: None,
+        remote_ref: Some("https://cdn.example/raven.jpg".into()),
+        preview_ref: None,
+    };
+    let from_service = |view| Message {
+        body: MessageBody::Ephemeral { video: false, view, media: Some(photo.clone()), views: 0 },
+        sender: Sender::Participant("p".into()),
+        ..text(&conv.key, "e1", Some("mid.e1"), 20, "", MessageState::Received)
+    };
+    let id = MessageId("e1".into());
+    store.insert_message(&from_service(messenfeur_model::EphemeralView::Replay)).unwrap();
+    assert!(store.message(&id).unwrap().unwrap().body.can_open_ephemeral());
+
+    // First opening: the media comes back and one replay is left.
+    assert_eq!(store.open_ephemeral(&id).unwrap(), Some(photo.clone()));
+    assert!(store.message(&id).unwrap().unwrap().body.can_open_ephemeral());
+    // Second opening: the last one; the reference is removed.
+    assert_eq!(store.open_ephemeral(&id).unwrap(), Some(photo.clone()));
+    let opened = store.message(&id).unwrap().unwrap();
+    assert!(matches!(opened.body, MessageBody::Ephemeral { media: None, views: 2, .. }));
+    assert_eq!(store.open_ephemeral(&id).unwrap(), None);
+
+    // The service does not know: a new copy of the message does not reopen it.
+    store.refresh_message(&id, &from_service(messenfeur_model::EphemeralView::Replay)).unwrap();
+    assert!(!store.message(&id).unwrap().unwrap().body.can_open_ephemeral());
+}
+
+#[test]
+fn latest_service_message_times_skip_local_only_messages() {
+    let store = Store::open_in_memory(&KEY).unwrap();
+    let instagram = account(Service::Instagram, "1");
+    store.upsert_account(&instagram, 1).unwrap();
+    let a = conversation(&instagram, "a", "Alice", 10);
+    let b = conversation(&instagram, "b", "Bob", 10);
+    store.upsert_conversation(&a).unwrap();
+    store.upsert_conversation(&b).unwrap();
+    store.insert_message(&text(&a.key, "a1", Some("mid.1"), 100, "old", MessageState::Received)).unwrap();
+    store.insert_message(&text(&a.key, "a2", Some("mid.2"), 300, "new", MessageState::Sent)).unwrap();
+    // Not on the service yet: it says nothing about what the service has.
+    store.insert_message(&text(&a.key, "a3", None, 900, "queued", MessageState::Queued)).unwrap();
+    store.insert_message(&text(&b.key, "b1", None, 50, "queued", MessageState::Queued)).unwrap();
+    let times = store.latest_service_message_times(&instagram.id).unwrap();
+    assert_eq!(times.get("a"), Some(&300));
+    assert!(!times.contains_key("b"));
+}

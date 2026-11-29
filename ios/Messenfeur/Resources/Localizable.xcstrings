@@ -81,12 +81,42 @@
         }
       }
     },
+    "Cancel": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Annuler"
+          }
+        }
+      }
+    },
+    "Caption": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Description"
+          }
+        }
+      }
+    },
     "Chats": {
       "localizations": {
         "fr": {
           "stringUnit": {
             "state": "translated",
             "value": "Discussions"
+          }
+        }
+      }
+    },
+    "Close": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fermer"
           }
         }
       }
@@ -117,6 +147,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Supprimer"
+          }
+        }
+      }
+    },
+    "Delete from this device": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Supprimer de cet appareil"
           }
         }
       }
@@ -214,6 +254,56 @@
     "Instagram": {
       "shouldTranslate": false
     },
+    "Instagram post": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Publication Instagram"
+          }
+        }
+      }
+    },
+    "Instagram reel": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reel Instagram"
+          }
+        }
+      }
+    },
+    "Instagram share": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Partage Instagram"
+          }
+        }
+      }
+    },
+    "Instagram story": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Story Instagram"
+          }
+        }
+      }
+    },
+    "It will be removed for everyone in the conversation.": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Le message sera retiré pour toutes les personnes de la conversation."
+          }
+        }
+      }
+    },
     "Message": {
       "localizations": {
         "fr": {
@@ -284,12 +374,32 @@
         }
       }
     },
+    "OK": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "OK"
+          }
+        }
+      }
+    },
     "Open it in Instagram, which tells the sender it was seen.": {
       "localizations": {
         "fr": {
           "stringUnit": {
             "state": "translated",
             "value": "À ouvrir dans Instagram, qui prévient l’expéditeur qu’elle a été vue."
+          }
+        }
+      }
+    },
+    "Pause": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pause"
           }
         }
       }
@@ -314,6 +424,26 @@
         }
       }
     },
+    "Play": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lire"
+          }
+        }
+      }
+    },
+    "Playback position": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Position de lecture"
+          }
+        }
+      }
+    },
     "Privacy": {
       "localizations": {
         "fr": {
@@ -330,6 +460,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "Lu"
+          }
+        }
+      }
+    },
+    "Read the full caption": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lire la description complète"
+          }
+        }
+      }
+    },
+    "Reset zoom": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Réinitialiser le zoom"
           }
         }
       }
@@ -490,6 +640,36 @@
         }
       }
     },
+    "The message could not be deleted.": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impossible de supprimer le message."
+          }
+        }
+      }
+    },
+    "This media could not be loaded": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impossible de charger ce média"
+          }
+        }
+      }
+    },
+    "This share is no longer available or your account cannot access it.": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ce partage n’est plus disponible ou votre compte n’y a pas accès."
+          }
+        }
+      }
+    },
     "Today": {
       "localizations": {
         "fr": {
@@ -516,6 +696,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "Désépingler"
+          }
+        }
+      }
+    },
+    "Unsend": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Annuler l’envoi"
+          }
+        }
+      }
+    },
+    "Unsend this message?": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Annuler l’envoi de ce message ?"
           }
         }
       }
@@ -586,6 +786,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Vos données locales ne peuvent pas être ouvertes"
+          }
+        }
+      }
+    },
+    "Zoom in": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Agrandir"
           }
         }
       }

@@ -17,6 +17,8 @@ const (
 	errorInvalid      = "invalid"
 	errorUnsupported  = "unsupported"
 	errorInternal     = "internal"
+	// Messenfeur's own limiter held the request back; nothing reached Instagram.
+	errorThrottled = "throttled"
 )
 
 type kindError struct {

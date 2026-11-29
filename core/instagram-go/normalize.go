@@ -1,8 +1,10 @@
 package main
 
 import (
+	"sort"
 	"strconv"
 	"strings"
+	"sync"
 
 	"go.mau.fi/mautrix-meta/pkg/instameow/slidetypes"
 )
@@ -48,6 +50,8 @@ type message struct {
 	Edited      bool         `json:"edited,omitempty"`
 	// What Messenfeur cannot render yet, named for the person.
 	Description string `json:"description,omitempty"`
+	// For ephemeral media: "once", "replay" or "keep".
+	ViewMode string `json:"view_mode,omitempty"`
 }
 
 type attachment struct {
@@ -155,6 +159,7 @@ func (c *client) normalizeMessage(source *slidetypes.Message) message {
 		ReplyTo:     source.RepliedToMessageID,
 		Edited:      len(source.SlideEditHistory) > 0,
 	}
+	c.logMessageFields(source)
 	for _, r := range source.Reactions {
 		if r != nil && r.Reaction != "" {
 			result.Reactions = append(result.Reactions, reaction{Sender: strconv.FormatInt(r.SenderFBID, 10), Emoji: r.Reaction})
@@ -171,6 +176,16 @@ func (c *client) normalizeMessage(source *slidetypes.Message) message {
 				MimeType:   mime, Width: item.PreviewWidth, Height: item.PreviewHeight,
 			})
 		}
+	}
+	ephemeral := func(kind, mime string, item *slidetypes.Attachment) {
+		if item == nil || firstNonEmpty(item.AttachmentCDNURL, item.AttachmentCDNFallbackURL) == "" {
+			return
+		}
+		result.Attachments = append(result.Attachments, attachment{
+			Kind: kind, URL: firstNonEmpty(item.AttachmentCDNURL, item.AttachmentCDNFallbackURL),
+			PreviewURL: firstNonEmpty(item.PreviewCDNURL, item.PreviewCDNFallbackURL),
+			MimeType:   mime, Width: item.PreviewWidth, Height: item.PreviewHeight,
+		})
 	}
 	switch content := source.Content.Content.(type) {
 	case *slidetypes.MessageContentText:
@@ -199,10 +214,15 @@ func (c *client) normalizeMessage(source *slidetypes.Message) message {
 		result.Kind = "media"
 		media("image", "image/jpeg", content.Attachments)
 	case *slidetypes.MessageContentRavenImage:
-		// View-once media: opening it is reported to the sender, so it stays in Instagram.
+		// View-once, replayable or kept media. Instagram leaves out the attachment once it
+		// can no longer be opened by this account.
 		result.Kind = "ephemeral_image"
+		result.ViewMode = ravenViewMode(content.ViewMode)
+		ephemeral("image", "image/jpeg", content.Attachment)
 	case *slidetypes.MessageContentRavenVideo:
 		result.Kind = "ephemeral_video"
+		result.ViewMode = ravenViewMode(content.ViewMode)
+		ephemeral("video", "video/mp4", content.Attachment)
 	case *slidetypes.MessageContentAudio:
 		result.Kind = "voice"
 		for _, audio := range content.AudioAttachments {
@@ -256,7 +276,8 @@ func (c *client) normalizeMessage(source *slidetypes.Message) message {
 		// Instagram's own one-line summary when it gives one; the apps name the rest.
 		result.Kind = "unknown"
 		result.Description = source.IGDSnippet
-		c.log.Debug().Str("type", source.Content.TypeName).Msg("Message type not rendered yet")
+		// The type name and field names only, never their values: what to support next.
+		c.logUnknownType(source)
 	}
 	if result.Text == "" && result.Description == "" && len(result.Attachments) == 0 {
 		result.Description = source.IGDSnippet
@@ -303,4 +324,59 @@ func isGeneratedTitle(title string, participants []participant) bool {
 		letters += len([]rune(word))
 	}
 	return letters <= 4 && len(strings.Fields(rest)) <= len(participants)
+}
+
+func ravenViewMode(mode slidetypes.RavenViewMode) string {
+	switch mode {
+	case slidetypes.RavenViewModeViewTwice:
+		return "replay"
+	case slidetypes.RavenViewModeKeepInChat:
+		return "keep"
+	default:
+		return "once"
+	}
+}
+
+var loggedTypes sync.Map
+
+// logUnknownType names, once per type, a message type Messenfeur does not read yet, with the
+// names of its fields. Values are never logged.
+func (c *client) logUnknownType(source *slidetypes.Message) {
+	name := source.Content.TypeName
+	if _, seen := loggedTypes.LoadOrStore(name, true); seen {
+		return
+	}
+	var fields []string
+	if unknown, ok := source.Content.Content.(slidetypes.MessageContentUnknown); ok {
+		for field := range unknown {
+			fields = append(fields, field)
+		}
+	}
+	var messageFields []string
+	for field := range source.Unrecognized {
+		messageFields = append(messageFields, field)
+	}
+	sort.Strings(fields)
+	sort.Strings(messageFields)
+	c.log.Info().Str("type", name).Str("content_type", source.ContentType).Strs("fields", fields).
+		Strs("message_fields", messageFields).Msg("Message type not rendered yet")
+}
+
+var loggedMessageFields sync.Map
+
+// logMessageFields names, once per message type, the message fields Messenfeur does not read,
+// such as where a sticker or drawing was placed. Names only, never values.
+func (c *client) logMessageFields(source *slidetypes.Message) {
+	if len(source.Unrecognized) == 0 {
+		return
+	}
+	if _, seen := loggedMessageFields.LoadOrStore(source.Content.TypeName, true); seen {
+		return
+	}
+	names := make([]string, 0, len(source.Unrecognized))
+	for field := range source.Unrecognized {
+		names = append(names, field)
+	}
+	sort.Strings(names)
+	c.log.Info().Str("type", source.Content.TypeName).Strs("fields", names).Msg("Message fields not read yet")
 }

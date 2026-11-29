@@ -3,9 +3,10 @@
 use crate::{Result, StoreError};
 use messenfeur_model::{
     Account, AccountId, AccountState, Attachment, Conversation, ConversationKey, ConversationKind, ContentKind,
-    Message, MessageBody, MessageId, MessageState, Preview, Sender,
+    EphemeralView, Message, MessageBody, MessageId, MessageState, Preview, Sender,
 };
 use rusqlite::Row;
+use std::borrow::Cow;
 
 /// A conversation as the inbox lists it.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -127,15 +128,28 @@ pub(crate) fn summary_from_row(row: &Row<'_>) -> rusqlite::Result<Result<Convers
     })())
 }
 
-pub(crate) fn body_to_row(body: &MessageBody) -> (&'static str, Option<&str>) {
+pub(crate) fn body_to_row(body: &MessageBody) -> (&'static str, Option<Cow<'_, str>>) {
     match body {
-        MessageBody::Text { text } => ("text", Some(text.as_str())),
-        MessageBody::Media { caption, .. } => ("media", caption.as_deref()),
-        MessageBody::Ephemeral { video: false } => ("ephemeral", Some("photo")),
-        MessageBody::Ephemeral { video: true } => ("ephemeral", Some("video")),
-        MessageBody::Notice { text } => ("notice", Some(text.as_str())),
-        MessageBody::Unsupported { description } => ("unsupported", Some(description.as_str())),
+        MessageBody::Text { text } => ("text", Some(Cow::Borrowed(text))),
+        MessageBody::Media { caption, .. } => ("media", caption.as_deref().map(Cow::Borrowed)),
+        // "photo" or "video", the view mode, and the openings on this device. Rows from
+        // before view modes hold only the first part.
+        MessageBody::Ephemeral { video, view, views, .. } => (
+            "ephemeral",
+            Some(Cow::Owned(format!("{}:{}:{views}", if *video { "video" } else { "photo" }, view.code()))),
+        ),
+        MessageBody::Notice { text } => ("notice", Some(Cow::Borrowed(text))),
+        MessageBody::Unsupported { description } => ("unsupported", Some(Cow::Borrowed(description))),
     }
+}
+
+fn ephemeral_from_row(text: Option<&str>) -> MessageBody {
+    let mut parts = text.unwrap_or_default().split(':');
+    let video = parts.next() == Some("video");
+    let view = EphemeralView::from_code(parts.next().unwrap_or_default());
+    let views = parts.next().and_then(|count| count.parse().ok()).unwrap_or(0);
+    // The media, if any, is read with the attachments.
+    MessageBody::Ephemeral { video, view, media: None, views }
 }
 
 pub(crate) fn state_to_row(state: &MessageState) -> (&'static str, Option<&str>) {
@@ -161,7 +175,7 @@ pub(crate) fn message_from_row(row: &Row<'_>) -> rusqlite::Result<Result<Message
         let body = match body_kind.as_str() {
             "text" => MessageBody::Text { text: body_text.unwrap_or_default() },
             "media" => MessageBody::Media { attachments: Vec::new(), caption: body_text },
-            "ephemeral" => MessageBody::Ephemeral { video: body_text.as_deref() == Some("video") },
+            "ephemeral" => ephemeral_from_row(body_text.as_deref()),
             "notice" => MessageBody::Notice { text: body_text.unwrap_or_default() },
             "unsupported" => MessageBody::Unsupported { description: body_text.unwrap_or_default() },
             other => return Err(corrupt(format!("body kind {other}"))),

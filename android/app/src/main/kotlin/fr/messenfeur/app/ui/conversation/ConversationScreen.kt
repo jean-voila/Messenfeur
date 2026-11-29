@@ -77,6 +77,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -128,6 +129,9 @@ import fr.messenfeur.core.ffi.MessageContent
 import fr.messenfeur.core.ffi.MessageRecord
 import fr.messenfeur.core.ffi.OutgoingMedia
 import fr.messenfeur.core.ffi.ServiceKind
+import fr.messenfeur.core.ffi.InstagramShareLink
+import fr.messenfeur.core.ffi.instagramShareLink
+import fr.messenfeur.core.ffi.instagramSharesInText
 import fr.messenfeur.designsystem.BubbleTextStyle
 import fr.messenfeur.designsystem.ConversationAvatar
 import fr.messenfeur.designsystem.ServiceBadge
@@ -142,6 +146,7 @@ fun ConversationScreen(
     initialDraft: String?,
     onBack: () -> Unit,
     onDetails: () -> Unit,
+    onOpenShare: (InstagramShareLink) -> Unit,
 ) {
     val viewModel = viewModel {
         ConversationViewModel(
@@ -162,7 +167,10 @@ fun ConversationScreen(
     var composerFocusRequest by remember { mutableIntStateOf(0) }
     var conversationMenu by remember { mutableStateOf(false) }
     var actionsFor by remember { mutableStateOf<Pair<MessageRecord, Rect>?>(null) }
+    var actionsVisible by remember { mutableStateOf(false) }
     var viewing by remember { mutableStateOf<AttachmentRecord?>(null) }
+    // Ephemeral media shown once: kept only while on screen.
+    var viewingEphemeral by remember { mutableStateOf<AttachmentRecord?>(null) }
     var unsendFor by remember { mutableStateOf<MessageRecord?>(null) }
     val listState = rememberLazyListState()
     val context = LocalContext.current
@@ -183,6 +191,8 @@ fun ConversationScreen(
     }
     LifecycleEventEffect(Lifecycle.Event.ON_STOP) {
         if (recording || voicePreview != null) discardVoice()
+        // An opened ephemeral is not kept for later: leaving the app closes it.
+        viewingEphemeral = null
     }
     BackHandler(enabled = recording || voicePreview != null) { discardVoice() }
     DisposableEffect(recorder) { onDispose { recorder.cancel() } }
@@ -211,6 +221,7 @@ fun ConversationScreen(
     }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(10)) { uris -> sendPicked(uris) }
     var galleryOpen by remember { mutableStateOf(false) }
+    var stickersOpen by remember { mutableStateOf(false) }
     val launchSystemPicker = {
         picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo))
     }
@@ -377,6 +388,9 @@ fun ConversationScreen(
                         if (embeddedPickerAvailable) galleryOpen = true
                         else launchSystemPicker()
                     },
+                    onStickers = if (viewModel.service == ServiceKind.INSTAGRAM && viewModel.capabilities.media) {
+                        { viewModel.loadStickers(); stickersOpen = true }
+                    } else null,
                     onStartRecording = {
                         if (context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
                             startRecording()
@@ -454,12 +468,22 @@ fun ConversationScreen(
                                                     joinedBelow = joinsBelow,
                                                     showState = sender == null && (index == 0 || message.state is DeliveryState.Failed),
                                                     onRetry = { viewModel.retry(message) },
-                                                    onLongClick = { actionsFor = message to bounds },
+                                                    onLongClick = {
+                                                        actionsFor = message to bounds
+                                                        actionsVisible = true
+                                                    },
                                                     onReply = onReply,
                                                     onJumpToQuote = quotedIndex?.let { target ->
                                                         { scope.launch { listState.scrollToItem(target) } }
                                                     },
                                                     onOpenMedia = { viewing = it },
+                                                    onOpenEphemeral = { opened ->
+                                                        viewModel.openEphemeral(opened) { media ->
+                                                            if (media != null) viewingEphemeral = media
+                                                            else viewModel.fail(resources.getString(R.string.conversation_ephemeral_unavailable))
+                                                        }
+                                                    },
+                                                    onOpenShare = onOpenShare.takeIf { viewModel.service == ServiceKind.INSTAGRAM },
                                                     nameOf = { id -> id?.let { names[it] ?: it } ?: resources.getString(R.string.conversation_you) },
                                                     onReact = { emoji -> viewModel.react(message, emoji) },
                                                 )
@@ -488,7 +512,7 @@ fun ConversationScreen(
         }
 
         actionsFor?.let { (message, anchor) ->
-            val close = { actionsFor = null }
+            val close = { actionsVisible = false }
             val onService = message.remoteId != null && viewModel.service == ServiceKind.INSTAGRAM
             val mine = message.senderRemoteId == null
             val body = message.content
@@ -529,14 +553,18 @@ fun ConversationScreen(
                     close()
                 })
             }
-            MessageActionsOverlay(
-                anchor = anchor,
-                alignEnd = mine,
-                currentReaction = message.reactions.firstOrNull { it.senderRemoteId == null }?.emoji,
-                onReact = if (onService && viewModel.capabilities.reactions) { emoji -> viewModel.react(message, emoji); close() } else null,
-                actions = actions,
-                onDismiss = close,
-            )
+            key(message.id) {
+                MessageActionsOverlay(
+                    anchor = anchor,
+                    alignEnd = mine,
+                    currentReaction = message.reactions.firstOrNull { it.senderRemoteId == null }?.emoji,
+                    onReact = if (onService && viewModel.capabilities.reactions) { emoji -> viewModel.react(message, emoji); close() } else null,
+                    actions = actions,
+                    visible = actionsVisible,
+                    onDismiss = close,
+                    onDismissed = { if (!actionsVisible) actionsFor = null },
+                )
+            }
         }
     }
     if (
@@ -549,6 +577,20 @@ fun ConversationScreen(
             onFallback = launchSystemPicker,
         )
     }
+    if (stickersOpen) {
+        val packs by viewModel.stickerPacks.collectAsStateWithLifecycle()
+        val failed by viewModel.stickersFailed.collectAsStateWithLifecycle()
+        StickerTray(
+            packs = packs,
+            failed = failed,
+            onRetry = viewModel::loadStickers,
+            onSend = { sticker ->
+                viewModel.sendSticker(sticker)
+                if (awayFromLatest) scope.launch { listState.scrollToItem(0) }
+            },
+            onDismiss = { stickersOpen = false },
+        )
+    }
     unsendFor?.let { message ->
         AlertDialog(
             onDismissRequest = { unsendFor = null },
@@ -559,6 +601,7 @@ fun ConversationScreen(
         )
     }
     viewing?.let { attachment -> MediaViewer(attachment, onDismiss = { viewing = null }) }
+    viewingEphemeral?.let { attachment -> MediaViewer(attachment, onDismiss = { viewingEphemeral = null }, secure = true) }
 }
 
 /** Two consecutive messages from the same sender, close in time, are drawn as one block. */
@@ -593,6 +636,8 @@ private fun MessageBubble(
     onReply: (() -> Unit)?,
     onJumpToQuote: (() -> Unit)?,
     onOpenMedia: (AttachmentRecord) -> Unit,
+    onOpenEphemeral: (MessageRecord) -> Unit,
+    onOpenShare: ((InstagramShareLink) -> Unit)?,
     nameOf: (String?) -> String,
     onReact: (String) -> Unit,
 ) {
@@ -641,7 +686,12 @@ private fun MessageBubble(
                 StandaloneMedia(
                     attachment = attachment,
                     shape = shape,
-                    onOpen = { onOpenMedia(attachment) },
+                    // A failed one is sent again, as its "tap to retry" says; stickers do not open.
+                    onOpen = when {
+                        failed -> onRetry
+                        attachment.kind == ContentKind.STICKER -> ({})
+                        else -> ({ onOpenMedia(attachment) })
+                    },
                     onLongClick = onLongClick,
                 )
                 if (index < alone.lastIndex) Spacer(Modifier.height(2.dp))
@@ -658,27 +708,43 @@ private fun MessageBubble(
                         .padding(start = if (mine) 46.dp else 0.dp, end = if (mine) 0.dp else 46.dp)
                         .widthIn(max = 460.dp)
                         .clip(shape)
+                        // A tap does nothing on a sent message (only a failed one retries): the
+                        // actions and reactions open on a long press.
                         .combinedClickable(
-                            onClick = if (failed) onRetry else onLongClick,
+                            onClick = { if (failed) onRetry() },
                             onLongClick = onLongClick,
-                            onClickLabel = if (failed) stringResource(R.string.conversation_retry) else actionsLabel,
+                            onClickLabel = if (failed) stringResource(R.string.conversation_retry) else null,
                             onLongClickLabel = actionsLabel,
                         ),
                 ) {
                     Column(Modifier.padding(horizontal = 14.dp, vertical = 9.dp)) {
                         when (body) {
-                            is MessageContent.Text -> Text(body.text, style = BubbleTextStyle)
+                            is MessageContent.Text -> SharedMessageText(body.text, onOpenShare, onLongClick)
                             is MessageContent.Media -> {
                                 inBubble.forEach { attachment ->
                                     when (attachment.kind) {
                                         ContentKind.VOICE, ContentKind.AUDIO -> VoiceAttachment(attachment, container)
-                                        ContentKind.LINK -> LinkAttachment(attachment)
+                                        ContentKind.LINK -> {
+                                            val share = remember(attachment.remoteRef, onOpenShare != null) {
+                                                if (onOpenShare != null) attachment.remoteRef?.let(::instagramShareLink) else null
+                                            }
+                                            if (share != null && onOpenShare != null) {
+                                                InstagramShareCard(share, attachment, { onOpenShare(share) }, onLongClick)
+                                            } else {
+                                                LinkAttachment(attachment, onLongClick)
+                                            }
+                                        }
                                         else -> FileAttachment(attachment)
                                     }
                                 }
-                                caption?.let { Text(it, style = BubbleTextStyle, modifier = Modifier.padding(top = if (inBubble.isEmpty()) 0.dp else 6.dp)) }
+                                caption?.let {
+                                    val attachedLinks = inBubble.mapNotNull { item -> item.remoteRef }
+                                    Box(Modifier.padding(top = if (inBubble.isEmpty()) 0.dp else 6.dp)) {
+                                        SharedMessageText(it, onOpenShare, onLongClick, attachedLinks)
+                                    }
+                                }
                             }
-                            is MessageContent.Ephemeral -> EphemeralNotice(body.video)
+                            is MessageContent.Ephemeral -> EphemeralAttachment(body, mine) { onOpenEphemeral(message) }
                             is MessageContent.Notice -> Text(body.text, style = MaterialTheme.typography.bodyMedium)
                             is MessageContent.Unsupported -> Text(
                                 body.description.takeIf(String::isNotBlank) ?: stringResource(R.string.conversation_unsupported),
@@ -717,6 +783,26 @@ private fun MessageBubble(
                     )
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun SharedMessageText(
+    text: String,
+    onOpenShare: ((InstagramShareLink) -> Unit)?,
+    onLongClick: () -> Unit,
+    attachedLinks: List<String> = emptyList(),
+) {
+    val links = remember(text, onOpenShare != null) {
+        if (onOpenShare != null) instagramSharesInText(text).distinctBy { it.url } else emptyList()
+    }
+    if (links.singleOrNull()?.url != text.trim()) {
+        Text(text, style = BubbleTextStyle)
+    }
+    if (onOpenShare != null) {
+        for (link in links.filterNot { it.url in attachedLinks }) {
+            InstagramShareCard(link, null, { onOpenShare(link) }, onLongClick)
         }
     }
 }

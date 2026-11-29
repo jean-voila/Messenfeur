@@ -31,6 +31,7 @@ the conversations of every service; each platform has its own native interface o
 | Servers | None, ever | Android keeps its connections open in the foreground; iOS fetches when the app runs or the system grants background time. |
 | Signal | Messenfeur registers as the primary device | It replaces the official Signal app on that number. |
 | Instagram | The library of the mautrix-meta bridge (instameow, Go, AGPL-3.0), built from `core/instagram-go` and linked into the core | It reimplements Instagram's Android client: the account center (CAA/Bloks) sign-in with Instagram's own second factors, the inbox, and the real-time stream. mautrix updates it as Instagram changes. Static archive on iOS, shared object on Android (Go has no static archives there). |
+| Instagram traffic | Sync like the official app, from the local cache; every request through a limiter in `instagram-go` that persists across restarts and pauses after refusals | Bursts of requests at a fixed rhythm got an account flagged as automated. The cache already holds what was loaded once. |
 | SMS/MMS | Android only, as the default SMS app | The system provider stays the source of truth; Messenfeur mirrors it into the core. RCS is not available to third-party apps. |
 | Inbox | One inbox, filters per service | The service is always visible: badge on avatars, label under the title, name in the composer. A message never switches service silently. |
 | iOS distribution | AltStore | The App Store would not accept an unofficial Instagram client. |

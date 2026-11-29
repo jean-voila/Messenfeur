@@ -17,6 +17,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.compose.runtime.LaunchedEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import fr.messenfeur.app.MessenfeurApp
 import fr.messenfeur.app.R
@@ -29,6 +30,8 @@ import fr.messenfeur.core.ffi.ConversationRef
 @Composable
 fun MessageRequestsScreen(app: MessenfeurApp, onBack: () -> Unit, onOpen: (ConversationRef) -> Unit) {
     val requests by app.messenfeur.messageRequests.collectAsStateWithLifecycle(initialValue = null)
+    // Requests are fetched when the person opens them, not on every connection.
+    LaunchedEffect(Unit) { runCatching { app.messenfeur.loadMessageRequests() } }
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
     Scaffold(
         modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),

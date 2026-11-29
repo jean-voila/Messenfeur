@@ -136,6 +136,9 @@ pub struct Message {
     pub edited: bool,
     #[serde(default)]
     pub description: String,
+    /// Ephemeral media: `once`, `replay` or `keep`.
+    #[serde(default)]
+    pub view_mode: String,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -247,4 +250,34 @@ pub struct ThreadLookup {
     pub message_id: String,
     #[serde(default)]
     pub timestamp_ms: i64,
+}
+
+/// What `stickers.tray` returns.
+#[derive(Debug, Clone, Deserialize)]
+pub struct StickerTray {
+    #[serde(default, deserialize_with = "null_as_default")]
+    pub packs: Vec<StickerPack>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct StickerPack {
+    pub id: String,
+    #[serde(default)]
+    pub title: String,
+    #[serde(default)]
+    pub icon: String,
+    #[serde(default, deserialize_with = "null_as_default")]
+    pub stickers: Vec<Sticker>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct Sticker {
+    pub id: String,
+    #[serde(default)]
+    pub alt_text: String,
+    pub url: String,
+    #[serde(default)]
+    pub width: u32,
+    #[serde(default)]
+    pub height: u32,
 }

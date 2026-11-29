@@ -9,6 +9,10 @@ struct ConversationView: View {
     @State private var conversation: ConversationSummaryRecord?
     @State private var messages: [MessageRecord] = []
     @State private var draft = ""
+    @State private var share: PresentedInstagramShare?
+    @State private var unsendMessageId: String?
+    @State private var confirmUnsend = false
+    @State private var messageActionFailed = false
     @State private var limit: UInt32 = 60
     @FocusState private var composerFocused: Bool
 
@@ -33,7 +37,11 @@ struct ConversationView: View {
                         joinedAbove: !startsDay && previous.map { sameRun($0, message) } == true,
                         joinedBelow: next.map { sameRun(message, $0) && Timestamps.day($0.sentAtMs) == Timestamps.day(message.sentAtMs) } == true,
                         showState: message.senderRemoteId == nil && (next == nil || isFailed(message)),
-                        onRetry: { retry(message) }
+                        onRetry: { retry(message) },
+                        onOpenShare: service == .instagram ? { share = PresentedInstagramShare(link: $0) } : nil,
+                        onDelete: { removeMessage(message.id, forEveryone: false) },
+                        onUnsend: service == .instagram && message.senderRemoteId == nil && message.remoteId != nil
+                            ? { confirmRemoval(message.id) } : nil
                     )
                     .id(message.id)
                 }
@@ -63,6 +71,18 @@ struct ConversationView: View {
         .toolbar(.hidden, for: .tabBar)
         .task(id: model.revision(of: reference)) { await reload() }
         .task(id: model.inboxRevision) { await reloadConversation() }
+        .fullScreenCover(item: $share) { share in
+            InstagramShareView(core: messenfeur.core, accountId: reference.accountId, link: share.link)
+        }
+        .alert("Unsend this message?", isPresented: $confirmUnsend, presenting: unsendMessageId) { id in
+            Button("Unsend", role: .destructive) { removeMessage(id, forEveryone: true) }
+            Button("Cancel", role: .cancel) {}
+        } message: { _ in
+            Text("It will be removed for everyone in the conversation.")
+        }
+        .alert("The message could not be deleted.", isPresented: $messageActionFailed) {
+            Button("OK", role: .cancel) {}
+        }
     }
 
     private var chronological: [MessageRecord] { messages.reversed() }
@@ -134,7 +154,26 @@ struct ConversationView: View {
         draft = ""
         let core = messenfeur.core
         let reference = reference
-        Task { _ = try? await coreCall { try core.sendText(reference: reference, text: text) } }
+        Task { _ = try? await coreCall { try core.sendText(reference: reference, text: text, replyTo: nil) } }
+    }
+
+    private func confirmRemoval(_ id: String) {
+        unsendMessageId = id
+        confirmUnsend = true
+    }
+
+    private func removeMessage(_ id: String, forEveryone: Bool) {
+        let core = messenfeur.core
+        Task {
+            do {
+                try await coreCall {
+                    if forEveryone { try core.unsend(messageId: id) }
+                    else { try core.deleteLocalMessage(messageId: id) }
+                }
+            } catch {
+                messageActionFailed = true
+            }
+        }
     }
 
     private func retry(_ message: MessageRecord) {
@@ -151,6 +190,9 @@ private struct MessageBubble: View {
     let joinedBelow: Bool
     let showState: Bool
     let onRetry: () -> Void
+    let onOpenShare: ((InstagramShareLink) -> Void)?
+    let onDelete: () -> Void
+    let onUnsend: (() -> Void)?
 
     private var mine: Bool { message.senderRemoteId == nil }
     private var failed: Bool { if case .failed = message.state { true } else { false } }
@@ -174,8 +216,16 @@ private struct MessageBubble: View {
                     if failed {
                         Button("Retry", systemImage: "arrow.clockwise", action: onRetry)
                     }
+                    if let onUnsend {
+                        Button("Unsend", systemImage: "arrow.uturn.backward", role: .destructive, action: onUnsend)
+                    }
+                    if case .notice = message.content {
+                        EmptyView()
+                    } else {
+                        Button("Delete from this device", systemImage: "trash", role: .destructive, action: onDelete)
+                    }
                 }
-                .onTapGesture { if failed { onRetry() } }
+                .gesture(TapGesture().onEnded { onRetry() }, including: failed ? .all : .subviews)
             if showState {
                 Text("\(stateLabel) · \(Timestamps.time(message.sentAtMs))")
                     .font(.caption2)
@@ -191,22 +241,64 @@ private struct MessageBubble: View {
     private var bodyContent: some View {
         switch message.content {
         case .text(let text):
-            Text(text)
+            sharedText(text)
         case .media(let attachments, let caption):
             VStack(alignment: .leading, spacing: 6) {
                 ForEach(Array(attachments.enumerated()), id: \.offset) { _, attachment in
-                    Label(attachment.fileName ?? attachment.kind.label, systemImage: attachment.kind.systemImage)
+                    if attachment.kind == .link, let onOpenShare, let url = attachment.remoteRef,
+                       let link = instagramShareLink(url: url) {
+                        shareButton(link, title: attachment.fileName, action: onOpenShare)
+                    } else {
+                        Label(attachment.fileName ?? attachment.kind.label, systemImage: attachment.kind.systemImage)
+                    }
                 }
-                if let caption, !caption.isEmpty { Text(caption) }
+                if let caption, !caption.isEmpty { sharedText(caption, attachedLinks: attachments.compactMap(\.remoteRef)) }
             }
-        case .ephemeral(let video):
+        case .ephemeral(let video, _, _, _, _):
             VStack(alignment: .leading, spacing: 4) {
                 Label(video ? ContentKind.ephemeralVideo.label : ContentKind.ephemeralPhoto.label, systemImage: "timer")
                 Text("Open it in Instagram, which tells the sender it was seen.").font(.footnote)
             }
+        case .notice(let text):
+            Text(text).font(.footnote).foregroundStyle(.secondary)
         case .unsupported(let description):
             Text(description.isEmpty ? String(localized: "Messenfeur cannot show this message yet") : description).italic()
         }
+    }
+
+    @ViewBuilder
+    private func sharedText(_ text: String, attachedLinks: [String] = []) -> some View {
+        if let onOpenShare {
+            let links = instagramSharesInText(text: text)
+            VStack(alignment: .leading, spacing: 6) {
+                if links.count != 1 || links.first?.url != text.trimmingCharacters(in: .whitespacesAndNewlines) {
+                    Text(text)
+                }
+                ForEach(Array(links.enumerated()), id: \.offset) { _, link in
+                    if !attachedLinks.contains(link.url) {
+                        shareButton(link, title: nil, action: onOpenShare)
+                    }
+                }
+            }
+        } else {
+            Text(text)
+        }
+    }
+
+    private func shareButton(_ link: InstagramShareLink, title: String?, action: @escaping (InstagramShareLink) -> Void) -> some View {
+        Button { action(link) } label: {
+            Label {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(link.kind.title).font(.subheadline.weight(.semibold))
+                    if let title, !title.isEmpty { Text(title).font(.caption).lineLimit(2) }
+                }
+            } icon: {
+                Image(systemName: link.kind.symbol)
+            }
+            .frame(minHeight: 34)
+            .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
     }
 
     private var background: Color {

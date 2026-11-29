@@ -6,7 +6,10 @@ import fr.messenfeur.app.ui.common.service
 import fr.messenfeur.core.Messenfeur
 import fr.messenfeur.core.ffi.ConversationRef
 import fr.messenfeur.core.ffi.ConversationSummaryRecord
+import fr.messenfeur.core.ffi.AttachmentRecord
 import fr.messenfeur.core.ffi.MessageRecord
+import fr.messenfeur.core.ffi.StickerPackRecord
+import fr.messenfeur.core.ffi.StickerRecord
 import fr.messenfeur.core.ffi.OutgoingMedia
 import fr.messenfeur.core.ffi.ServiceCapabilities
 import fr.messenfeur.core.ffi.ServiceKind
@@ -105,6 +108,31 @@ class ConversationViewModel(
         val answered = replyingTo.value?.id
         replyingTo.value = null
         attempt { messenfeur.sendMedia(reference, media, answered) }
+    }
+
+    /** The account's sticker packs, loaded when the tray first opens. */
+    val stickerPacks = MutableStateFlow<List<StickerPackRecord>?>(null)
+    val stickersFailed = MutableStateFlow(false)
+
+    fun loadStickers() {
+        if (stickerPacks.value != null) return
+        stickersFailed.value = false
+        viewModelScope.launch {
+            runCatching { messenfeur.instagramStickerTray(reference.accountId) }
+                .onSuccess { stickerPacks.value = it }
+                .onFailure { stickersFailed.value = true }
+        }
+    }
+
+    fun sendSticker(sticker: StickerRecord) {
+        val answered = replyingTo.value?.id
+        replyingTo.value = null
+        attempt { messenfeur.sendInstagramSticker(reference, sticker, answered) }
+    }
+
+    /** Opens an ephemeral photo or video once, handing its media to [onOpened]. */
+    fun openEphemeral(message: MessageRecord, onOpened: (AttachmentRecord?) -> Unit) = attempt {
+        onOpened(messenfeur.openEphemeral(message.id))
     }
 
     /** Sets the account's reaction to [emoji], or removes it when it is already that one. */

@@ -234,3 +234,26 @@ fn instagram_events_build_the_inbox_and_settle_sent_messages() {
     assert!(reply.found);
     assert_eq!((reply.sender_remote_id, reply.preview.as_str()), (None, "On y va ?"));
 }
+
+#[test]
+fn an_ended_session_and_flags_from_another_device_do_not_lock_the_store() {
+    use messenfeur_instagram::{Event, InstagramError};
+    let (done, finished) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let core = core();
+        let slot: std::sync::Arc<std::sync::Mutex<Option<AccountId>>> = Default::default();
+        let event = |json: &str| serde_json::from_str::<Event>(json).unwrap();
+        core.apply_instagram_event(&slot, event(r#"{"type":"session","session":{"fbid":"1001","username":"me","name":"Moi","cookies":{}}}"#));
+        core.apply_instagram_event(&slot, event(r#"{"type":"threads","threads":[{"id":"t1","participants":[{"id":"2002","username":"alice"}],"last_activity_ms":1}]}"#));
+        core.apply_instagram_event(&slot, event(r#"{"type":"thread_muted","thread":"t1","muted":true}"#));
+        core.apply_instagram_event(&slot, event(r#"{"type":"thread_pinned","thread":"t1","pinned":true}"#));
+        core.apply_instagram_event(&slot, event(r#"{"type":"auth_error","error":{"message":"ended"}}"#));
+        let account = AccountId::parse("instagram:1001").unwrap();
+        core.instagram_failed(&account, &InstagramError::SessionEnded("sessionid cookie was deleted".into()));
+        let summary = &core.inbox(InboxFilterRecord::All, None, false).unwrap()[0];
+        done.send((summary.muted, summary.pinned, matches!(core.accounts().unwrap()[0].status, AccountStatus::Active))).unwrap();
+    });
+    let (muted, pinned, active) = finished.recv_timeout(std::time::Duration::from_secs(10)).expect("the store stayed locked");
+    assert!(muted && pinned);
+    assert!(!active);
+}

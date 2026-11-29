@@ -69,6 +69,9 @@ func (c *client) sendMedia(ctx context.Context, request mediaRequest, data []byt
 		case <-ctx.Done():
 			return nil, err
 		}
+		if waitErr := c.limiter.wait(ctx, interactive, 1); waitErr != nil {
+			return nil, waitErr
+		}
 		response, err = messaging.SendMedia(ctx, send)
 	}
 	if err != nil {

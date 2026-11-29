@@ -9,8 +9,10 @@
 
 mod client;
 mod mapping;
+mod share;
 mod types;
 
 pub use client::{GoClient, InstagramError};
 pub use mapping::{conversation_from_thread, message_from_instagram, outgoing_message_id};
+pub use share::{ShareKind, ShareLink, SharedMedia, parse_share, shares_in_text};
 pub use types::*;

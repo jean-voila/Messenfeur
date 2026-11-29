@@ -29,6 +29,9 @@ pub enum InstagramError {
     Login(String),
     #[error("network error: {0}")]
     Network(String),
+    /// Messenfeur's own limit on requests held this one back; nothing reached Instagram.
+    #[error("{0}")]
+    Throttled(String),
     #[error("{0}")]
     Other(String),
 }
@@ -48,6 +51,7 @@ impl InstagramError {
             "suspended" => Self::Suspended(message),
             "login" => Self::Login(message),
             "network" => Self::Network(message),
+            "throttled" => Self::Throttled(message),
             _ => Self::Other(message),
         }
     }

@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strconv"
@@ -15,74 +16,76 @@ import (
 	"go.mau.fi/mautrix-meta/pkg/instameow/slidetypes"
 )
 
-// publishMailbox sends the inbox threads, with the messages they carry, to the core.
+// publishMailbox sends the inbox's first page to the core and returns the conversations
+// whose latest messages the core does not have yet.
 func (c *client) publishMailbox(mailbox *slidetypes.Mailbox) []string {
 	var pinned []slidetypes.WrappedThreadInfo
 	pinned = append(pinned, mailbox.PinnedThreadsV2...)
 	return c.publishThreads(pinned, mailbox.ThreadsByFolder.Edges)
 }
 
-// backfillThreads loads the rest of the inbox in small batches, the way the app scrolls.
-func (c *client) backfillThreads(ctx context.Context, messaging *instameow.Client, page slidetypes.PageInfo, withoutPreview []string) {
-	c.fillPreviews(ctx, messaging, withoutPreview)
-	c.loadFolder(ctx, messaging, "INBOX", page.EndCursor, page.HasNextPage, maxThreadBatches)
-	// Message requests: people the account does not follow, waiting to be accepted.
-	c.loadFolder(ctx, messaging, "PENDING", "", true, maxRequestBatches)
-}
-
-// loadFolder pages through a mailbox folder, a second apart, publishing each page.
-func (c *client) loadFolder(ctx context.Context, messaging *instameow.Client, folder, cursor string, more bool, batches int) {
-	viewer := messaging.GetOwnFBID()
-	first := cursor == ""
-	loaded := 0
-	defer func() { c.log.Info().Str("folder", folder).Int("threads", loaded).Msg("Loaded a mailbox folder") }()
-	for batch := 0; more && (cursor != "" || first) && batch < batches; batch++ {
-		first = false
-		select {
-		case <-ctx.Done():
-			return
-		case <-time.After(time.Second):
-		}
-		response, err := messaging.PaginateMailbox(ctx, slidetypes.MakePaginateMailboxRequest(viewer, cursor, folder, nil))
-		if err != nil && (response == nil || response.Mailbox == nil) {
-			c.log.Warn().Err(err).Str("folder", folder).Msg("Loading more threads failed")
-			return
-		}
-		if response.Mailbox == nil {
-			return
-		}
-		loaded += len(response.Mailbox.ThreadsByFolder.Edges)
-		empty := c.publishThreads(nil, response.Mailbox.ThreadsByFolder.Edges)
-		c.fillPreviews(ctx, messaging, empty)
-		cursor = response.Mailbox.ThreadsByFolder.PageInfo.EndCursor
-		more = response.Mailbox.ThreadsByFolder.PageInfo.HasNextPage
+// loadMoreThreads loads the next page of a folder: the inbox when the person scrolls to its
+// end, message requests when they open them. Only what the person asks for is loaded.
+func (c *client) loadMoreThreads(ctx context.Context, folder string) (any, error) {
+	messaging, err := c.readyClient()
+	if err != nil {
+		return nil, err
 	}
+	c.inboxMu.Lock()
+	cursor := c.cursors[folder]
+	background := c.background
+	c.inboxMu.Unlock()
+	if cursor == nil {
+		// Message requests start from their first page.
+		cursor = &folderCursor{more: true}
+	}
+	if !cursor.more {
+		return map[string]any{"has_more": false}, nil
+	}
+	response, err := messaging.PaginateMailbox(ctx, slidetypes.MakePaginateMailboxRequest(messaging.GetOwnFBID(), cursor.next, folder, nil))
+	if err != nil && (response == nil || response.Mailbox == nil) {
+		return nil, err
+	}
+	if response == nil || response.Mailbox == nil {
+		return map[string]any{"has_more": false}, nil
+	}
+	page := response.Mailbox.ThreadsByFolder
+	stale := c.publishThreads(nil, page.Edges)
+	next := &folderCursor{next: page.PageInfo.EndCursor, more: page.PageInfo.HasNextPage && page.PageInfo.EndCursor != ""}
+	c.inboxMu.Lock()
+	c.cursors[folder] = next
+	c.inboxMu.Unlock()
+	c.log.Info().Str("folder", folder).Int("threads", len(page.Edges)).Bool("has_more", next.more).Msg("Loaded a mailbox page")
+	if background != nil {
+		go c.fillPreviews(background, messaging, stale)
+	}
+	return map[string]any{"has_more": next.more}, nil
 }
 
-const (
-	maxThreadBatches  = 40
-	maxRequestBatches = 6
+var (
+	loggedThreadFields sync.Once
+	loggedDeltas       sync.Map
 )
 
-var loggedThreadFields sync.Once
-
-// fillPreviews loads the latest messages of threads the inbox listed without any, so the
-// conversation list shows what was said last. A few at a time, spaced out.
+// fillPreviews loads the latest messages of conversations the core does not have up to date,
+// so the list shows what was said last. Background work: spaced out by the limiter, a few at
+// a time, and it stops when the limiter says so.
 func (c *client) fillPreviews(ctx context.Context, messaging *instameow.Client, threadIDs []string) {
 	filled, failed := 0, 0
 	defer func() {
-		c.log.Info().Int("threads", len(threadIDs)).Int("filled", filled).Int("failed", failed).Msg("Filled inbox previews")
+		if len(threadIDs) > 0 {
+			c.log.Info().Int("threads", len(threadIDs)).Int("filled", filled).Int("failed", failed).Msg("Filled inbox previews")
+		}
 	}()
 	for index, threadID := range threadIDs {
 		if index >= maxPreviewFetches {
 			return
 		}
-		select {
-		case <-ctx.Done():
+		if err := c.limiter.wait(ctx, background, 1); err != nil {
 			return
-		case <-time.After(300 * time.Millisecond):
 		}
 		response, err := messaging.PaginateMessages(ctx, &slidetypes.PaginateMessagesRequest{ThreadID: threadID, FirstN: 3, InitialMessagePageCount: 3})
+		c.limiter.observe(err)
 		if err != nil {
 			failed++
 			c.log.Warn().Err(err).Msg("Could not load an inbox preview")
@@ -93,19 +96,27 @@ func (c *client) fillPreviews(ctx context.Context, messaging *instameow.Client, 
 			continue
 		}
 		var messages []message
+		latest := int64(0)
 		for _, edge := range response.ThreadInfo.AsIGDirectThread.Messages.Edges {
 			if edge.Node != nil {
-				messages = append(messages, c.normalizeMessage(edge.Node))
+				normalized := c.normalizeMessage(edge.Node)
+				latest = max(latest, normalized.TimestampMS)
+				messages = append(messages, normalized)
 			}
 		}
 		if len(messages) > 0 {
 			filled++
+			c.inboxMu.Lock()
+			c.known[threadID] = latest
+			c.inboxMu.Unlock()
 			c.emitter.emit(map[string]any{"type": "messages", "thread": threadID, "messages": messages})
 		}
 	}
 }
 
-const maxPreviewFetches = 30
+// A connection or a page fetches at most this many previews; the rest wait until the
+// conversation is opened.
+const maxPreviewFetches = 8
 
 func (c *client) publishThreads(pinnedThreads []slidetypes.WrappedThreadInfo, edges []slidetypes.Node[slidetypes.WrappedThreadInfo]) []string {
 	var threads []thread
@@ -131,7 +142,12 @@ func (c *client) publishThreads(pinnedThreads []slidetypes.WrappedThreadInfo, ed
 		normalized := c.normalizeThread(info)
 		normalized.Pinned = normalized.Pinned || pinned
 		threads = append(threads, normalized)
-		if len(normalized.Messages) == 0 {
+		// A preview is fetched only when the core does not have this conversation's latest
+		// messages: never seen, or active since its latest stored message.
+		c.inboxMu.Lock()
+		stored, seen := c.known[info.ID]
+		c.inboxMu.Unlock()
+		if len(normalized.Messages) == 0 && (!seen || normalized.LastActivityMS > stored+staleMargin) {
 			empty = append(empty, info.ID)
 		}
 	}
@@ -159,6 +175,9 @@ func (c *client) publishThreads(pinnedThreads []slidetypes.WrappedThreadInfo, ed
 	return empty
 }
 
+// Activity this close to the latest stored message is that message (or a reaction, a read).
+const staleMargin = 2000
+
 func (c *client) handleDelta(delta *slidetypes.Delta) {
 	threadID := delta.ThreadIGID
 	c.threadsMu.Lock()
@@ -175,6 +194,9 @@ func (c *client) handleDelta(delta *slidetypes.Delta) {
 	switch event := delta.Data.(type) {
 	case *slidetypes.NewMessageEvent:
 		if event.Message != nil {
+			c.inboxMu.Lock()
+			c.known[threadID] = max(c.known[threadID], event.Message.TimestampMS.UnixMilli())
+			c.inboxMu.Unlock()
 			emit(map[string]any{"type": "messages", "messages": []message{c.normalizeMessage(event.Message)}, "unread": event.ThreadReadStateEffect != "MARK_READ"})
 		}
 	case *slidetypes.AdminMessageEvent:
@@ -186,6 +208,7 @@ func (c *client) handleDelta(delta *slidetypes.Delta) {
 	case *slidetypes.DeleteMessageEvent:
 		emit(map[string]any{"type": "message_deleted", "message_id": event.MessageID})
 	case *slidetypes.CreateReactionEvent:
+		c.logRawShape("reaction", delta.Raw)
 		emit(map[string]any{"type": "reaction", "message_id": event.MessageID, "sender": strconv.FormatInt(event.Reaction.SenderFBID, 10), "emoji": event.Reaction.Reaction})
 	case *slidetypes.DeleteReactionEvent:
 		emit(map[string]any{"type": "reaction", "message_id": event.MessageID, "sender": strconv.FormatInt(event.Reaction.SenderFBID, 10), "emoji": ""})
@@ -204,9 +227,20 @@ func (c *client) handleDelta(delta *slidetypes.Delta) {
 		}
 	case *slidetypes.DeleteThreadEvent:
 		emit(map[string]any{"type": "thread_deleted"})
+	case slidetypes.IgnoredEvent:
+		// instameow ignores these; some carry what Messenfeur wants (stickers placed on a
+		// message, drawings). Shape only, once per type.
+		if _, seen := loggedDeltas.LoadOrStore("ignored:"+delta.TypeName, true); !seen {
+			c.log.Info().Str("type", delta.TypeName).Interface("shape", shapeOf(map[string]any(event), 0)).Msg("Ignored delta")
+		}
+	case slidetypes.UnknownEvent:
+		// Shape only, once per type: what Messenfeur does not read yet (drawings, stickers
+		// placed in the conversation…).
+		if _, seen := loggedDeltas.LoadOrStore(delta.TypeName, true); !seen {
+			c.log.Info().Str("type", delta.TypeName).Interface("shape", shapeOf(map[string]any(event), 0)).Msg("Delta not read yet")
+		}
 	default:
-		// Participant changes, folders and unknown deltas: the next inbox load brings the
-		// thread up to date.
+		// Participant changes, folders: the next inbox load brings the thread up to date.
 	}
 }
 
@@ -218,9 +252,13 @@ func (c *client) refreshThread(threadID string) {
 	if messaging == nil {
 		return
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	ctx, cancel := context.WithTimeout(context.Background(), maxBackgroundWait+time.Minute)
 	defer cancel()
+	if c.limiter.wait(ctx, background, 1) != nil {
+		return
+	}
 	response, err := messaging.GetThread(ctx, slidetypes.MakeGetThreadInfoRequest(threadID))
+	c.limiter.observe(err)
 	if err != nil || response == nil || response.ThreadInfo.AsIGDirectThread == nil {
 		return
 	}
@@ -318,6 +356,11 @@ func (c *client) messagesBefore(ctx context.Context, threadID, before string, co
 	}
 	var messages []message
 	hasMore := false
+	if info := response.ThreadInfo.AsIGDirectThread; info != nil && len(info.Unrecognized) > 0 {
+		if _, seen := loggedDeltas.LoadOrStore("history-thread-fields", true); !seen {
+			c.log.Info().Interface("shape", shapeOf(info.Unrecognized, 0)).Msg("History thread fields not read yet")
+		}
+	}
 	if info := response.ThreadInfo.AsIGDirectThread; info != nil && info.Messages != nil {
 		for _, edge := range info.Messages.Edges {
 			if edge.Node != nil {
@@ -343,4 +386,15 @@ func (c *client) logout(ctx context.Context) error {
 	c.session = nil
 	c.sessionMu.Unlock()
 	return err
+}
+
+// logRawShape logs, once per kind, the shape of a raw event (see shapeOf).
+func (c *client) logRawShape(kind string, raw []byte) {
+	if _, seen := loggedDeltas.LoadOrStore("raw:"+kind, true); seen {
+		return
+	}
+	var decoded any
+	if json.Unmarshal(raw, &decoded) == nil {
+		c.log.Info().Str("kind", kind).Interface("shape", shapeOf(decoded, 0)).Msg("Event shape")
+	}
 }

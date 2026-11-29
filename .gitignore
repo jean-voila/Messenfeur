@@ -28,3 +28,6 @@ DerivedData/
 .idea/
 .vscode/
 *.iml
+
+# Go build output
+/core/instagram-go/instagram

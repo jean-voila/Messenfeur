@@ -215,15 +215,81 @@ pub struct Attachment {
 pub enum MessageBody {
     Text { text: String },
     Media { attachments: Vec<Attachment>, caption: Option<String> },
-    /// A photo or video the sender limited to one or two views. It opens in the service's
-    /// own app, which tells the sender it was seen.
-    Ephemeral { video: bool },
+    /// A photo or video the sender limited to one or two views, or kept in the chat. `media`
+    /// is there while the service still lets this account open it; `views` counts the times
+    /// it was opened on this device.
+    Ephemeral { video: bool, view: EphemeralView, media: Option<Attachment>, views: u32 },
     /// What happened in the conversation rather than what someone said: a group created, a
     /// call missed. The service words it.
     Notice { text: String },
     /// A service item Messenfeur cannot display yet. The description says what it is, in the
     /// service's words; it may be empty.
     Unsupported { description: String },
+}
+
+/// How many times the recipient may open an ephemeral photo or video.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum EphemeralView {
+    Once,
+    /// Once, and once more.
+    Replay,
+    /// As often as wanted: it stays in the chat.
+    Keep,
+}
+
+impl EphemeralView {
+    pub fn code(self) -> &'static str {
+        match self {
+            EphemeralView::Once => "once",
+            EphemeralView::Replay => "replay",
+            EphemeralView::Keep => "keep",
+        }
+    }
+
+    /// Unknown codes read as the strictest mode.
+    pub fn from_code(code: &str) -> EphemeralView {
+        match code {
+            "replay" => EphemeralView::Replay,
+            "keep" => EphemeralView::Keep,
+            _ => EphemeralView::Once,
+        }
+    }
+
+    /// How many openings are allowed, `None` without limit.
+    pub fn allowed_views(self) -> Option<u32> {
+        match self {
+            EphemeralView::Once => Some(1),
+            EphemeralView::Replay => Some(2),
+            EphemeralView::Keep => None,
+        }
+    }
+}
+
+impl MessageBody {
+    /// Whether an ephemeral photo or video can still be opened here.
+    pub fn can_open_ephemeral(&self) -> bool {
+        match self {
+            MessageBody::Ephemeral { view, media: Some(_), views, .. } => view.allowed_views().is_none_or(|allowed| *views < allowed),
+            _ => false,
+        }
+    }
+
+    /// The same message as the service now describes it, keeping what only this device knows:
+    /// how many times an ephemeral was opened here. Once none are left, its media is dropped,
+    /// even if the service still offers it.
+    pub fn merged_with_local(self, local: &MessageBody) -> MessageBody {
+        match (self, local) {
+            (
+                MessageBody::Ephemeral { video, view, media, views },
+                MessageBody::Ephemeral { views: local_views, .. },
+            ) => {
+                let views = views.max(*local_views);
+                let exhausted = view.allowed_views().is_some_and(|allowed| views >= allowed);
+                MessageBody::Ephemeral { video, view, media: if exhausted { None } else { media }, views }
+            }
+            (body, _) => body,
+        }
+    }
 }
 
 /// One line for conversation lists and notifications. The apps put the kind into words when
@@ -243,8 +309,8 @@ impl MessageBody {
                 kind: attachments.first().map_or(ContentKind::File, |first| first.kind),
                 text: caption.as_deref().map(first_line).unwrap_or_default(),
             },
-            MessageBody::Ephemeral { video: false } => Preview { kind: ContentKind::EphemeralPhoto, text: String::new() },
-            MessageBody::Ephemeral { video: true } => Preview { kind: ContentKind::EphemeralVideo, text: String::new() },
+            MessageBody::Ephemeral { video: false, .. } => Preview { kind: ContentKind::EphemeralPhoto, text: String::new() },
+            MessageBody::Ephemeral { video: true, .. } => Preview { kind: ContentKind::EphemeralVideo, text: String::new() },
             MessageBody::Notice { text } => Preview { kind: ContentKind::Text, text: first_line(text) },
             MessageBody::Unsupported { description } => Preview { kind: ContentKind::Other, text: first_line(description) },
         }
@@ -425,7 +491,10 @@ mod tests {
         assert_eq!(body.preview(), Preview { kind: ContentKind::Photo, text: String::new() });
         let text = MessageBody::Text { text: "First line\nSecond line".into() };
         assert_eq!(text.preview(), Preview { kind: ContentKind::Text, text: "First line".into() });
-        assert_eq!(MessageBody::Ephemeral { video: true }.preview().kind, ContentKind::EphemeralVideo);
+        assert_eq!(
+            MessageBody::Ephemeral { video: true, view: EphemeralView::Once, media: None, views: 0 }.preview().kind,
+            ContentKind::EphemeralVideo
+        );
     }
 
     #[test]
@@ -448,5 +517,38 @@ mod tests {
         }
         assert_eq!(ContentKind::for_mime_type("image/gif"), ContentKind::Gif);
         assert_eq!(ContentKind::for_mime_type("audio/mp4"), ContentKind::Audio);
+    }
+
+    fn photo() -> Attachment {
+        Attachment {
+            kind: ContentKind::Photo,
+            mime_type: "image/jpeg".into(),
+            file_name: None,
+            size_bytes: None,
+            width: None,
+            height: None,
+            duration_ms: None,
+            local_uri: None,
+            remote_ref: Some("https://cdn.example/raven.jpg".into()),
+            preview_ref: None,
+        }
+    }
+
+    #[test]
+    fn ephemeral_views_are_counted_and_kept() {
+        let fresh = |view| MessageBody::Ephemeral { video: false, view, media: Some(photo()), views: 0 };
+        assert!(fresh(EphemeralView::Once).can_open_ephemeral());
+        let opened = MessageBody::Ephemeral { video: false, view: EphemeralView::Once, media: Some(photo()), views: 1 };
+        assert!(!opened.can_open_ephemeral());
+        // The service does not know it was opened here: the media stays closed.
+        let merged = fresh(EphemeralView::Once).merged_with_local(&opened);
+        assert_eq!(merged, MessageBody::Ephemeral { video: false, view: EphemeralView::Once, media: None, views: 1 });
+        let replayed_once = MessageBody::Ephemeral { video: false, view: EphemeralView::Replay, media: Some(photo()), views: 1 };
+        assert!(fresh(EphemeralView::Replay).merged_with_local(&replayed_once).can_open_ephemeral());
+        let kept = MessageBody::Ephemeral { video: false, view: EphemeralView::Keep, media: Some(photo()), views: 9 };
+        assert!(fresh(EphemeralView::Keep).merged_with_local(&kept).can_open_ephemeral());
+        // Without media from the service, nothing opens.
+        assert!(!MessageBody::Ephemeral { video: true, view: EphemeralView::Keep, media: None, views: 0 }.can_open_ephemeral());
+        assert_eq!(EphemeralView::from_code("unexpected"), EphemeralView::Once);
     }
 }

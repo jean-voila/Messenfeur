@@ -67,5 +67,8 @@ private fun variableFamily(choice: TypefaceChoice, offset: Int, roundness: Float
     },
 )
 
+/** The text of a message bubble, from a typography (the app's, or one being previewed). */
+fun Typography.bubbleText(): TextStyle = bodyLarge.copy(fontSize = 17.5.sp, lineHeight = 24.sp)
+
 val BubbleTextStyle: TextStyle
-    @Composable @ReadOnlyComposable get() = MaterialTheme.typography.bodyLarge.copy(fontSize = 16.sp, lineHeight = 22.sp)
+    @Composable @ReadOnlyComposable get() = MaterialTheme.typography.bubbleText()

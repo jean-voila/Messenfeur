@@ -4,6 +4,26 @@ import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.material.icons.rounded.Visibility
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.window.SecureFlagPolicy
+import coil3.request.CachePolicy
+import coil3.request.ImageRequest
+import fr.messenfeur.core.ffi.EphemeralViewMode
+import fr.messenfeur.core.ffi.MessageContent
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.height
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.semantics.progressBarRangeInfo
+import androidx.compose.ui.semantics.setProgress
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
@@ -112,7 +132,7 @@ internal fun StandaloneMedia(attachment: AttachmentRecord, shape: Shape, onOpen:
             contentScale = ContentScale.Fit,
             modifier = Modifier
                 .size(144.dp)
-                .combinedClickable(onClick = {}, onLongClick = onLongClick),
+                .combinedClickable(onClick = onOpen, onLongClick = onLongClick),
         )
         return
     }
@@ -167,7 +187,18 @@ private fun PlayMark() {
     }
 }
 
-/** A voice message or sound file: play button, progress, and length. One player per bubble. */
+/** Speeds a voice message can play at, in the order the speed button cycles through. */
+private val VoiceSpeeds = listOf(1f, 1.5f, 2f, 0.5f)
+
+/** The speed chosen last, shared by every voice message until the app closes. */
+private object VoiceSpeed {
+    var value by mutableFloatStateOf(1f)
+}
+
+/**
+ * A voice message or sound file: play button, a progress line that can be tapped or dragged to
+ * move through the message, its length, and the playback speed. One player per bubble.
+ */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 internal fun VoiceAttachment(attachment: AttachmentRecord, bubbleColor: Color) {
@@ -176,33 +207,40 @@ internal fun VoiceAttachment(attachment: AttachmentRecord, bubbleColor: Color) {
     var playing by remember { mutableStateOf(false) }
     var progress by remember { mutableFloatStateOf(0f) }
     var position by remember { mutableLongStateOf(0L) }
+    var length by remember { mutableLongStateOf(attachment.durationMs?.toLong() ?: 0L) }
+    // While a finger is on the progress line: where it points, from 0 to 1.
+    var scrub by remember { mutableStateOf<Float?>(null) }
     var failed by remember { mutableStateOf(false) }
-    val total = attachment.durationMs?.toLong()
+    val speed = VoiceSpeed.value
 
     DisposableEffect(attachment.source) {
         onDispose { player?.release(); player = null }
     }
+    LaunchedEffect(player, speed) { player?.setPlaybackSpeed(speed) }
     LaunchedEffect(playing) {
         while (playing) {
             player?.let { active ->
                 position = active.currentPosition
-                val length = active.duration.takeIf { it > 0 } ?: total ?: 0L
+                active.duration.takeIf { it > 0 }?.let { length = it }
                 progress = if (length > 0) (position.toFloat() / length).coerceIn(0f, 1f) else 0f
             }
-            delay(100)
+            delay(50)
         }
     }
 
-    fun toggle() {
-        val source = attachment.source ?: return
-        val active = player ?: ExoPlayer.Builder(context).build().also { created ->
+    fun preparedPlayer(): ExoPlayer? {
+        player?.let { return it }
+        val source = attachment.source ?: return null
+        return ExoPlayer.Builder(context).build().also { created ->
             created.setMediaItem(MediaItem.fromUri(source))
+            created.setPlaybackSpeed(VoiceSpeed.value)
             created.addListener(object : Player.Listener {
                 override fun onIsPlayingChanged(isPlaying: Boolean) {
                     playing = isPlaying
                 }
 
                 override fun onPlaybackStateChanged(state: Int) {
+                    if (state == Player.STATE_READY) created.duration.takeIf { it > 0 }?.let { length = it }
                     if (state == Player.STATE_ENDED) {
                         created.pause()
                         created.seekTo(0)
@@ -219,14 +257,28 @@ internal fun VoiceAttachment(attachment: AttachmentRecord, bubbleColor: Color) {
             created.prepare()
             player = created
         }
+    }
+
+    fun toggle() {
+        val active = preparedPlayer() ?: return
         if (active.isPlaying) active.pause() else active.play()
     }
 
+    fun seek(fraction: Float) {
+        val target = fraction.coerceIn(0f, 1f)
+        progress = target
+        position = (target * length).toLong()
+        preparedPlayer()?.seekTo(position)
+    }
+
     val accent = LocalContentColor.current
-    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.widthIn(min = 200.dp, max = 260.dp)) {
+    val enabled = attachment.source != null && !failed
+    val shown = scrub ?: progress
+    val shownPosition = scrub?.let { (it * length).toLong() } ?: position
+    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.widthIn(min = 220.dp, max = 280.dp)) {
         FilledIconButton(
             onClick = ::toggle,
-            enabled = attachment.source != null && !failed,
+            enabled = enabled,
             colors = IconButtonDefaults.filledIconButtonColors(
                 containerColor = accent,
                 contentColor = bubbleColor,
@@ -239,35 +291,112 @@ internal fun VoiceAttachment(attachment: AttachmentRecord, bubbleColor: Color) {
             )
         }
         Column(Modifier.padding(start = 10.dp).weight(1f)) {
-            LinearWavyProgressIndicator(
-                progress = { progress },
-                color = accent,
-                trackColor = accent.copy(alpha = 0.3f),
-                modifier = Modifier.fillMaxWidth(),
-            )
-            Text(
-                when {
-                    failed -> stringResource(R.string.conversation_media_failed)
-                    playing || position > 0 -> formatDuration(position)
-                    total != null -> formatDuration(total)
-                    else -> stringResource(attachment.kind.labelRes)
-                },
-                style = MaterialTheme.typography.labelSmall,
-                modifier = Modifier.padding(top = 4.dp),
-            )
+            val seekLabel = stringResource(R.string.conversation_voice_position)
+            val canSeek = enabled && length > 0
+            // A taller touch target than the line itself, so the line is easy to grab.
+            Box(
+                contentAlignment = Alignment.CenterStart,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(28.dp)
+                    .semantics {
+                        contentDescription = seekLabel
+                        progressBarRangeInfo = ProgressBarRangeInfo(shown, 0f..1f)
+                        if (canSeek) setProgress { value -> seek(value); true }
+                    }
+                    .pointerInput(canSeek) {
+                        if (!canSeek) return@pointerInput
+                        detectTapGestures { offset -> seek(offset.x / size.width) }
+                    }
+                    .pointerInput(canSeek) {
+                        if (!canSeek) return@pointerInput
+                        detectHorizontalDragGestures(
+                            onDragStart = { offset -> scrub = (offset.x / size.width).coerceIn(0f, 1f) },
+                            onDragEnd = { scrub?.let(::seek); scrub = null },
+                            onDragCancel = { scrub = null },
+                            onHorizontalDrag = { change, _ ->
+                                change.consume()
+                                scrub = (change.position.x / size.width).coerceIn(0f, 1f)
+                            },
+                        )
+                    },
+            ) {
+                LinearWavyProgressIndicator(
+                    progress = { shown },
+                    color = accent,
+                    trackColor = accent.copy(alpha = 0.3f),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                if (scrub != null || (shown > 0f && !playing)) {
+                    // Where playback will resume, or where the finger is.
+                    BoxWithConstraints(Modifier.fillMaxWidth()) {
+                        Box(
+                            Modifier
+                                .padding(start = (maxWidth - 12.dp) * shown)
+                                .size(12.dp)
+                                .background(accent, CircleShape),
+                        )
+                    }
+                }
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    when {
+                        failed -> stringResource(R.string.conversation_media_failed)
+                        playing || shownPosition > 0 -> formatDuration(shownPosition)
+                        length > 0 -> formatDuration(length)
+                        else -> stringResource(attachment.kind.labelRes)
+                    },
+                    style = MaterialTheme.typography.labelSmall,
+                    modifier = Modifier.weight(1f),
+                )
+                val speedLabel = stringResource(R.string.conversation_voice_speed, speedText(speed))
+                Surface(
+                    onClick = {
+                        VoiceSpeed.value = VoiceSpeeds[(VoiceSpeeds.indexOf(speed) + 1) % VoiceSpeeds.size]
+                    },
+                    enabled = enabled,
+                    shape = CircleShape,
+                    color = accent.copy(alpha = 0.16f),
+                    contentColor = accent,
+                    modifier = Modifier.semantics { contentDescription = speedLabel },
+                ) {
+                    AnimatedContent(
+                        targetState = speed,
+                        transitionSpec = {
+                            (slideInVertically { it / 2 } + fadeIn()) togetherWith (slideOutVertically { -it / 2 } + fadeOut())
+                        },
+                        label = "Voice speed",
+                    ) { shownSpeed ->
+                        Text(
+                            speedText(shownSpeed) + "×",
+                            style = MaterialTheme.typography.labelMedium.merge(TextStyle(fontFeatureSettings = "tnum")),
+                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp),
+                        )
+                    }
+                }
+            }
         }
     }
 }
 
+/** 0.5 → "0.5" or "0,5" in French; whole numbers without decimals. */
+private fun speedText(speed: Float): String =
+    java.text.NumberFormat.getNumberInstance().apply { maximumFractionDigits = 1; minimumFractionDigits = 0 }.format(speed)
+
 /** A shared post, reel, profile or page: its picture and title; a tap opens it. */
 @Composable
-internal fun LinkAttachment(attachment: AttachmentRecord) {
+internal fun LinkAttachment(attachment: AttachmentRecord, onLongClick: () -> Unit) {
     val context = LocalContext.current
     Column(
         modifier = Modifier
             .widthIn(max = MaxMediaWidth)
             .clip(RoundedCornerShape(14.dp))
-            .clickable(enabled = attachment.remoteRef != null) { attachment.remoteRef?.let { open(context, it) } }
+            .combinedClickable(
+                onClick = { attachment.remoteRef?.let { open(context, it) } },
+                onLongClick = onLongClick,
+                onLongClickLabel = stringResource(R.string.conversation_message_actions),
+            )
             .padding(bottom = 4.dp),
     ) {
         attachment.previewRef?.let { picture ->
@@ -311,37 +440,88 @@ internal fun FileAttachment(attachment: AttachmentRecord) {
     }
 }
 
-/** View-once or replayable media: named, never opened here, since viewing it is reported. */
+/**
+ * View-once, replayable or kept media. A tap opens it, as many times as the sender allowed;
+ * the core counts the openings, so a view-once photo cannot be opened again here.
+ */
 @Composable
-internal fun EphemeralNotice(video: Boolean) {
-    Column(Modifier.widthIn(max = 260.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Icon(Icons.Rounded.Timer, contentDescription = null, modifier = Modifier.size(20.dp))
-            Text(
-                stringResource(if (video) R.string.content_ephemeral_video else R.string.content_ephemeral_photo),
-                style = MaterialTheme.typography.labelLarge,
-                modifier = Modifier.padding(start = 8.dp),
+internal fun EphemeralAttachment(content: MessageContent.Ephemeral, mine: Boolean, onOpen: () -> Unit) {
+    val openable = content.canOpen && !mine
+    val label = stringResource(if (content.video) R.string.content_ephemeral_video else R.string.content_ephemeral_photo)
+    val status = stringResource(
+        when {
+            mine -> R.string.conversation_ephemeral_sent
+            openable && content.views > 0u -> R.string.conversation_ephemeral_replay
+            openable -> R.string.conversation_ephemeral_tap
+            content.views > 0u -> R.string.conversation_ephemeral_opened
+            else -> R.string.conversation_ephemeral_unavailable
+        },
+    )
+    val mode = stringResource(
+        when (content.view) {
+            EphemeralViewMode.ONCE -> R.string.conversation_ephemeral_once
+            EphemeralViewMode.REPLAY -> R.string.conversation_ephemeral_replayable
+            EphemeralViewMode.KEEP -> R.string.conversation_ephemeral_kept
+        },
+    )
+    val accent = LocalContentColor.current
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier
+            .widthIn(min = 200.dp, max = 280.dp)
+            .clip(RoundedCornerShape(14.dp))
+            .clickable(enabled = openable, onClickLabel = status, role = Role.Button, onClick = onOpen)
+            .padding(vertical = 2.dp),
+    ) {
+        Box(
+            Modifier
+                .size(40.dp)
+                .background(if (openable) accent else accent.copy(alpha = 0.18f), CircleShape),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                when {
+                    !openable -> Icons.Rounded.Timer
+                    content.video -> Icons.Rounded.PlayArrow
+                    else -> Icons.Rounded.Visibility
+                },
+                contentDescription = null,
+                tint = if (openable) MaterialTheme.colorScheme.surface else accent,
+                modifier = Modifier.size(22.dp),
             )
         }
-        Text(
-            stringResource(R.string.conversation_ephemeral_hint),
-            style = MaterialTheme.typography.bodySmall,
-            modifier = Modifier.padding(top = 4.dp),
-        )
+        Column(Modifier.padding(start = 12.dp)) {
+            Text(label, style = MaterialTheme.typography.labelLarge)
+            Text(
+                "$status · $mode",
+                style = MaterialTheme.typography.bodySmall,
+                color = accent.copy(alpha = 0.78f),
+            )
+        }
     }
 }
 
-/** Full-screen photo (pinch to zoom, double tap to reset) or video with sound. */
+/**
+ * Full-screen photo (pinch to zoom, double tap to reset) or video with sound. An ephemeral
+ * one is [secure]: screenshots and recordings show nothing, and it is not kept in memory.
+ */
 @Composable
-fun MediaViewer(attachment: AttachmentRecord, onDismiss: () -> Unit) {
-    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+fun MediaViewer(attachment: AttachmentRecord, onDismiss: () -> Unit, secure: Boolean = false) {
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(
+            usePlatformDefaultWidth = false,
+            decorFitsSystemWindows = false,
+            securePolicy = if (secure) SecureFlagPolicy.SecureOn else SecureFlagPolicy.Inherit,
+        ),
+    ) {
         Surface(color = Color.Black, contentColor = Color.White, modifier = Modifier.fillMaxSize()) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 val playable = attachment.kind == ContentKind.VIDEO || attachment.mimeType.startsWith("video/")
                 if (playable) {
                     VideoPlayer(attachment, loop = attachment.kind == ContentKind.GIF)
                 } else {
-                    ZoomableImage(attachment)
+                    ZoomableImage(attachment, cached = !secure)
                 }
                 IconButton(onClick = onDismiss, modifier = Modifier.align(Alignment.TopStart).safeDrawingPadding().padding(8.dp)) {
                     Icon(Icons.Rounded.Close, contentDescription = stringResource(R.string.conversation_media_close))
@@ -352,11 +532,16 @@ fun MediaViewer(attachment: AttachmentRecord, onDismiss: () -> Unit) {
 }
 
 @Composable
-private fun ZoomableImage(attachment: AttachmentRecord) {
+private fun ZoomableImage(attachment: AttachmentRecord, cached: Boolean) {
     var scale by remember { mutableFloatStateOf(1f) }
     var offset by remember { mutableStateOf(Offset.Zero) }
+    val context = LocalContext.current
+    val source = attachment.source ?: attachment.previewRef
+    val model = remember(source, cached) {
+        if (cached) source else ImageRequest.Builder(context).data(source).memoryCachePolicy(CachePolicy.DISABLED).build()
+    }
     AsyncImage(
-        model = attachment.source ?: attachment.previewRef,
+        model = model,
         contentDescription = attachment.fileName ?: stringResource(attachment.kind.labelRes),
         error = rememberVectorPainter(Icons.Rounded.BrokenImage),
         contentScale = ContentScale.Fit,

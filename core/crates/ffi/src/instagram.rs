@@ -37,6 +37,8 @@ pub(crate) struct PendingMedia {
 pub(crate) struct Instagram {
     clients: Mutex<HashMap<AccountId, Arc<GoClient>>>,
     pub(crate) pending_media: Mutex<HashMap<MessageId, Arc<PendingMedia>>>,
+    /// Tray ids of stickers waiting to be sent, while the app runs.
+    pub(crate) pending_stickers: Mutex<HashMap<MessageId, String>>,
     login: Mutex<Option<(Arc<GoClient>, AccountSlot)>>,
     events: ChannelSender<QueuedEvent>,
     locale: String,
@@ -46,7 +48,11 @@ impl Instagram {
     pub(crate) fn new(locale: String) -> (Instagram, Receiver<QueuedEvent>) {
         let (events, receiver) = channel();
         (
-            Instagram { clients: Mutex::default(), pending_media: Mutex::default(), login: Mutex::default(), events, locale },
+            Instagram {
+                clients: Mutex::default(),
+                pending_media: Mutex::default(),
+                pending_stickers: Mutex::default(),
+                login: Mutex::default(), events, locale },
             receiver,
         )
     }
@@ -118,7 +124,7 @@ pub(crate) fn new_otid() -> String {
     ((now << 22) | random).to_string()
 }
 
-fn instagram_error(error: InstagramError) -> CoreError {
+pub(crate) fn instagram_error(error: InstagramError) -> CoreError {
     match error {
         InstagramError::Login(detail) => CoreError::Login { detail },
         InstagramError::Network(detail) => CoreError::Network { detail },
@@ -277,11 +283,15 @@ impl MessenfeurCore {
     /// the inbox arrives through change notifications.
     pub fn connect_instagram(&self) -> CoreResult<()> {
         let accounts = self.store().accounts()?;
-        for account in accounts.into_iter().filter(|account| account.service == Service::Instagram) {
+        // An account that needs the person (an ended session, a check) is not retried on its
+        // own: each attempt would be one more request Instagram refuses.
+        for account in accounts.into_iter().filter(|account| account.service == Service::Instagram && account.state == AccountState::Active) {
             if self.instagram.client(&account.id).is_some() {
                 continue;
             }
             let Some(secret) = self.store().secret(&account.id)? else { continue };
+            // What the local cache already has, so the client fetches only what changed.
+            let known = self.store().latest_service_message_times(&account.id)?;
             let Ok(session) = serde_json::from_slice::<serde_json::Value>(&secret) else { continue };
             let slot: AccountSlot = Arc::new(Mutex::new(Some(account.id.clone())));
             let client = self.instagram.new_client(Some(&session), slot);
@@ -289,7 +299,7 @@ impl MessenfeurCore {
             let core = self.weak();
             let id = account.id.clone();
             std::thread::spawn(move || {
-                if let Err(error) = client.call::<serde_json::Value>("connect", &serde_json::json!({})) {
+                if let Err(error) = client.call::<serde_json::Value>("connect", &serde_json::json!({ "known": known })) {
                     if let Some(core) = core.upgrade() {
                         core.instagram_failed(&id, &error);
                     }
@@ -536,6 +546,18 @@ impl MessenfeurCore {
         Ok(self.store().message_requests(messenfeur_model::InboxFilter::All)?.into_iter().map(Into::into).collect())
     }
 
+    /// Loads the next page of older conversations, as the official app does when the list is
+    /// scrolled to its end. Returns whether more remain. Blocks on the network.
+    pub fn load_more_conversations(&self) -> CoreResult<bool> {
+        self.page_instagram_folders("inbox.more")
+    }
+
+    /// Loads the first page of message requests, when the person opens them. Blocks on the
+    /// network.
+    pub fn load_message_requests(&self) -> CoreResult<()> {
+        self.page_instagram_folders("requests.load").map(|_| ())
+    }
+
     /// Accepts a message request: the conversation joins the inbox. Blocks on the network.
     pub fn accept_request(&self, reference: ConversationRef) -> CoreResult<()> {
         let key = crate::conversation_key(&reference)?;
@@ -592,7 +614,23 @@ impl MessenfeurCore {
 }
 
 impl MessenfeurCore {
-    fn instagram_client(&self, account_id: &str) -> CoreResult<Arc<GoClient>> {
+    fn page_instagram_folders(&self, method: &str) -> CoreResult<bool> {
+        let clients: Vec<_> = lock(&self.instagram.clients).values().cloned().collect();
+        let mut more = false;
+        let mut failure = None;
+        for client in clients {
+            match client.call::<serde_json::Value>(method, &serde_json::json!({})) {
+                Ok(page) => more |= page.get("has_more").and_then(serde_json::Value::as_bool).unwrap_or(false),
+                Err(error) => failure = Some(error),
+            }
+        }
+        match failure {
+            Some(error) if !more => Err(instagram_error(error)),
+            _ => Ok(more),
+        }
+    }
+
+    pub(crate) fn instagram_client(&self, account_id: &str) -> CoreResult<Arc<GoClient>> {
         let id = AccountId::parse(account_id).ok_or_else(|| CoreError::InvalidArgument { detail: account_id.to_owned() })?;
         self.instagram.client(&id).ok_or_else(|| CoreError::Network { detail: "Instagram is not connected".into() })
     }
@@ -636,11 +674,21 @@ impl MessenfeurCore {
         Ok(())
     }
 
-    fn instagram_failed(&self, account: &AccountId, error: &InstagramError) {
+    pub(crate) fn instagram_failed(&self, account: &AccountId, error: &InstagramError) {
         if error.needs_attention() {
-            if let Ok(Some(mut stored)) = self.store().account(account) {
-                stored.state = AccountState::NeedsAttention { reason: error.to_string() };
-                let _ = self.store().upsert_account(&stored, now_ms());
+            // One lock for the read and the write: the store's mutex is not reentrant, and a
+            // guard taken in an `if let` lives until the end of its block.
+            let updated = {
+                let store = self.store();
+                match store.account(account) {
+                    Ok(Some(mut stored)) => {
+                        stored.state = AccountState::NeedsAttention { reason: error.to_string() };
+                        store.upsert_account(&stored, now_ms()).is_ok()
+                    }
+                    _ => false,
+                }
+            };
+            if updated {
                 self.notify(&[CoreChange::Accounts]);
             }
         }
@@ -663,9 +711,22 @@ impl MessenfeurCore {
         enum Outgoing {
             Text(String),
             Media(messenfeur_model::Attachment, Arc<PendingMedia>),
+            Sticker(String),
         }
+        let sticker = lock(&self.instagram.pending_stickers).get(&message.id).cloned();
         let outgoing = match &message.body {
             MessageBody::Text { text } => Outgoing::Text(text.clone()),
+            MessageBody::Media { attachments, .. }
+                if attachments.len() == 1 && attachments[0].kind == messenfeur_model::ContentKind::Sticker =>
+            {
+                match sticker {
+                    Some(id) => Outgoing::Sticker(id),
+                    None => {
+                        let _ = self.store().update_message_state(&message.id, &MessageState::Failed { reason: MEDIA_GONE.into() });
+                        return;
+                    }
+                }
+            }
             MessageBody::Media { attachments, .. } if attachments.len() == 1 => {
                 match lock(&self.instagram.pending_media).get(&message.id).cloned() {
                     Some(pending) => Outgoing::Media(attachments[0].clone(), pending),
@@ -703,6 +764,10 @@ impl MessenfeurCore {
                     }),
                     &pending.data,
                 ),
+                Outgoing::Sticker(sticker) => client.call(
+                    "send_sticker",
+                    &serde_json::json!({ "thread": thread, "sticker": sticker, "otid": otid, "reply_to": reply_to }),
+                ),
             };
             let Some(core) = core.upgrade() else { return };
             {
@@ -710,6 +775,7 @@ impl MessenfeurCore {
                 match &result {
                     Ok(sent) => {
                         lock(&core.instagram.pending_media).remove(&message.id);
+                        lock(&core.instagram.pending_stickers).remove(&message.id);
                         let _ = store.set_remote_id(&message.id, &sent.message_id);
                         if sent.timestamp_ms > 0 {
                             let _ = store.set_sent_at(&message.id, sent.timestamp_ms);
@@ -878,15 +944,17 @@ impl MessenfeurCore {
                 }
                 Event::ThreadMuted { thread, muted } => {
                     let key = key(&thread);
-                    if let Some(conversation) = self.store().conversation(&key)? {
-                        self.store().set_flags(&key, conversation.pinned, muted, conversation.archived)?;
+                    let store = self.store();
+                    if let Some(conversation) = store.conversation(&key)? {
+                        store.set_flags(&key, conversation.pinned, muted, conversation.archived)?;
                     }
                     vec![CoreChange::Inbox]
                 }
                 Event::ThreadPinned { thread, pinned } => {
                     let key = key(&thread);
-                    if let Some(conversation) = self.store().conversation(&key)? {
-                        self.store().set_flags(&key, pinned, conversation.muted, conversation.archived)?;
+                    let store = self.store();
+                    if let Some(conversation) = store.conversation(&key)? {
+                        store.set_flags(&key, pinned, conversation.muted, conversation.archived)?;
                     }
                     vec![CoreChange::Inbox]
                 }
@@ -902,9 +970,10 @@ impl MessenfeurCore {
                     let error = messenfeur_instagram::InstagramError::Other(
                         error.get("message").and_then(|message| message.as_str()).unwrap_or("Instagram ended the session").to_owned(),
                     );
-                    if let Ok(Some(mut stored)) = self.store().account(&account) {
+                    let store = self.store();
+                    if let Ok(Some(mut stored)) = store.account(&account) {
                         stored.state = AccountState::NeedsAttention { reason: error.to_string() };
-                        self.store().upsert_account(&stored, now_ms())?;
+                        store.upsert_account(&stored, now_ms())?;
                     }
                     vec![CoreChange::Accounts]
                 }

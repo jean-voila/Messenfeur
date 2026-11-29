@@ -33,3 +33,6 @@ data object MessageRequests : NavKey
 data class ConversationDetails(val accountId: String, val remoteId: String) : NavKey {
     val reference: ConversationRef get() = ConversationRef(accountId, remoteId)
 }
+
+@Serializable
+data class InstagramShare(val accountId: String, val url: String) : NavKey

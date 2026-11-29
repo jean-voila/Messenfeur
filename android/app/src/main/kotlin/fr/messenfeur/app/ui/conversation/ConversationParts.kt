@@ -35,6 +35,7 @@ import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.EmojiEmotions
 import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.PhotoCamera
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
@@ -106,6 +107,8 @@ internal fun ComposerBar(
     voicePreview: OutgoingMedia?,
     recordingElapsedMs: () -> Long,
     onGallery: () -> Unit,
+    /** Opens the sticker tray; `null` where the service has none. */
+    onStickers: (() -> Unit)?,
     onStartRecording: () -> Boolean,
     onLockRecording: () -> Unit,
     onStopRecording: () -> Unit,
@@ -204,6 +207,11 @@ internal fun ComposerBar(
                     if (media && (recording || draft.text.isBlank())) {
                         IconButton(onClick = { keyboard?.hide(); onGallery() }, enabled = !recording) {
                             Icon(Icons.Rounded.Image, stringResource(R.string.conversation_gallery))
+                        }
+                    }
+                    if (onStickers != null && mode !is ComposerMode.Editing && (recording || draft.text.isBlank())) {
+                        IconButton(onClick = { keyboard?.hide(); onStickers() }, enabled = !recording) {
+                            Icon(Icons.Rounded.EmojiEmotions, stringResource(R.string.conversation_stickers))
                         }
                     }
                     if (voice) {

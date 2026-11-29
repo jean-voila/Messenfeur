@@ -7,6 +7,8 @@
 
 mod diagnostics;
 mod instagram;
+mod instagram_share;
+mod instagram_stickers;
 mod records;
 
 use messenfeur_model::{
@@ -19,6 +21,7 @@ use std::sync::{Arc, Mutex, MutexGuard, OnceLock, Weak};
 use zeroize::Zeroizing;
 
 pub use instagram::{ContactRecord, LoginFieldRecord, LoginOptionRecord, LoginProgressRecord, LoginStepRecord};
+pub use instagram_share::*;
 pub use records::*;
 
 uniffi::setup_scaffolding!();
@@ -87,6 +90,10 @@ pub(crate) fn now_ms() -> i64 {
 
 fn account_id(text: &str) -> CoreResult<AccountId> {
     AccountId::parse(text).ok_or_else(|| CoreError::InvalidArgument { detail: format!("account id {text}") })
+}
+
+fn key_service(reference: &ConversationRef) -> CoreResult<Service> {
+    Ok(conversation_key(reference)?.service())
 }
 
 pub(crate) fn conversation_key(reference: &ConversationRef) -> CoreResult<ConversationKey> {
@@ -323,7 +330,7 @@ impl MessenfeurCore {
         if text.trim().is_empty() {
             return Err(CoreError::InvalidArgument { detail: "empty message".into() });
         }
-        self.send(reference, MessageBody::Text { text }, reply_to, None)
+        self.send_with(reference, MessageBody::Text { text }, reply_to, |_, _| {})
     }
 
     /// Sends a photo, video, GIF or voice message. The bytes stay in memory until the service
@@ -345,8 +352,13 @@ impl MessenfeurCore {
             preview_ref: None,
         };
         let body = MessageBody::Media { attachments: vec![attachment], caption: None };
-        let pending = instagram::PendingMedia { data: media.data, waveform: media.waveform };
-        self.send(reference, body, reply_to, Some(pending))
+        let pending = Arc::new(instagram::PendingMedia { data: media.data, waveform: media.waveform });
+        if key_service(&reference)? != Service::Instagram {
+            return Err(CoreError::InvalidArgument { detail: "this service cannot send media from Messenfeur yet".into() });
+        }
+        self.send_with(reference, body, reply_to, |core, id| {
+            core.instagram.pending_media.lock().unwrap_or_else(|p| p.into_inner()).insert(id.clone(), pending);
+        })
     }
 
     /// Reports what happened to a message handed to a [`PlatformTransport`].
@@ -477,21 +489,20 @@ impl MessenfeurCore {
         }
     }
 
-    fn send(
+    /// Stores an outgoing message, lets `prepare` keep what its transport needs besides the
+    /// stored message (media bytes, a sticker id), then dispatches it.
+    fn send_with(
         &self,
         reference: ConversationRef,
         body: MessageBody,
         reply_to: Option<String>,
-        media: Option<instagram::PendingMedia>,
+        prepare: impl FnOnce(&MessenfeurCore, &MessageId),
     ) -> CoreResult<MessageRecord> {
         let key = conversation_key(&reference)?;
         let message = {
             let store = self.store();
             if store.conversation(&key)?.is_none() {
                 return Err(CoreError::NotFound { detail: format!("conversation {}", key.remote_id) });
-            }
-            if media.is_some() && key.service() != Service::Instagram {
-                return Err(CoreError::InvalidArgument { detail: "this service cannot send media from Messenfeur yet".into() });
             }
             // The service knows the answered message by its own id.
             let reply_to = match reply_to {
@@ -517,9 +528,7 @@ impl MessenfeurCore {
             store.insert_message(&message)?;
             message
         };
-        if let Some(media) = media {
-            self.instagram.pending_media.lock().unwrap_or_else(|p| p.into_inner()).insert(message.id.clone(), Arc::new(media));
-        }
+        prepare(self, &message.id);
         let id = message.id.clone();
         self.dispatch(message)?;
         let stored = self.store().message(&id)?.ok_or_else(|| CoreError::NotFound { detail: id.0.clone() })?;

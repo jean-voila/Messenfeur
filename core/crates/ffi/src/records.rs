@@ -365,12 +365,41 @@ impl From<AttachmentRecord> for model::Attachment {
     }
 }
 
+/// How many times the recipient may open an ephemeral photo or video.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum EphemeralViewMode {
+    Once,
+    Replay,
+    Keep,
+}
+
+impl From<model::EphemeralView> for EphemeralViewMode {
+    fn from(view: model::EphemeralView) -> Self {
+        match view {
+            model::EphemeralView::Once => EphemeralViewMode::Once,
+            model::EphemeralView::Replay => EphemeralViewMode::Replay,
+            model::EphemeralView::Keep => EphemeralViewMode::Keep,
+        }
+    }
+}
+
+impl From<EphemeralViewMode> for model::EphemeralView {
+    fn from(view: EphemeralViewMode) -> Self {
+        match view {
+            EphemeralViewMode::Once => model::EphemeralView::Once,
+            EphemeralViewMode::Replay => model::EphemeralView::Replay,
+            EphemeralViewMode::Keep => model::EphemeralView::Keep,
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Enum)]
 pub enum MessageContent {
     Text { text: String },
     Media { attachments: Vec<AttachmentRecord>, caption: Option<String> },
-    /// View-once or replayable media, opened in the service's own app.
-    Ephemeral { video: bool },
+    /// View-once, replayable or kept media. `media` is there while the service still offers
+    /// it; `can_open` says whether this device may still open it (see `open_ephemeral`).
+    Ephemeral { video: bool, view: EphemeralViewMode, media: Option<AttachmentRecord>, views: u32, can_open: bool },
     /// Something that happened in the conversation, worded by the service.
     Notice { text: String },
     Unsupported { description: String },
@@ -384,7 +413,11 @@ impl From<model::MessageBody> for MessageContent {
                 attachments: attachments.into_iter().map(Into::into).collect(),
                 caption,
             },
-            model::MessageBody::Ephemeral { video } => MessageContent::Ephemeral { video },
+            body @ model::MessageBody::Ephemeral { .. } => {
+                let can_open = body.can_open_ephemeral();
+                let model::MessageBody::Ephemeral { video, view, media, views } = body else { unreachable!() };
+                MessageContent::Ephemeral { video, view: view.into(), media: media.map(Into::into), views, can_open }
+            }
             model::MessageBody::Notice { text } => MessageContent::Notice { text },
             model::MessageBody::Unsupported { description } => MessageContent::Unsupported { description },
         }
@@ -399,7 +432,9 @@ impl From<MessageContent> for model::MessageBody {
                 attachments: attachments.into_iter().map(Into::into).collect(),
                 caption,
             },
-            MessageContent::Ephemeral { video } => model::MessageBody::Ephemeral { video },
+            MessageContent::Ephemeral { video, view, media, views, .. } => {
+                model::MessageBody::Ephemeral { video, view: view.into(), media: media.map(Into::into), views }
+            }
             MessageContent::Notice { text } => model::MessageBody::Notice { text },
             MessageContent::Unsupported { description } => model::MessageBody::Unsupported { description },
         }

@@ -8,6 +8,7 @@ import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.runtime.LaunchedEffect
@@ -18,6 +19,8 @@ import androidx.navigation3.runtime.rememberSaveableStateHolderNavEntryDecorator
 import androidx.navigation3.ui.NavDisplay
 import fr.messenfeur.app.MessenfeurApp
 import fr.messenfeur.app.ui.conversation.ConversationScreen
+import fr.messenfeur.app.ui.conversation.InstagramShareScreen
+import fr.messenfeur.core.ffi.instagramShareLink
 import fr.messenfeur.app.ui.compose.NewConversationScreen
 import fr.messenfeur.app.ui.details.ConversationDetailsScreen
 import fr.messenfeur.app.ui.inbox.InboxScreen
@@ -33,7 +36,7 @@ fun MessenfeurNavigation(app: MessenfeurApp, openRequests: Flow<Conversation>) {
 
     LaunchedEffect(openRequests) {
         openRequests.collect { destination ->
-            backStack.removeAll { it is Conversation || it is ConversationDetails || it is NewConversation }
+            backStack.removeAll { it is Conversation || it is ConversationDetails || it is InstagramShare || it is NewConversation }
             backStack.add(destination)
         }
     }
@@ -88,6 +91,7 @@ fun MessenfeurNavigation(app: MessenfeurApp, openRequests: Flow<Conversation>) {
                     initialDraft = destination.draft,
                     onBack = { backStack.removeAt(backStack.lastIndex) },
                     onDetails = { backStack.add(ConversationDetails(destination.accountId, destination.remoteId)) },
+                    onOpenShare = { backStack.add(InstagramShare(destination.accountId, it.url)) },
                 )
             }
             entry<ConversationDetails> { destination ->
@@ -96,7 +100,16 @@ fun MessenfeurNavigation(app: MessenfeurApp, openRequests: Flow<Conversation>) {
                     reference = destination.reference,
                     onBack = { backStack.removeAt(backStack.lastIndex) },
                     onLeft = { backStack.removeAll { it is Conversation || it is ConversationDetails } },
+                    onOpenShare = { backStack.add(InstagramShare(destination.accountId, it.url)) },
                 )
+            }
+            entry<InstagramShare> { destination ->
+                val link = remember(destination.url) { instagramShareLink(destination.url) }
+                if (link != null) {
+                    InstagramShareScreen(app.messenfeur, destination.accountId, link) {
+                        backStack.removeAt(backStack.lastIndex)
+                    }
+                }
             }
             entry<NewConversation> {
                 NewConversationScreen(
