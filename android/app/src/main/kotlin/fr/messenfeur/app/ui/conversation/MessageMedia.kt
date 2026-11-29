@@ -231,7 +231,7 @@ internal fun VoiceAttachment(attachment: AttachmentRecord, bubbleColor: Color) {
     fun preparedPlayer(): ExoPlayer? {
         player?.let { return it }
         val source = attachment.source ?: return null
-        return ExoPlayer.Builder(context).build().also { created ->
+        return ExoPlayer.Builder(context).setMediaSourceFactory((context.applicationContext as fr.messenfeur.app.MessenfeurApp).mediaSourceFactory()).build().also { created ->
             created.setMediaItem(MediaItem.fromUri(source))
             created.setPlaybackSpeed(VoiceSpeed.value)
             created.addListener(object : Player.Listener {
@@ -569,7 +569,7 @@ private fun VideoPlayer(attachment: AttachmentRecord, loop: Boolean) {
     val context = LocalContext.current
     val source = attachment.source ?: return
     val player = remember(source) {
-        ExoPlayer.Builder(context).build().apply {
+        ExoPlayer.Builder(context).setMediaSourceFactory((context.applicationContext as fr.messenfeur.app.MessenfeurApp).mediaSourceFactory()).build().apply {
             setMediaItem(MediaItem.fromUri(source))
             repeatMode = if (loop) Player.REPEAT_MODE_ONE else Player.REPEAT_MODE_OFF
             playWhenReady = true

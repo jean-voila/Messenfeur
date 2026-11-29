@@ -26,6 +26,7 @@ import fr.messenfeur.app.ui.details.ConversationDetailsScreen
 import fr.messenfeur.app.ui.inbox.InboxScreen
 import fr.messenfeur.app.ui.inbox.MessageRequestsScreen
 import fr.messenfeur.app.ui.login.InstagramLoginScreen
+import fr.messenfeur.app.ui.login.SignalLoginScreen
 import fr.messenfeur.app.ui.settings.SettingsScreen
 import kotlinx.coroutines.flow.Flow
 
@@ -65,6 +66,7 @@ fun MessenfeurNavigation(app: MessenfeurApp, openRequests: Flow<Conversation>) {
                     onNewConversation = { backStack.add(NewConversation) },
                     onSettings = { backStack.add(Settings) },
                     onInstagramLogin = { backStack.add(InstagramLogin) },
+                    onSignalLogin = { backStack.add(SignalLogin) },
                     onRequests = { backStack.add(MessageRequests) },
                     onArchive = { backStack.add(Archive) },
                 )
@@ -126,7 +128,11 @@ fun MessenfeurNavigation(app: MessenfeurApp, openRequests: Flow<Conversation>) {
                     app = app,
                     onBack = { backStack.removeAt(backStack.lastIndex) },
                     onInstagramLogin = { backStack.add(InstagramLogin) },
+                    onSignalLogin = { backStack.add(SignalLogin) },
                 )
+            }
+            entry<SignalLogin> {
+                SignalLoginScreen(app = app, onDone = { backStack.removeAt(backStack.lastIndex) })
             }
             entry<InstagramLogin> {
                 InstagramLoginScreen(app = app, onDone = { backStack.removeAt(backStack.lastIndex) })

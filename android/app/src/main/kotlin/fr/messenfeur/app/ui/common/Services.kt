@@ -78,3 +78,7 @@ fun MessageContent.previewText(context: Context): String = when (this) {
     is MessageContent.Notice -> text
     is MessageContent.Unsupported -> previewLine(context, ContentKind.OTHER, description)
 }
+
+/** Services whose messages the core sends itself, with replies, reactions and media. */
+val ServiceKind.sendsThroughCore: Boolean
+    get() = this == ServiceKind.INSTAGRAM || this == ServiceKind.SIGNAL

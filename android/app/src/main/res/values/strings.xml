@@ -261,4 +261,55 @@
     <string name="conversation_ephemeral_once">view once</string>
     <string name="conversation_ephemeral_replayable">one replay allowed</string>
     <string name="conversation_ephemeral_kept">kept in the chat</string>
+
+    <!-- Signal -->
+    <string name="login_signal_title" translatable="false">Signal</string>
+    <string name="signal_device_name">Messenfeur on %1$s</string>
+    <string name="setup_signal_title">Connect Signal</string>
+    <string name="setup_signal_body">Your Signal chats, in the same inbox. Messenfeur links to your account as a new device, like Signal Desktop: Signal keeps working on your phone.</string>
+    <string name="signal_link_title">Link to your Signal account</string>
+    <string name="signal_link_body">Messenfeur becomes one of your linked devices. Signal stays on your phone, and new messages appear in both.</string>
+    <string name="signal_link_action">Link Signal</string>
+    <string name="signal_register_title">Register a phone number</string>
+    <string name="signal_register_body">Messenfeur becomes the Signal app of this number. Signal on the phone that had it stops working.</string>
+    <string name="signal_register_action">Register</string>
+    <string name="signal_register_warning">Signal will send a code to this number. If Signal is set up on it elsewhere, that app will be signed out, and its messages stay there.</string>
+    <string name="signal_link_scan">In Signal on your phone, open Settings, then Linked devices, then Link a new device, and scan this code.</string>
+    <string name="signal_link_qr_description">Code to link Messenfeur to Signal</string>
+    <string name="signal_link_share">Share the code</string>
+    <string name="signal_link_same_phone">Signal on this same phone? Its camera has to scan the code: share it to another screen, such as a computer, and scan it there.</string>
+    <string name="signal_link_waiting">Waiting for Signal to confirm…</string>
+    <string name="signal_phone_label">Phone number, with country code</string>
+    <string name="signal_voice_call">Call me instead of sending an SMS</string>
+    <string name="signal_send_code">Send the code</string>
+    <string name="signal_code_label">Verification code</string>
+    <string name="signal_code_sent">Signal sent a code to %1$s.</string>
+    <string name="signal_confirm">Confirm</string>
+    <string name="signal_captcha_title">Signal asks you to confirm you are a person.</string>
+    <string name="signal_privacy">Messenfeur talks to Signal’s servers directly, with Signal’s own protocol. Keys and messages stay encrypted on this phone. Messenfeur is not made by Signal.</string>
+    <string name="compose_search_signal">Name or phone number</string>
+    <string name="conversation_typing">typing…</string>
+    <string name="conversation_typing_named">%1$s is typing…</string>
+    <string name="details_disappearing">Disappearing messages</string>
+    <string name="details_disappearing_off">Off</string>
+    <plurals name="duration_seconds">
+        <item quantity="one">%d second</item>
+        <item quantity="other">%d seconds</item>
+    </plurals>
+    <plurals name="duration_minutes">
+        <item quantity="one">%d minute</item>
+        <item quantity="other">%d minutes</item>
+    </plurals>
+    <plurals name="duration_hours">
+        <item quantity="one">%d hour</item>
+        <item quantity="other">%d hours</item>
+    </plurals>
+    <plurals name="duration_days">
+        <item quantity="one">%d day</item>
+        <item quantity="other">%d days</item>
+    </plurals>
+    <plurals name="duration_weeks">
+        <item quantity="one">%d week</item>
+        <item quantity="other">%d weeks</item>
+    </plurals>
 </resources>

@@ -6,7 +6,13 @@ import coil3.PlatformContext
 import coil3.SingletonImageLoader
 import coil3.gif.AnimatedImageDecoder
 import coil3.network.okhttp.OkHttpNetworkFetcherFactory
+import androidx.annotation.OptIn
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.exoplayer.source.MediaSource
 import fr.messenfeur.app.connection.ConnectionService
+import fr.messenfeur.app.media.CoreMediaDataSource
+import fr.messenfeur.app.media.CoreMediaFetcher
 import fr.messenfeur.app.notifications.MessageNotifications
 import fr.messenfeur.core.DatabaseUnreadableException
 import fr.messenfeur.core.Messenfeur
@@ -54,6 +60,7 @@ class MessenfeurApp : Application(), SmsHost, SingletonImageLoader.Factory {
     override fun newImageLoader(context: PlatformContext): ImageLoader =
         ImageLoader.Builder(context)
             .components {
+                add(CoreMediaFetcher.Factory { readyMessenfeur() })
                 add(OkHttpNetworkFetcherFactory())
                 add(AnimatedImageDecoder.Factory())
             }
@@ -73,6 +80,7 @@ class MessenfeurApp : Application(), SmsHost, SingletonImageLoader.Factory {
             val sms = SmsService(this, messenfeur, scope)
             watchIncoming(messenfeur)
             scope.launch { runCatching { messenfeur.connectInstagram() } }
+            scope.launch { runCatching { messenfeur.connectSignal() } }
             CoreState.Ready(messenfeur, sms).also { sms.start() }
         } catch (_: DatabaseUnreadableException) {
             CoreState.Unreadable
@@ -94,12 +102,20 @@ class MessenfeurApp : Application(), SmsHost, SingletonImageLoader.Factory {
 
     fun readyMessenfeur(): Messenfeur? = (coreState.value as? CoreState.Ready)?.messenfeur
 
+    /** Media sources for players: encrypted service media come from the core, in memory. */
+    @OptIn(UnstableApi::class)
+    fun mediaSourceFactory(): MediaSource.Factory =
+        DefaultMediaSourceFactory(CoreMediaDataSource.Factory(this) { readyMessenfeur() })
+
     /** Notifies new messages of services whose transport lives in the core (Instagram). */
     private fun watchIncoming(messenfeur: Messenfeur) {
         scope.launch {
             // The connection service runs while an account needs a permanent connection.
             messenfeur.accounts.collect { accounts ->
-                ConnectionService.update(this@MessenfeurApp, accounts.any { it.service == ServiceKind.INSTAGRAM })
+                ConnectionService.update(
+                    this@MessenfeurApp,
+                    accounts.any { it.service == ServiceKind.INSTAGRAM || it.service == ServiceKind.SIGNAL },
+                )
             }
         }
         scope.launch {

@@ -22,12 +22,19 @@ import fr.messenfeur.designsystem.ServiceBadge
 import fr.messenfeur.designsystem.ServiceStyle
 
 @Composable
-internal fun SetupPanel(smsAvailable: Boolean, isDefaultSms: Boolean, onMakeDefault: () -> Unit, onInstagram: () -> Unit) {
+internal fun SetupPanel(smsAvailable: Boolean, isDefaultSms: Boolean, onMakeDefault: () -> Unit, onInstagram: () -> Unit, onSignal: () -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         EmptyState(
             Icons.Rounded.Forum,
             stringResource(R.string.inbox_empty_title),
             body = stringResource(R.string.inbox_empty_body),
+        )
+        SetupService(
+            service = ServiceStyle.Signal,
+            title = stringResource(R.string.setup_signal_title),
+            description = stringResource(R.string.setup_signal_body),
+            action = stringResource(R.string.signal_link_action),
+            onClick = onSignal,
         )
         SetupService(
             service = ServiceStyle.Instagram,

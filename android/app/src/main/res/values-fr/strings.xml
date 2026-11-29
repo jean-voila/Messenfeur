@@ -248,4 +248,59 @@
     <string name="conversation_ephemeral_once">vue unique</string>
     <string name="conversation_ephemeral_replayable">une relecture autorisée</string>
     <string name="conversation_ephemeral_kept">gardé dans la discussion</string>
+
+    <!-- Signal -->
+    <string name="signal_device_name">Messenfeur sur %1$s</string>
+    <string name="setup_signal_title">Connecter Signal</string>
+    <string name="setup_signal_body">Vos discussions Signal, dans la même boîte. Messenfeur se lie à votre compte comme un nouvel appareil, à la manière de Signal Desktop : Signal continue de fonctionner sur votre téléphone.</string>
+    <string name="signal_link_title">Lier votre compte Signal</string>
+    <string name="signal_link_body">Messenfeur devient l’un de vos appareils liés. Signal reste sur votre téléphone, et les nouveaux messages arrivent sur les deux.</string>
+    <string name="signal_link_action">Lier Signal</string>
+    <string name="signal_register_title">Inscrire un numéro</string>
+    <string name="signal_register_body">Messenfeur devient l’application Signal de ce numéro. Signal cesse de fonctionner sur le téléphone qui l’avait.</string>
+    <string name="signal_register_action">S’inscrire</string>
+    <string name="signal_register_warning">Signal enverra un code à ce numéro. Si Signal y est déjà installé ailleurs, cette application sera déconnectée et ses messages y resteront.</string>
+    <string name="signal_link_scan">Dans Signal sur votre téléphone, ouvrez Paramètres, puis Appareils liés, puis Lier un nouvel appareil, et scannez ce code.</string>
+    <string name="signal_link_qr_description">Code pour lier Messenfeur à Signal</string>
+    <string name="signal_link_share">Partager le code</string>
+    <string name="signal_link_same_phone">Signal est sur ce même téléphone ? Son appareil photo doit scanner le code : partagez-le vers un autre écran, comme un ordinateur, et scannez-le là.</string>
+    <string name="signal_link_waiting">En attente de la confirmation de Signal…</string>
+    <string name="signal_phone_label">Numéro de téléphone, avec l’indicatif du pays</string>
+    <string name="signal_voice_call">M’appeler plutôt qu’envoyer un SMS</string>
+    <string name="signal_send_code">Envoyer le code</string>
+    <string name="signal_code_label">Code de vérification</string>
+    <string name="signal_code_sent">Signal a envoyé un code au %1$s.</string>
+    <string name="signal_confirm">Confirmer</string>
+    <string name="signal_captcha_title">Signal vous demande de confirmer que vous êtes une personne.</string>
+    <string name="signal_privacy">Messenfeur parle directement aux serveurs de Signal, avec le protocole de Signal. Les clés et les messages restent chiffrés sur ce téléphone. Messenfeur n’est pas édité par Signal.</string>
+    <string name="compose_search_signal">Nom ou numéro de téléphone</string>
+    <string name="conversation_typing">écrit…</string>
+    <string name="conversation_typing_named">%1$s écrit…</string>
+    <string name="details_disappearing">Messages éphémères</string>
+    <string name="details_disappearing_off">Désactivés</string>
+    <plurals name="duration_seconds">
+        <item quantity="one">%d seconde</item>
+        <item quantity="many">%d secondes</item>
+        <item quantity="other">%d secondes</item>
+    </plurals>
+    <plurals name="duration_minutes">
+        <item quantity="one">%d minute</item>
+        <item quantity="many">%d minutes</item>
+        <item quantity="other">%d minutes</item>
+    </plurals>
+    <plurals name="duration_hours">
+        <item quantity="one">%d heure</item>
+        <item quantity="many">%d heures</item>
+        <item quantity="other">%d heures</item>
+    </plurals>
+    <plurals name="duration_days">
+        <item quantity="one">%d jour</item>
+        <item quantity="many">%d jours</item>
+        <item quantity="other">%d jours</item>
+    </plurals>
+    <plurals name="duration_weeks">
+        <item quantity="one">%d semaine</item>
+        <item quantity="many">%d semaines</item>
+        <item quantity="other">%d semaines</item>
+    </plurals>
 </resources>

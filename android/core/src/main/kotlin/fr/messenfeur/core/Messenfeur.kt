@@ -34,6 +34,7 @@ import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onStart
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 
@@ -168,6 +169,69 @@ class Messenfeur private constructor(private val core: MessenfeurCore) {
     /** Fetches older messages of a conversation from its service. */
     suspend fun loadOlderMessages(reference: ConversationRef): UInt = io { core.loadOlderMessages(reference) }
 
+    // Signal
+
+    /**
+     * Starts linking Messenfeur as a new device of a Signal account. Returns the
+     * `sgnl://linkdevice` address to show as a QR code or open in Signal on this phone.
+     */
+    suspend fun signalLinkBegin(deviceName: String): String = io { core.signalLinkBegin(deviceName) }
+
+    /** Waits until the link is confirmed in Signal (up to 15 minutes). */
+    suspend fun signalLinkFinish(): AccountRecord = io { core.signalLinkFinish() }
+
+    suspend fun signalLinkCancel() = io { core.signalLinkCancel() }
+
+    /** Asks Signal for a code to register this number with Messenfeur as its primary device. */
+    suspend fun signalRegister(phoneNumber: String, captcha: String?, voice: Boolean) =
+        io { core.signalRegister(phoneNumber, captcha, voice) }
+
+    suspend fun signalConfirm(code: String): AccountRecord = io { core.signalConfirm(code) }
+
+    /** Opens the stored Signal accounts; messages then arrive through [changes]. */
+    suspend fun connectSignal() = io { core.connectSignal() }
+
+    suspend fun signalContacts(accountId: String): List<ContactRecord> = io { core.signalContacts(accountId) }
+
+    suspend fun signalConversationWith(accountId: String, contact: ContactRecord): ConversationRef =
+        io { core.signalConversationWith(accountId, contact) }
+
+    /** The bytes of an encrypted attachment or picture, in memory only. Blocks on the network. */
+    fun loadMediaBlocking(reference: String): ByteArray = core.loadMedia(reference)
+
+    suspend fun setTyping(reference: ConversationRef, typing: Boolean) = io { core.setTyping(reference, typing) }
+
+    /** Seconds after which new messages disappear, 0 when they stay. */
+    fun disappearingTimer(reference: ConversationRef): Flow<UInt> =
+        refreshedOn({ it is CoreChange.Conversation && it.reference == reference }) { core.disappearingTimer(reference) }
+
+    suspend fun setDisappearingTimer(reference: ConversationRef, seconds: UInt) = io { core.setDisappearingTimer(reference, seconds) }
+
+    /** Who is typing in this conversation, by participant id. */
+    fun typing(reference: ConversationRef): Flow<Set<String>> = kotlinx.coroutines.flow.channelFlow {
+        val active = mutableMapOf<String, kotlinx.coroutines.Job>()
+        send(emptySet())
+        changes.collect { change ->
+            if (change is CoreChange.Typing && change.reference == reference) {
+                active.remove(change.participant)?.cancel()
+                if (change.active) {
+                    // Signal repeats "typing" every few seconds; it stops on its own after 15.
+                    active[change.participant] = launch {
+                        kotlinx.coroutines.delay(15_000)
+                        active.remove(change.participant)
+                        send(active.keys.toSet())
+                    }
+                }
+                send(active.keys.toSet())
+            }
+            if (change is CoreChange.Incoming && change.reference == reference) {
+                active.values.forEach { it.cancel() }
+                active.clear()
+                send(emptySet())
+            }
+        }
+    }
+
     // Platform services
 
     fun registerTransport(service: ServiceKind, transport: PlatformTransport) = core.registerTransport(service, transport)
@@ -228,7 +292,8 @@ class Messenfeur private constructor(private val core: MessenfeurCore) {
         /** Deletes the database and its key. Messages kept by the services stay there. */
         fun resetLocalData(context: Context) {
             DatabaseKey.destroy(context)
-            context.noBackupFilesDir.listFiles { file -> file.name.startsWith(DATABASE) }?.forEach(File::delete)
+            // Messenfeur's database and the Signal stores next to it (messenfeur-signal-*.db).
+            context.noBackupFilesDir.listFiles { file -> file.name.startsWith("messenfeur") }?.forEach(File::delete)
         }
     }
 }

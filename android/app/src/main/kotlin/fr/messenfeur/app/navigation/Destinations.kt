@@ -27,6 +27,9 @@ fun ConversationRef.destination(draft: String? = null) = Conversation(accountId,
 data object InstagramLogin : NavKey
 
 @Serializable
+data object SignalLogin : NavKey
+
+@Serializable
 data object MessageRequests : NavKey
 
 @Serializable

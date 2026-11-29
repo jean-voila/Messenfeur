@@ -123,6 +123,7 @@ fun InboxScreen(
     onNewConversation: (() -> Unit)? = null,
     onSettings: (() -> Unit)? = null,
     onInstagramLogin: (() -> Unit)? = null,
+    onSignalLogin: () -> Unit = {},
     onRequests: (() -> Unit)? = null,
     onArchive: (() -> Unit)? = null,
     onBack: (() -> Unit)? = null,
@@ -236,6 +237,7 @@ fun InboxScreen(
                                 isDefaultSms = app.sms.isDefaultSmsApp,
                                 onMakeDefault = { app.sms.defaultAppRequest()?.let(roleRequest::launch) },
                                 onInstagram = onInstagramLogin,
+                                onSignal = onSignalLogin,
                             )
                             else -> EmptyState(Icons.Rounded.Forum, stringResource(R.string.inbox_empty_title))
                         }

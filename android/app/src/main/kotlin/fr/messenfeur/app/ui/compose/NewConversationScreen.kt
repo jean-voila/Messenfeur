@@ -72,6 +72,7 @@ import fr.messenfeur.core.ffi.ConversationRef
 import fr.messenfeur.core.ffi.ServiceKind
 import fr.messenfeur.designsystem.ConversationAvatar
 import fr.messenfeur.designsystem.ServiceBadge
+import fr.messenfeur.designsystem.ServiceStyle
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -93,8 +94,13 @@ fun NewConversationScreen(app: MessenfeurApp, onBack: () -> Unit, onOpen: (Conve
 
     val accounts by app.messenfeur.accounts.collectAsStateWithLifecycle(initialValue = emptyList())
     val instagram = accounts.firstOrNull { it.service == ServiceKind.INSTAGRAM && it.status is AccountStatus.Active }
+    val signal = accounts.firstOrNull { it.service == ServiceKind.SIGNAL && it.status is AccountStatus.Active }
     var service by rememberSaveable { mutableStateOf<ServiceKind?>(null) }
-    val selected = service ?: if (instagram != null && !app.sms.isDefaultSmsApp) ServiceKind.INSTAGRAM else ServiceKind.SMS
+    val selected = service ?: when {
+        signal != null -> ServiceKind.SIGNAL
+        instagram != null && !app.sms.isDefaultSmsApp -> ServiceKind.INSTAGRAM
+        else -> ServiceKind.SMS
+    }
     var people by remember { mutableStateOf(emptyList<ContactRecord>()) }
     var firstMessageTo by remember { mutableStateOf<ContactRecord?>(null) }
     var groupMode by rememberSaveable { mutableStateOf(false) }
@@ -102,6 +108,29 @@ fun NewConversationScreen(app: MessenfeurApp, onBack: () -> Unit, onOpen: (Conve
     var sending by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var searching by remember { mutableStateOf(false) }
+    var signalContacts by remember { mutableStateOf<List<ContactRecord>?>(null) }
+    LaunchedEffect(signal?.id, selected) {
+        if (selected == ServiceKind.SIGNAL && signal != null && signalContacts == null) {
+            signalContacts = runCatching { app.messenfeur.signalContacts(signal.id) }
+                .onFailure { error = it.message }
+                .getOrDefault(emptyList())
+        }
+    }
+    val signalMatches = remember(signalContacts, query) {
+        val words = query.trim().lowercase()
+        signalContacts.orEmpty().filter { contact ->
+            words.isEmpty() || contact.name.lowercase().contains(words) ||
+                contact.username.filter(Char::isDigit).contains(words.filter(Char::isDigit).ifEmpty { "\u0000" })
+        }
+    }
+    fun openSignal(contact: ContactRecord) {
+        val account = signal ?: return
+        scope.launch {
+            runCatching { app.messenfeur.signalConversationWith(account.id, contact) }
+                .onSuccess(onOpen)
+                .onFailure { error = it.message }
+        }
+    }
 
     LaunchedEffect(query, hasContacts, selected, instagram?.id) {
         error = null
@@ -174,9 +203,13 @@ fun NewConversationScreen(app: MessenfeurApp, onBack: () -> Unit, onOpen: (Conve
         },
     ) { padding ->
         Column(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding).imePadding()) {
-            if (instagram != null && !groupMode) {
+            if ((instagram != null || signal != null) && !groupMode) {
                 Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    listOf(ServiceKind.INSTAGRAM, ServiceKind.SMS).forEach { kind ->
+                    listOfNotNull(
+                        ServiceKind.SIGNAL.takeIf { signal != null },
+                        ServiceKind.INSTAGRAM.takeIf { instagram != null },
+                        ServiceKind.SMS,
+                    ).forEach { kind ->
                         FilterChip(
                             selected = selected == kind,
                             onClick = { if (selected != kind) { service = kind; query = "" } },
@@ -190,7 +223,13 @@ fun NewConversationScreen(app: MessenfeurApp, onBack: () -> Unit, onOpen: (Conve
             TonalSearchField(
                 query = query,
                 onQueryChange = { query = it },
-                label = stringResource(if (selected == ServiceKind.INSTAGRAM) R.string.compose_search_instagram else R.string.compose_search),
+                label = stringResource(
+                    when (selected) {
+                        ServiceKind.INSTAGRAM -> R.string.compose_search_instagram
+                        ServiceKind.SIGNAL -> R.string.compose_search_signal
+                        ServiceKind.SMS -> R.string.compose_search
+                    },
+                ),
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp).focusRequester(focus),
             )
             if (groupMode) {
@@ -243,6 +282,26 @@ fun NewConversationScreen(app: MessenfeurApp, onBack: () -> Unit, onOpen: (Conve
                         }
                     }
                     instagramResults(people, selected = if (groupMode) members.mapTo(mutableSetOf()) { it.id } else null, onPick = ::pick)
+                } else if (selected == ServiceKind.SIGNAL && signal != null) {
+                    when {
+                        signalContacts == null -> item(key = "signal-loading") {
+                            Box(Modifier.fillMaxWidth().padding(16.dp), contentAlignment = Alignment.Center) { LoadingIndicator() }
+                        }
+                        signalMatches.isEmpty() -> item(key = "no-signal-recipients") {
+                            EmptyState(Icons.Rounded.PersonSearch, stringResource(R.string.compose_no_results))
+                        }
+                    }
+                    itemsIndexed(signalMatches, key = { _, contact -> "signal/" + contact.id }) { index, contact ->
+                        RecipientRow(
+                            name = contact.name.ifBlank { contact.username },
+                            subtitle = contact.username,
+                            shape = groupedItemShape(index == 0, index == signalMatches.lastIndex),
+                            onClick = { openSignal(contact) },
+                            avatar = {
+                                ConversationAvatar(contact.name, ServiceStyle.Signal, isGroup = false, imageUrl = contact.avatarUrl, size = 44.dp)
+                            },
+                        )
+                    }
                 } else if (selected == ServiceKind.SMS) {
                     if (!app.sms.isDefaultSmsApp) {
                         item(key = "sms-status") {

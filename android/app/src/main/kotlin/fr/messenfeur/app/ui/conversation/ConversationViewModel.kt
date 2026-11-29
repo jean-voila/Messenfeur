@@ -79,6 +79,21 @@ class ConversationViewModel(
         }
     }
 
+    /** Who is typing, by participant id. */
+    val typing: StateFlow<Set<String>> = messenfeur.typing(reference).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptySet())
+
+    private var typingSentAt = 0L
+
+    /** Tells the other side whether a message is being written, at most every 10 seconds. */
+    fun composing(active: Boolean) {
+        if (service != ServiceKind.SIGNAL) return
+        val now = System.currentTimeMillis()
+        if (active && now - typingSentAt < 10_000) return
+        if (!active && typingSentAt == 0L) return
+        typingSentAt = if (active) now else 0L
+        viewModelScope.launch { runCatching { messenfeur.setTyping(reference, active) } }
+    }
+
     /** The message the next one answers. */
     val replyingTo = MutableStateFlow<MessageRecord?>(null)
 
@@ -101,6 +116,7 @@ class ConversationViewModel(
         }
         val answered = replyingTo.value?.id
         replyingTo.value = null
+        typingSentAt = 0L
         viewModelScope.launch { messenfeur.sendText(reference, trimmed, answered) }
     }
 

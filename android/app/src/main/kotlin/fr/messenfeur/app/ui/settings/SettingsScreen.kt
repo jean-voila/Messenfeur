@@ -87,12 +87,13 @@ import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-fun SettingsScreen(app: MessenfeurApp, onBack: () -> Unit, onInstagramLogin: () -> Unit) {
+fun SettingsScreen(app: MessenfeurApp, onBack: () -> Unit, onInstagramLogin: () -> Unit, onSignalLogin: () -> Unit) {
     val context = LocalContext.current
     val colorSource by app.preferences.colorSource.collectAsStateWithLifecycle()
     var confirmReset by remember { mutableStateOf(false) }
     val accounts by app.messenfeur.accounts.collectAsStateWithLifecycle(initialValue = emptyList())
     val instagram = accounts.firstOrNull { it.service == ServiceKind.INSTAGRAM }
+    val signal = accounts.firstOrNull { it.service == ServiceKind.SIGNAL }
     var confirmSignOut by remember { mutableStateOf<AccountRecord?>(null) }
     val scope = rememberCoroutineScope()
     var refresh by remember { mutableIntStateOf(0) }
@@ -120,7 +121,17 @@ fun SettingsScreen(app: MessenfeurApp, onBack: () -> Unit, onInstagramLogin: () 
                     done = isDefault,
                 )
                 HorizontalDivider(Modifier.padding(horizontal = 16.dp))
-                AccountRow(ServiceStyle.Signal, stringResource(R.string.service_signal), stringResource(R.string.settings_coming_soon))
+                AccountRow(
+                    service = ServiceStyle.Signal,
+                    name = signal?.handle ?: stringResource(R.string.service_signal),
+                    status = when (signal?.status) {
+                        null -> stringResource(R.string.settings_not_signed_in)
+                        is AccountStatus.Active -> signal.displayName
+                        else -> stringResource(R.string.settings_needs_attention)
+                    },
+                    action = if (signal == null || signal.status !is AccountStatus.Active) onSignalLogin else ({ confirmSignOut = signal }),
+                    actionLabel = stringResource(if (signal == null || signal.status !is AccountStatus.Active) R.string.signal_link_action else R.string.settings_sign_out),
+                )
                 HorizontalDivider(Modifier.padding(horizontal = 16.dp))
                 AccountRow(
                     service = ServiceStyle.Instagram,
@@ -135,7 +146,7 @@ fun SettingsScreen(app: MessenfeurApp, onBack: () -> Unit, onInstagramLogin: () 
                 )
             }
 
-            if (instagram != null) {
+            if (instagram != null || signal != null) {
                 val power = context.getSystemService(PowerManager::class.java)
                 val exempt = remember(refresh) { power.isIgnoringBatteryOptimizations(context.packageName) }
                 SectionLabel(stringResource(R.string.settings_background))

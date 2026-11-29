@@ -118,6 +118,7 @@ import fr.messenfeur.app.ui.common.label
 import fr.messenfeur.app.ui.common.labelRes
 import fr.messenfeur.app.ui.common.localDate
 import fr.messenfeur.app.ui.common.securityLabelRes
+import fr.messenfeur.app.ui.common.sendsThroughCore
 import fr.messenfeur.app.ui.common.style
 import fr.messenfeur.app.ui.common.timeOfDay
 import fr.messenfeur.core.ffi.AttachmentRecord
@@ -162,7 +163,12 @@ fun ConversationScreen(
         )
     }
     val state by viewModel.state.collectAsStateWithLifecycle()
+    val typing by viewModel.typing.collectAsStateWithLifecycle()
     val draft = rememberTextFieldState(initialDraft.orEmpty())
+    LaunchedEffect(draft) {
+        // The other side sees "typing" while there is a draft, as in Signal.
+        snapshotFlow { draft.text.isNotBlank() }.collect { composing -> viewModel.composing(composing) }
+    }
     var draftBeforeEdit by rememberSaveable { mutableStateOf<String?>(null) }
     var composerFocusRequest by remember { mutableIntStateOf(0) }
     var conversationMenu by remember { mutableStateOf(false) }
@@ -311,8 +317,14 @@ fun ConversationScreen(
                                     Text(conversation.title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                                         ServiceBadge(viewModel.service.style, size = 15.dp)
+                                        val typingNames = typing.map { id -> conversation.participants.firstOrNull { it.remoteId == id }?.let { it.displayName ?: it.handle } ?: "" }
                                         Text(
-                                            stringResource(viewModel.service.securityLabelRes),
+                                            when {
+                                                typing.isEmpty() -> stringResource(viewModel.service.securityLabelRes)
+                                                conversation.kind == ConversationKind.GROUP && typingNames.size == 1 && typingNames[0].isNotBlank() ->
+                                                    stringResource(R.string.conversation_typing_named, typingNames[0])
+                                                else -> stringResource(R.string.conversation_typing)
+                                            },
                                             style = MaterialTheme.typography.labelMedium,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                                             maxLines = 1,
@@ -378,8 +390,8 @@ fun ConversationScreen(
                         viewModel.editing.value = null
                         viewModel.replyingTo.value = null
                     },
-                    canAttach = viewModel.capabilities.media && viewModel.service == ServiceKind.INSTAGRAM,
-                    canRecord = viewModel.capabilities.voiceMessages && viewModel.service == ServiceKind.INSTAGRAM,
+                    canAttach = viewModel.capabilities.media && viewModel.service.sendsThroughCore,
+                    canRecord = viewModel.capabilities.voiceMessages && viewModel.service.sendsThroughCore,
                     recordingMode = recordingMode,
                     recordingLevel = recordingLevel,
                     voicePreview = voicePreview,
@@ -429,7 +441,7 @@ fun ConversationScreen(
                     )
                     else -> {
                         val isGroup = conversation?.kind == ConversationKind.GROUP
-                        val replyEnabled = viewModel.capabilities.replies && viewModel.service == ServiceKind.INSTAGRAM &&
+                        val replyEnabled = viewModel.capabilities.replies && viewModel.service.sendsThroughCore &&
                             conversation?.request != true && !recording && voicePreview == null
                         val visibleMessageIndices = remember(state.messages) {
                             state.messages.mapIndexedNotNull { index, message -> message.remoteId?.let { it to index } }.toMap()
@@ -513,7 +525,7 @@ fun ConversationScreen(
 
         actionsFor?.let { (message, anchor) ->
             val close = { actionsVisible = false }
-            val onService = message.remoteId != null && viewModel.service == ServiceKind.INSTAGRAM
+            val onService = message.remoteId != null && viewModel.service.sendsThroughCore
             val mine = message.senderRemoteId == null
             val body = message.content
             val text = (body as? MessageContent.Text)?.text ?: (body as? MessageContent.Media)?.caption

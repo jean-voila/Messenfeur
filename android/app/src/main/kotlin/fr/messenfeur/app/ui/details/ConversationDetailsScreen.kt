@@ -38,6 +38,8 @@ import androidx.compose.material.icons.rounded.MoreHoriz
 import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.NotificationsOff
 import androidx.compose.material.icons.rounded.Person
+import androidx.compose.material.icons.rounded.Timer
+import androidx.compose.material.icons.rounded.TimerOff
 import androidx.compose.material.icons.rounded.PersonAdd
 import androidx.compose.material.icons.rounded.PersonRemove
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -135,6 +137,9 @@ fun ConversationDetailsScreen(
     val resources = LocalResources.current
     val scope = rememberCoroutineScope()
     val instagram = reference.service == ServiceKind.INSTAGRAM
+    val signal = reference.service == ServiceKind.SIGNAL
+    val timer by remember(reference) { messenfeur.disappearingTimer(reference) }.collectAsStateWithLifecycle(initialValue = 0u)
+    var timerMenu by remember { mutableStateOf(false) }
     val pager = rememberPagerState { 2 }
     var menu by remember { mutableStateOf(false) }
     var confirmLeave by remember { mutableStateOf(false) }
@@ -229,7 +234,25 @@ fun ConversationDetailsScreen(
                                     if (current.muted) Icons.Rounded.NotificationsOff else Icons.Rounded.Notifications,
                                     stringResource(if (current.muted) R.string.details_unmute else R.string.details_mute),
                                 ) { attempt { messenfeur.setMuted(reference, !current.muted) } }
-                                if (instagram && (group || person != null)) {
+                                if (signal && person != null) {
+                                    Box {
+                                        ProfileAction(
+                                            if (timer == 0u) Icons.Rounded.TimerOff else Icons.Rounded.Timer,
+                                            if (timer == 0u) stringResource(R.string.details_disappearing) else disappearingLabel(resources, timer),
+                                        ) { timerMenu = true }
+                                        ContextActionsMenu(
+                                            expanded = timerMenu,
+                                            onDismiss = { timerMenu = false },
+                                            actions = DisappearingChoices.map { seconds ->
+                                                MessageAction(
+                                                    if (seconds == 0u) Icons.Rounded.TimerOff else Icons.Rounded.Timer,
+                                                    if (seconds == 0u) stringResource(R.string.details_disappearing_off) else disappearingLabel(resources, seconds),
+                                                ) { attempt { messenfeur.setDisappearingTimer(reference, seconds) } }
+                                            },
+                                        )
+                                    }
+                                }
+                                if ((instagram && (group || person != null)) || (signal && person != null)) {
                                     Box {
                                         ProfileAction(Icons.Rounded.MoreHoriz, stringResource(R.string.details_options)) { menu = true }
                                         ContextActionsMenu(
@@ -507,5 +530,19 @@ private fun AddPeopleSheet(app: MessenfeurApp, reference: ConversationRef, onDon
             }
             Spacer(Modifier.height(16.dp))
         }
+    }
+}
+
+/** Timers Signal offers for disappearing messages, in seconds. */
+private val DisappearingChoices = listOf(0u, 30u, 300u, 3_600u, 28_800u, 86_400u, 604_800u, 2_419_200u)
+
+private fun disappearingLabel(resources: android.content.res.Resources, seconds: UInt): String {
+    val value = seconds.toInt()
+    return when {
+        value % 604_800 == 0 -> resources.getQuantityString(R.plurals.duration_weeks, value / 604_800, value / 604_800)
+        value % 86_400 == 0 -> resources.getQuantityString(R.plurals.duration_days, value / 86_400, value / 86_400)
+        value % 3_600 == 0 -> resources.getQuantityString(R.plurals.duration_hours, value / 3_600, value / 3_600)
+        value % 60 == 0 -> resources.getQuantityString(R.plurals.duration_minutes, value / 60, value / 60)
+        else -> resources.getQuantityString(R.plurals.duration_seconds, value, value)
     }
 }

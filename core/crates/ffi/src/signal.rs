@@ -114,13 +114,45 @@ impl Signal {
         lock(&self.clients).values().cloned().collect()
     }
 
+    /// Deletes a presage store and its journal files.
+    fn remove_store(&self, file: &str) {
+        for suffix in ["", "-wal", "-shm", "-journal"] {
+            let _ = std::fs::remove_file(self.directory.join(format!("{file}{suffix}")));
+        }
+    }
+
+    /// Ends a sign-in: its client stops once dropped, and its store is deleted.
+    fn drop_setup(&self, setup: Setup) {
+        setup.client.link_cancel();
+        let file = setup.secret.store.clone();
+        drop(setup);
+        self.remove_store(&file);
+    }
+
+    /// Deletes stores no account uses, left by a sign-in the app did not finish.
+    fn remove_orphans(&self, used: &[String]) {
+        if lock(&self.setup).is_some() {
+            return;
+        }
+        let Ok(entries) = std::fs::read_dir(&self.directory) else { return };
+        for entry in entries.flatten() {
+            let name = entry.file_name().to_string_lossy().into_owned();
+            if let Some(store) = name.strip_prefix("messenfeur-signal-").and_then(|rest| rest.split(".db").next()) {
+                let file = format!("messenfeur-signal-{store}.db");
+                if !used.contains(&file) {
+                    self.remove_store(&file);
+                }
+            }
+        }
+    }
+
     /// Starts a sign-in with a new, empty store.
     fn new_setup(&self) -> CoreResult<Arc<SignalClient>> {
-        let mut setup = lock(&self.setup);
-        if let Some(existing) = setup.take() {
-            existing.client.link_cancel();
-            let _ = std::fs::remove_file(self.directory.join(&existing.secret.store));
+        let previous = lock(&self.setup).take();
+        if let Some(existing) = previous {
+            self.drop_setup(existing);
         }
+        let mut setup = lock(&self.setup);
         let random = uuid::Uuid::new_v4();
         let passphrase: String = (0..2).map(|_| uuid::Uuid::new_v4().simple().to_string()).collect();
         let secret = StoreSecret { store: format!("messenfeur-signal-{}.db", random.simple()), passphrase };
@@ -222,9 +254,9 @@ impl MessenfeurCore {
 
     /// Abandons the link or registration in progress.
     pub fn signal_link_cancel(&self) {
-        if let Some(setup) = lock(&self.signal.setup).take() {
-            setup.client.link_cancel();
-            let _ = std::fs::remove_file(self.signal.directory.join(&setup.secret.store));
+        let setup = lock(&self.signal.setup).take();
+        if let Some(setup) = setup {
+            self.signal.drop_setup(setup);
         }
     }
 
@@ -253,6 +285,13 @@ impl MessenfeurCore {
     /// Opens the stored Signal accounts and starts receiving. Returns at once.
     pub fn connect_signal(&self) -> CoreResult<()> {
         let accounts = self.store().accounts()?;
+        let used: Vec<String> = accounts
+            .iter()
+            .filter(|account| account.service == Service::Signal)
+            .filter_map(|account| self.store().secret(&account.id).ok().flatten())
+            .filter_map(|secret| serde_json::from_slice::<StoreSecret>(&secret).ok().map(|secret| secret.store.clone()))
+            .collect();
+        self.signal.remove_orphans(&used);
         for account in accounts.into_iter().filter(|account| account.service == Service::Signal && account.state == AccountState::Active) {
             if self.signal.client(&account.id).is_some() {
                 continue;
@@ -373,7 +412,7 @@ impl MessenfeurCore {
         if let Ok(Some(old)) = self.store().secret(&account.id) {
             if let Ok(old) = serde_json::from_slice::<StoreSecret>(&old) {
                 if old.store != setup.secret.store {
-                    let _ = std::fs::remove_file(self.signal.directory.join(&old.store));
+                    self.signal.remove_store(&old.store);
                 }
             }
         }
@@ -416,9 +455,7 @@ impl MessenfeurCore {
         }
         if let Ok(Some(secret)) = self.store().secret(id) {
             if let Ok(secret) = serde_json::from_slice::<StoreSecret>(&secret) {
-                for suffix in ["", "-wal", "-shm"] {
-                    let _ = std::fs::remove_file(self.signal.directory.join(format!("{}{suffix}", secret.store)));
-                }
+                self.signal.remove_store(&secret.store);
             }
         }
     }
