@@ -16,7 +16,7 @@ use zeroize::Zeroizing;
 
 pub use rows::{ConversationSummary, LastMessage};
 
-const SCHEMA_VERSION: i64 = 6;
+const SCHEMA_VERSION: i64 = 7;
 
 #[derive(Debug, thiserror::Error)]
 pub enum StoreError {
@@ -83,13 +83,14 @@ impl Store {
         if version > SCHEMA_VERSION {
             return Err(StoreError::NewerSchema(version));
         }
-        let migrations: [(i64, &str); 6] = [
+        let migrations: [(i64, &str); 7] = [
             (1, include_str!("schema.sql")),
             (2, include_str!("schema_v2.sql")),
             (3, include_str!("schema_v3.sql")),
             (4, include_str!("schema_v4.sql")),
             (5, include_str!("schema_v5.sql")),
             (6, include_str!("schema_v6.sql")),
+            (7, include_str!("schema_v7.sql")),
         ];
         for (target, sql) in migrations {
             if version < target {
@@ -738,6 +739,94 @@ impl Store {
         self.connection.execute("DELETE FROM attachments WHERE message_id = ?1", [id.as_str()])?;
         self.connection.execute("DELETE FROM messages WHERE id = ?1", [id.as_str()])?;
         Ok(())
+    }
+
+    // Disappearing messages
+
+    /// The timer applied to new messages of a conversation, 0 when they stay.
+    pub fn disappearing(&self, key: &ConversationKey) -> Result<u32> {
+        Ok(self
+            .connection
+            .query_row(
+                "SELECT seconds FROM disappearing WHERE account_id = ?1 AND remote_id = ?2",
+                params![key.account.to_string(), key.remote_id],
+                |row| row.get::<_, i64>(0),
+            )
+            .optional()?
+            .unwrap_or_default()
+            .clamp(0, i64::from(u32::MAX)) as u32)
+    }
+
+    pub fn set_disappearing(&self, key: &ConversationKey, seconds: u32) -> Result<()> {
+        if seconds == 0 {
+            self.connection.execute(
+                "DELETE FROM disappearing WHERE account_id = ?1 AND remote_id = ?2",
+                params![key.account.to_string(), key.remote_id],
+            )?;
+        } else {
+            self.connection.execute(
+                "INSERT INTO disappearing (account_id, remote_id, seconds) VALUES (?1, ?2, ?3)
+                 ON CONFLICT (account_id, remote_id) DO UPDATE SET seconds = excluded.seconds",
+                params![key.account.to_string(), key.remote_id, i64::from(seconds)],
+            )?;
+        }
+        Ok(())
+    }
+
+    /// Makes a message disappear `seconds` after `started_at_ms`, or after its countdown is
+    /// started by [`Store::start_expirations`] when `None`.
+    pub fn set_expiration(&self, id: &MessageId, seconds: u32, started_at_ms: Option<i64>) -> Result<()> {
+        if seconds == 0 {
+            return Ok(());
+        }
+        let expires = started_at_ms.map(|start| start + i64::from(seconds) * 1000);
+        self.connection.execute(
+            "INSERT INTO expirations (message_id, seconds, expires_at_ms) VALUES (?1, ?2, ?3)
+             ON CONFLICT (message_id) DO NOTHING",
+            params![id.as_str(), i64::from(seconds), expires],
+        )?;
+        Ok(())
+    }
+
+    /// Starts the countdown of the conversation's messages that wait for it (read now).
+    pub fn start_expirations(&self, key: &ConversationKey, now_ms: i64) -> Result<usize> {
+        Ok(self.connection.execute(
+            "UPDATE expirations SET expires_at_ms = ?3 + seconds * 1000
+             WHERE expires_at_ms IS NULL AND message_id IN
+                 (SELECT id FROM messages WHERE account_id = ?1 AND conversation_remote_id = ?2)",
+            params![key.account.to_string(), key.remote_id, now_ms],
+        )?)
+    }
+
+    /// When the message disappears, if its countdown runs.
+    pub fn expires_at(&self, id: &MessageId) -> Result<Option<i64>> {
+        Ok(self
+            .connection
+            .query_row("SELECT expires_at_ms FROM expirations WHERE message_id = ?1", [id.as_str()], |row| row.get(0))
+            .optional()?
+            .flatten())
+    }
+
+    /// Deletes the messages whose time is up and returns their conversations.
+    pub fn delete_expired(&self, now_ms: i64) -> Result<Vec<ConversationKey>> {
+        let mut statement = self.connection.prepare(
+            "SELECT m.id, m.account_id, m.conversation_remote_id FROM expirations e JOIN messages m ON m.id = e.message_id
+             WHERE e.expires_at_ms IS NOT NULL AND e.expires_at_ms <= ?1",
+        )?;
+        let due: Vec<(String, String, String)> = statement
+            .query_map([now_ms], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))?
+            .collect::<std::result::Result<_, _>>()?;
+        let mut conversations: Vec<ConversationKey> = Vec::new();
+        for (id, account, remote_id) in due {
+            self.delete_message(&MessageId(id))?;
+            if let Some(account) = AccountId::parse(&account) {
+                let key = ConversationKey::new(account, remote_id);
+                if !conversations.contains(&key) {
+                    conversations.push(key);
+                }
+            }
+        }
+        Ok(conversations)
     }
 
     // Secrets

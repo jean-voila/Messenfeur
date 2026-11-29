@@ -454,6 +454,8 @@ pub struct MessageRecord {
     /// The message this one answers, as far as it is stored here.
     pub reply_to: Option<ReplyRecord>,
     pub reactions: Vec<ReactionRecord>,
+    /// When the message disappears, once its countdown runs.
+    pub expires_at_ms: Option<i64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
@@ -505,6 +507,7 @@ impl From<model::Message> for MessageRecord {
                     emoji: reaction.emoji,
                 })
                 .collect(),
+            expires_at_ms: None,
         }
     }
 }
@@ -591,4 +594,6 @@ pub enum CoreChange {
     Conversation { reference: ConversationRef },
     /// A new message from someone else arrived in this conversation (for notifications).
     Incoming { reference: ConversationRef },
+    /// Someone started or stopped typing in this conversation.
+    Typing { reference: ConversationRef, participant: String, active: bool },
 }

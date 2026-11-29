@@ -10,13 +10,14 @@ mod instagram;
 mod instagram_share;
 mod instagram_stickers;
 mod records;
+mod signal;
 
 use messenfeur_model::{
     Account, AccountId, Conversation, ConversationKey, Message, MessageBody, MessageId, MessageState, Sender, Service,
 };
 use messenfeur_store::{InsertOutcome, Store, StoreError};
 use std::collections::HashMap;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, Weak};
 use zeroize::Zeroizing;
 
@@ -78,6 +79,7 @@ pub struct MessenfeurCore {
     observers: Mutex<Vec<Arc<dyn CoreObserver>>>,
     transports: Mutex<HashMap<Service, Arc<dyn PlatformTransport>>>,
     instagram: instagram::Instagram,
+    signal: signal::Signal,
     this: OnceLock<Weak<MessenfeurCore>>,
 }
 
@@ -86,6 +88,10 @@ pub(crate) fn now_ms() -> i64 {
         .duration_since(std::time::UNIX_EPOCH)
         .map(|elapsed| elapsed.as_millis() as i64)
         .unwrap_or_default()
+}
+
+pub(crate) fn account_id_of(text: &str) -> CoreResult<AccountId> {
+    account_id(text)
 }
 
 fn account_id(text: &str) -> CoreResult<AccountId> {
@@ -111,7 +117,8 @@ impl MessenfeurCore {
             CoreError::InvalidArgument { detail: "the database key must be 32 bytes".into() }
         })?);
         let store = Store::open(Path::new(&database_path), &key)?;
-        Ok(MessenfeurCore::with_store(store, locale))
+        let directory = Path::new(&database_path).parent().map(Path::to_path_buf).unwrap_or_default();
+        Ok(MessenfeurCore::with_store(store, locale, directory))
     }
 
     pub fn add_observer(&self, observer: Arc<dyn CoreObserver>) {
@@ -205,6 +212,7 @@ impl MessenfeurCore {
         let mut records: Vec<MessageRecord> =
             store.messages(&key, before.as_ref(), limit.clamp(1, 500))?.into_iter().map(Into::into).collect();
         for record in &mut records {
+            record.expires_at_ms = store.expires_at(&MessageId(record.id.clone()))?;
             if let Some(reply) = &mut record.reply_to {
                 if let Some(answered) = store.message_by_remote_id(&key.account, &reply.remote_id)? {
                     let preview = answered.body.preview();
@@ -237,9 +245,12 @@ impl MessenfeurCore {
 
     pub fn mark_read(&self, reference: ConversationRef) -> CoreResult<()> {
         let key = conversation_key(&reference)?;
+        let unread = self.store().conversation(&key)?.map(|conversation| conversation.unread_count).unwrap_or_default();
         self.store().set_unread_count(&key, 0)?;
-        if key.service() == Service::Instagram {
-            self.mark_instagram_read(&key);
+        match key.service() {
+            Service::Instagram => self.mark_instagram_read(&key),
+            Service::Signal => self.mark_signal_read(&key, unread),
+            Service::Sms => {}
         }
         self.notify(&[CoreChange::Inbox]);
         Ok(())
@@ -352,13 +363,21 @@ impl MessenfeurCore {
             preview_ref: None,
         };
         let body = MessageBody::Media { attachments: vec![attachment], caption: None };
-        let pending = Arc::new(instagram::PendingMedia { data: media.data, waveform: media.waveform });
-        if key_service(&reference)? != Service::Instagram {
-            return Err(CoreError::InvalidArgument { detail: "this service cannot send media from Messenfeur yet".into() });
+        match key_service(&reference)? {
+            Service::Instagram => {
+                let pending = Arc::new(instagram::PendingMedia { data: media.data, waveform: media.waveform });
+                self.send_with(reference, body, reply_to, |core, id| {
+                    core.instagram.pending_media.lock().unwrap_or_else(|p| p.into_inner()).insert(id.clone(), pending);
+                })
+            }
+            Service::Signal => {
+                let pending = Arc::new(media.data);
+                self.send_with(reference, body, reply_to, |core, id| {
+                    core.signal.pending_media.lock().unwrap_or_else(|p| p.into_inner()).insert(id.clone(), pending);
+                })
+            }
+            Service::Sms => Err(CoreError::InvalidArgument { detail: "this service cannot send media from Messenfeur yet".into() }),
         }
-        self.send_with(reference, body, reply_to, |core, id| {
-            core.instagram.pending_media.lock().unwrap_or_else(|p| p.into_inner()).insert(id.clone(), pending);
-        })
     }
 
     /// Reports what happened to a message handed to a [`PlatformTransport`].
@@ -456,17 +475,21 @@ impl MessenfeurCore {
 }
 
 impl MessenfeurCore {
-    fn with_store(store: Store, locale: String) -> Arc<MessenfeurCore> {
+    fn with_store(store: Store, locale: String, directory: PathBuf) -> Arc<MessenfeurCore> {
         let (instagram, events) = instagram::Instagram::new(locale);
+        let (signal, signal_events) = signal::Signal::new(directory);
         let core = Arc::new(MessenfeurCore {
             store: Mutex::new(store),
             observers: Mutex::new(Vec::new()),
             transports: Mutex::new(HashMap::new()),
             instagram,
+            signal,
             this: OnceLock::new(),
         });
         let _ = core.this.set(Arc::downgrade(&core));
         instagram::start_worker(Arc::downgrade(&core), events);
+        signal::start_worker(Arc::downgrade(&core), signal_events);
+        signal::start_expiry(Arc::downgrade(&core));
         core
     }
 
@@ -509,17 +532,23 @@ impl MessenfeurCore {
                 Some(local) => store.message(&MessageId(local))?.and_then(|answered| answered.remote_id),
                 None => None,
             };
-            let id = match key.service() {
+            let sent_at_ms = now_ms();
+            let (id, remote_id) = match key.service() {
                 // Instagram correlates the echo of a sent message by its offline threading id.
-                Service::Instagram => messenfeur_instagram::outgoing_message_id(&instagram::new_otid()),
-                _ => MessageId(uuid::Uuid::new_v4().to_string()),
+                Service::Instagram => (messenfeur_instagram::outgoing_message_id(&instagram::new_otid()), None),
+                // Signal knows a message by its author and timestamp, chosen here.
+                Service::Signal => {
+                    let remote = messenfeur_signal::MessageKey::new(key.account.local().to_owned(), sent_at_ms as u64).remote_id();
+                    (MessageId(format!("signal:{remote}")), Some(remote))
+                }
+                Service::Sms => (MessageId(uuid::Uuid::new_v4().to_string()), None),
             };
             let message = Message {
                 id,
                 conversation: key,
-                remote_id: None,
+                remote_id,
                 sender: Sender::Me,
-                sent_at_ms: now_ms(),
+                sent_at_ms,
                 body,
                 state: MessageState::Queued,
                 reply_to,
@@ -539,10 +568,14 @@ impl MessenfeurCore {
     /// its result before returning.
     fn dispatch(&self, message: Message) -> CoreResult<()> {
         let service = message.conversation.service();
-        if service == Service::Instagram {
+        if service == Service::Instagram || service == Service::Signal {
             self.store().update_message_state(&message.id, &MessageState::Sending)?;
             let reference = ConversationRef::from(&message.conversation);
-            self.send_instagram(message);
+            if service == Service::Instagram {
+                self.send_instagram(message);
+            } else {
+                self.send_signal(message);
+            }
             self.notify(&[CoreChange::Inbox, CoreChange::Conversation { reference }]);
             return Ok(());
         }

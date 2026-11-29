@@ -312,6 +312,9 @@ impl MessenfeurCore {
     /// Reconnects the real-time streams at once, for example when the network comes back,
     /// instead of waiting for the next retry.
     pub fn reconnect(&self) {
+        for client in self.signal.all_clients() {
+            client.reconnect();
+        }
         let clients: Vec<_> = lock(&self.instagram.clients).values().cloned().collect();
         for client in clients {
             std::thread::spawn(move || {
@@ -322,7 +325,7 @@ impl MessenfeurCore {
 
     /// Whether some account needs a permanent connection (no push channel reaches the app).
     pub fn needs_connection(&self) -> bool {
-        !lock(&self.instagram.clients).is_empty()
+        !lock(&self.instagram.clients).is_empty() || self.signal.has_clients()
     }
 
     /// Signs out of a service account and deletes everything Messenfeur kept for it.
@@ -332,6 +335,9 @@ impl MessenfeurCore {
             if let Some(client) = lock(&self.instagram.clients).remove(&id) {
                 let _ = client.call::<serde_json::Value>("logout", &serde_json::json!({}));
             }
+        }
+        if id.service() == Service::Signal {
+            self.sign_out_signal(&id);
         }
         self.store().remove_account(&id)?;
         self.notify(&[CoreChange::Accounts, CoreChange::Inbox]);
@@ -392,6 +398,20 @@ impl MessenfeurCore {
     /// Sets the account's reaction to a message, or removes it with `None`. Shown at once,
     /// undone if the service refuses. Blocks on the network.
     pub fn react(&self, message_id: String, emoji: Option<String>) -> CoreResult<()> {
+        if let Some(message) = self.signal_message(&message_id)? {
+            let account = message.conversation.account.clone();
+            let remote_id = message.remote_id.clone().unwrap_or_default();
+            let previous = message.reactions.iter().find(|reaction| reaction.sender == Sender::Me).map(|r| r.emoji.clone());
+            let reference: ConversationRef = (&message.conversation).into();
+            self.store().set_reaction(&account, &remote_id, &Sender::Me, emoji.as_deref())?;
+            self.notify(&[CoreChange::Conversation { reference: reference.clone() }]);
+            if let Err(error) = self.react_signal(&message, emoji, previous.clone()) {
+                self.store().set_reaction(&account, &remote_id, &Sender::Me, previous.as_deref())?;
+                self.notify(&[CoreChange::Conversation { reference }]);
+                return Err(error);
+            }
+            return Ok(());
+        }
         let (message, remote_id, client) = self.sent_instagram_message(&message_id)?;
         let account = message.conversation.account.clone();
         let previous = message.reactions.iter().find(|reaction| reaction.sender == Sender::Me).map(|r| r.emoji.clone());
@@ -417,6 +437,15 @@ impl MessenfeurCore {
 
     /// Removes one of the account's messages for everyone. Blocks on the network.
     pub fn unsend(&self, message_id: String) -> CoreResult<()> {
+        if let Some(message) = self.signal_message(&message_id)? {
+            if message.sender != Sender::Me {
+                return Err(CoreError::InvalidArgument { detail: "only your own messages can be removed for everyone".into() });
+            }
+            self.unsend_signal(&message)?;
+            self.store().delete_message(&message.id)?;
+            self.notify(&[CoreChange::Inbox, CoreChange::Conversation { reference: (&message.conversation).into() }]);
+            return Ok(());
+        }
         let (message, remote_id, client) = self.sent_instagram_message(&message_id)?;
         if message.sender != Sender::Me {
             return Err(CoreError::InvalidArgument { detail: "only your own messages can be removed for everyone".into() });
@@ -433,6 +462,16 @@ impl MessenfeurCore {
     pub fn edit_message(&self, message_id: String, text: String) -> CoreResult<()> {
         if text.trim().is_empty() {
             return Err(CoreError::InvalidArgument { detail: "empty message".into() });
+        }
+        if let Some(message) = self.signal_message(&message_id)? {
+            if message.sender != Sender::Me || !matches!(message.body, MessageBody::Text { .. }) {
+                return Err(CoreError::InvalidArgument { detail: "only your own texts can be edited".into() });
+            }
+            self.edit_signal(&message, &text)?;
+            let remote_id = message.remote_id.clone().unwrap_or_default();
+            self.store().edit_text(&message.conversation.account, &remote_id, &text)?;
+            self.notify(&[CoreChange::Inbox, CoreChange::Conversation { reference: (&message.conversation).into() }]);
+            return Ok(());
         }
         let (message, remote_id, client) = self.sent_instagram_message(&message_id)?;
         if message.sender != Sender::Me || !matches!(message.body, MessageBody::Text { .. }) {
@@ -535,6 +574,12 @@ impl MessenfeurCore {
 
     /// Blocks or unblocks someone on Instagram. Blocks on the network.
     pub fn set_blocked(&self, account_id: String, participant_remote_id: String, blocked: bool) -> CoreResult<()> {
+        if AccountId::parse(&account_id).is_some_and(|id| id.service() == Service::Signal) {
+            return self
+                .signal_client(&account_id)?
+                .set_blocked(participant_remote_id, blocked)
+                .map_err(crate::signal::signal_error);
+        }
         self.instagram_client(&account_id)?
             .call::<serde_json::Value>("user.block", &serde_json::json!({ "person": participant_remote_id, "blocked": blocked }))
             .map_err(instagram_error)?;
@@ -633,6 +678,15 @@ impl MessenfeurCore {
     pub(crate) fn instagram_client(&self, account_id: &str) -> CoreResult<Arc<GoClient>> {
         let id = AccountId::parse(account_id).ok_or_else(|| CoreError::InvalidArgument { detail: account_id.to_owned() })?;
         self.instagram.client(&id).ok_or_else(|| CoreError::Network { detail: "Instagram is not connected".into() })
+    }
+
+    /// The message, if it belongs to a Signal conversation.
+    fn signal_message(&self, message_id: &str) -> CoreResult<Option<messenfeur_model::Message>> {
+        let message = self
+            .store()
+            .message(&MessageId(message_id.to_owned()))?
+            .ok_or_else(|| CoreError::NotFound { detail: format!("message {message_id}") })?;
+        Ok((message.conversation.service() == Service::Signal).then_some(message))
     }
 
     /// A message of an Instagram conversation the service already has, with its client.

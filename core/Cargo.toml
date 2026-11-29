@@ -5,6 +5,7 @@ members = [
     "crates/store",
     "crates/engine",
     "crates/instagram",
+    "crates/signal",
     "crates/ffi",
     "uniffi-bindgen",
 ]
@@ -20,7 +21,8 @@ rust-version = "1.88"
 messenfeur-model = { path = "crates/model" }
 messenfeur-store = { path = "crates/store" }
 messenfeur-instagram = { path = "crates/instagram" }
-rusqlite = { version = "0.43", features = ["bundled-sqlcipher-vendored-openssl"] }
+messenfeur-signal = { path = "crates/signal" }
+rusqlite = { version = "0.38", features = ["bundled-sqlcipher-vendored-openssl"] }
 thiserror = "2"
 uniffi = "0.33"
 uuid = { version = "1", features = ["v4"] }
@@ -35,3 +37,8 @@ codegen-units = 1
 opt-level = "s"
 strip = "debuginfo"
 panic = "unwind"
+
+# presage's SQLCipher store (sqlx) and Messenfeur's store (rusqlite) must link the same
+# SQLCipher: both use whisperfish's libsqlite3-sys, as presage does.
+[patch.crates-io]
+libsqlite3-sys = { version = "0.36.0", git = "https://github.com/whisperfish/rusqlite", rev = "2a42b3354c9194700d08aa070f70a131a470e7dc" }

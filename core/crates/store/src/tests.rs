@@ -394,3 +394,37 @@ fn latest_service_message_times_skip_local_only_messages() {
     assert_eq!(times.get("a"), Some(&300));
     assert!(!times.contains_key("b"));
 }
+
+#[test]
+fn disappearing_messages_count_down_from_reading_or_sending() {
+    let store = Store::open_in_memory(&KEY).unwrap();
+    let signal = account(Service::Signal, "me");
+    store.upsert_account(&signal, 1).unwrap();
+    let chat = conversation(&signal, "alice", "Alice", 10);
+    store.upsert_conversation(&chat).unwrap();
+    assert_eq!(store.disappearing(&chat.key).unwrap(), 0);
+    store.set_disappearing(&chat.key, 3600).unwrap();
+    assert_eq!(store.disappearing(&chat.key).unwrap(), 3600);
+
+    store.insert_message(&text(&chat.key, "in", Some("a:1"), 100, "incoming", MessageState::Received)).unwrap();
+    store.insert_message(&text(&chat.key, "out", Some("me:2"), 200, "outgoing", MessageState::Sent)).unwrap();
+    store.insert_message(&text(&chat.key, "keep", Some("a:3"), 300, "stays", MessageState::Received)).unwrap();
+    store.set_expiration(&MessageId("in".into()), 60, None).unwrap();
+    store.set_expiration(&MessageId("out".into()), 30, Some(1_000)).unwrap();
+
+    // Unread: nothing counts down yet, except the sent message.
+    assert_eq!(store.expires_at(&MessageId("in".into())).unwrap(), None);
+    assert_eq!(store.expires_at(&MessageId("out".into())).unwrap(), Some(31_000));
+    assert_eq!(store.delete_expired(31_000).unwrap(), vec![chat.key.clone()]);
+    assert!(store.message(&MessageId("out".into())).unwrap().is_none());
+
+    store.start_expirations(&chat.key, 50_000).unwrap();
+    assert_eq!(store.expires_at(&MessageId("in".into())).unwrap(), Some(110_000));
+    assert!(store.delete_expired(109_999).unwrap().is_empty());
+    assert_eq!(store.delete_expired(110_000).unwrap().len(), 1);
+    assert!(store.message(&MessageId("in".into())).unwrap().is_none());
+    assert!(store.message(&MessageId("keep".into())).unwrap().is_some());
+
+    store.set_disappearing(&chat.key, 0).unwrap();
+    assert_eq!(store.disappearing(&chat.key).unwrap(), 0);
+}

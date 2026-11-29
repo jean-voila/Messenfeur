@@ -1,0 +1,748 @@
+//! Signal accounts: linking or registration, the presage client of each account, and its
+//! events.
+//!
+//! Each account has its own presage store, a SQLCipher file next to Messenfeur's database
+//! (`messenfeur-signal-<id>.db`), opened with a random passphrase kept in the account's
+//! secret. Events are applied by one worker thread, in order, as for Instagram.
+
+use crate::{AccountRecord, ContactRecord, ConversationRef, CoreChange, CoreError, CoreResult, MessenfeurCore, now_ms};
+use messenfeur_model::{
+    Account, AccountId, AccountState, ContentKind, Conversation, ConversationKey, ConversationKind, Message, MessageBody,
+    MessageId, MessageState, Participant, Sender, Service,
+};
+use messenfeur_signal::{
+    AccountInfo, ConversationInfo, Event, MessageKey, Outgoing, OutgoingAttachment, Person, Quote, SignalClient,
+    SignalError, Update, group_of_remote_id,
+};
+use messenfeur_store::InsertOutcome;
+use std::collections::HashMap;
+use std::path::PathBuf;
+use std::sync::mpsc::{Receiver, Sender as ChannelSender, channel};
+use std::sync::{Arc, Mutex, Weak};
+use zeroize::Zeroizing;
+
+/// The account a client belongs to, known once it is linked or registered.
+type AccountSlot = Arc<Mutex<Option<AccountId>>>;
+
+pub(crate) struct QueuedEvent {
+    slot: AccountSlot,
+    event: Event,
+}
+
+/// A sign-in in progress: its client and the store it fills.
+struct Setup {
+    client: Arc<SignalClient>,
+    secret: StoreSecret,
+    slot: AccountSlot,
+}
+
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
+struct StoreSecret {
+    /// File name of the presage store, next to Messenfeur's database.
+    store: String,
+    passphrase: String,
+}
+
+impl Drop for StoreSecret {
+    fn drop(&mut self) {
+        use zeroize::Zeroize;
+        self.passphrase.zeroize();
+    }
+}
+
+pub(crate) struct Signal {
+    clients: Mutex<HashMap<AccountId, Arc<SignalClient>>>,
+    setup: Mutex<Option<Setup>>,
+    /// Bytes of media waiting to be sent, kept in memory only.
+    pub(crate) pending_media: Mutex<HashMap<MessageId, Arc<Vec<u8>>>>,
+    events: ChannelSender<QueuedEvent>,
+    directory: PathBuf,
+}
+
+fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(|poison| poison.into_inner())
+}
+
+pub(crate) fn signal_error(error: SignalError) -> CoreError {
+    match error {
+        SignalError::Network(detail) => CoreError::Network { detail },
+        SignalError::InvalidArgument(detail) => CoreError::InvalidArgument { detail },
+        SignalError::NotFound(detail) => CoreError::NotFound { detail },
+        SignalError::Auth(detail) => CoreError::Login { detail },
+        other => CoreError::Service { detail: other.to_string() },
+    }
+}
+
+impl Signal {
+    pub(crate) fn new(directory: PathBuf) -> (Signal, Receiver<QueuedEvent>) {
+        let (events, receiver) = channel();
+        (
+            Signal {
+                clients: Mutex::default(),
+                setup: Mutex::default(),
+                pending_media: Mutex::default(),
+                events,
+                directory,
+            },
+            receiver,
+        )
+    }
+
+    fn open(&self, secret: &StoreSecret, slot: AccountSlot) -> CoreResult<Arc<SignalClient>> {
+        let events = self.events.clone();
+        let handler_slot = Arc::clone(&slot);
+        let client = SignalClient::open(
+            self.directory.join(&secret.store),
+            secret.passphrase.clone(),
+            Arc::new(move |event| {
+                let _ = events.send(QueuedEvent { slot: Arc::clone(&handler_slot), event });
+            }),
+        )
+        .map_err(signal_error)?;
+        Ok(Arc::new(client))
+    }
+
+    pub(crate) fn client(&self, account: &AccountId) -> Option<Arc<SignalClient>> {
+        lock(&self.clients).get(account).cloned()
+    }
+
+    pub(crate) fn has_clients(&self) -> bool {
+        !lock(&self.clients).is_empty()
+    }
+
+    pub(crate) fn all_clients(&self) -> Vec<Arc<SignalClient>> {
+        lock(&self.clients).values().cloned().collect()
+    }
+
+    /// Starts a sign-in with a new, empty store.
+    fn new_setup(&self) -> CoreResult<Arc<SignalClient>> {
+        let mut setup = lock(&self.setup);
+        if let Some(existing) = setup.take() {
+            existing.client.link_cancel();
+            let _ = std::fs::remove_file(self.directory.join(&existing.secret.store));
+        }
+        let random = uuid::Uuid::new_v4();
+        let passphrase: String = (0..2).map(|_| uuid::Uuid::new_v4().simple().to_string()).collect();
+        let secret = StoreSecret { store: format!("messenfeur-signal-{}.db", random.simple()), passphrase };
+        let slot: AccountSlot = Arc::default();
+        let client = self.open(&secret, Arc::clone(&slot))?;
+        *setup = Some(Setup { client: Arc::clone(&client), secret, slot });
+        Ok(client)
+    }
+
+    fn setup_client(&self) -> CoreResult<Arc<SignalClient>> {
+        lock(&self.setup)
+            .as_ref()
+            .map(|setup| Arc::clone(&setup.client))
+            .ok_or_else(|| CoreError::InvalidArgument { detail: "no Signal sign-in in progress".into() })
+    }
+}
+
+/// Starts the worker that applies Signal events to the store.
+pub(crate) fn start_worker(core: Weak<MessenfeurCore>, events: Receiver<QueuedEvent>) {
+    std::thread::Builder::new()
+        .name("signal-events".into())
+        .spawn(move || {
+            while let Ok(event) = events.recv() {
+                let Some(core) = core.upgrade() else { return };
+                core.apply_signal_event(&event.slot, event.event);
+            }
+        })
+        .expect("start the Signal event worker");
+}
+
+/// Starts the thread that deletes disappearing messages once their time is up.
+pub(crate) fn start_expiry(core: Weak<MessenfeurCore>) {
+    std::thread::Builder::new()
+        .name("expirations".into())
+        .spawn(move || {
+            loop {
+                std::thread::sleep(std::time::Duration::from_secs(5));
+                let Some(core) = core.upgrade() else { return };
+                let expired = core.store().delete_expired(now_ms());
+                if let Ok(conversations) = expired {
+                    if !conversations.is_empty() {
+                        let mut changes = vec![CoreChange::Inbox];
+                        changes.extend(conversations.iter().map(|key| CoreChange::Conversation { reference: key.into() }));
+                        core.notify(&changes);
+                    }
+                }
+            }
+        })
+        .expect("start the expiry thread");
+}
+
+fn account_for(info: &AccountInfo) -> Account {
+    Account {
+        id: AccountId::new(Service::Signal, info.aci.clone()),
+        service: Service::Signal,
+        display_name: info.name.clone().unwrap_or_else(|| info.phone_number.clone()),
+        handle: Some(info.phone_number.clone()).filter(|number| !number.is_empty()),
+        state: AccountState::Active,
+    }
+}
+
+fn participant_of(person: &Person) -> Participant {
+    Participant {
+        remote_id: person.aci.clone(),
+        display_name: person.name.clone(),
+        handle: person.phone_number.clone(),
+        avatar_ref: person.avatar_ref.clone(),
+    }
+}
+
+fn contact_of(person: Person) -> ContactRecord {
+    ContactRecord {
+        id: person.aci.clone(),
+        profile_id: person.aci,
+        username: person.phone_number.clone().unwrap_or_default(),
+        name: person.name.or(person.phone_number).unwrap_or_default(),
+        avatar_url: person.avatar_ref,
+        verified: false,
+    }
+}
+
+#[uniffi::export]
+impl MessenfeurCore {
+    /// Starts linking Messenfeur as a new device of a Signal account, as Signal Desktop does.
+    /// Returns the `sgnl://linkdevice` address to show as a QR code, or to open in Signal on
+    /// the same phone. Then call [`MessenfeurCore::signal_link_finish`]. Blocks on the network.
+    pub fn signal_link_begin(&self, device_name: String) -> CoreResult<String> {
+        let client = self.signal.new_setup()?;
+        client.link(device_name).map_err(signal_error)
+    }
+
+    /// Waits until the link is confirmed in Signal, then stores the account and starts
+    /// receiving its messages. Blocks until then (up to 15 minutes).
+    pub fn signal_link_finish(&self) -> CoreResult<AccountRecord> {
+        let client = self.signal.setup_client()?;
+        let info = client.link_finish().map_err(signal_error)?;
+        self.complete_signal_setup(info)
+    }
+
+    /// Abandons the link or registration in progress.
+    pub fn signal_link_cancel(&self) {
+        if let Some(setup) = lock(&self.signal.setup).take() {
+            setup.client.link_cancel();
+            let _ = std::fs::remove_file(self.signal.directory.join(&setup.secret.store));
+        }
+    }
+
+    /// Asks Signal to send a verification code to this phone number (SMS, or a call with
+    /// `voice`), to make Messenfeur the number's primary Signal device. This replaces the
+    /// Signal app registered on that number. `captcha` is the token from Signal's captcha
+    /// page, when the first attempt answers that one is needed. Blocks on the network.
+    pub fn signal_register(&self, phone_number: String, captcha: Option<String>, voice: bool) -> CoreResult<()> {
+        let client = match self.signal.setup_client() {
+            Ok(client) => client,
+            Err(_) => self.signal.new_setup()?,
+        };
+        client.register(phone_number, captcha, voice).map_err(|error| match error {
+            SignalError::CaptchaRequired => CoreError::Login { detail: "captcha".into() },
+            other => signal_error(other),
+        })
+    }
+
+    /// Completes the registration with the code Signal sent. Blocks on the network.
+    pub fn signal_confirm(&self, code: String) -> CoreResult<AccountRecord> {
+        let client = self.signal.setup_client()?;
+        let info = client.confirm(code).map_err(signal_error)?;
+        self.complete_signal_setup(info)
+    }
+
+    /// Opens the stored Signal accounts and starts receiving. Returns at once.
+    pub fn connect_signal(&self) -> CoreResult<()> {
+        let accounts = self.store().accounts()?;
+        for account in accounts.into_iter().filter(|account| account.service == Service::Signal && account.state == AccountState::Active) {
+            if self.signal.client(&account.id).is_some() {
+                continue;
+            }
+            let Some(secret) = self.store().secret(&account.id)? else { continue };
+            let Ok(secret) = serde_json::from_slice::<StoreSecret>(&secret) else { continue };
+            let slot: AccountSlot = Arc::new(Mutex::new(Some(account.id.clone())));
+            let client = match self.signal.open(&secret, slot) {
+                Ok(client) => client,
+                Err(error) => {
+                    crate::diagnostics::report(&format!("Signal store not opened: {error}"));
+                    continue;
+                }
+            };
+            lock(&self.signal.clients).insert(account.id.clone(), Arc::clone(&client));
+            client.connect(account.id.clone(), self.signal_conversations(&account.id)?);
+        }
+        Ok(())
+    }
+
+    /// The people of a Signal account's contacts who are on Signal, by name.
+    pub fn signal_contacts(&self, account_id: String) -> CoreResult<Vec<ContactRecord>> {
+        let client = self.signal_client(&account_id)?;
+        Ok(client.contacts().map_err(signal_error)?.into_iter().map(contact_of).collect())
+    }
+
+    /// The direct conversation with someone on Signal, created here if needed: on Signal a
+    /// conversation exists as soon as one writes.
+    pub fn signal_conversation_with(&self, account_id: String, contact: ContactRecord) -> CoreResult<ConversationRef> {
+        let account = crate::account_id_of(&account_id)?;
+        let key = ConversationKey::new(account, contact.id.clone());
+        let store = self.store();
+        if store.conversation(&key)?.is_none() {
+            store.upsert_conversation(&Conversation {
+                key: key.clone(),
+                kind: ConversationKind::Direct,
+                title: None,
+                participants: vec![Participant {
+                    remote_id: contact.id.clone(),
+                    display_name: Some(contact.name.clone()).filter(|name| !name.is_empty()),
+                    handle: Some(contact.username.clone()).filter(|number| !number.is_empty()),
+                    avatar_ref: contact.avatar_url.clone(),
+                }],
+                last_activity_ms: now_ms(),
+                unread_count: 0,
+                muted: false,
+                pinned: false,
+                archived: false,
+                request: false,
+            })?;
+        }
+        drop(store);
+        self.notify(&[CoreChange::Inbox]);
+        Ok((&key).into())
+    }
+
+    /// The bytes of a picture or file a service only gives encrypted (`signal-attachment:`,
+    /// `signal-avatar:`, `signal-group-avatar:` references). They stay in memory: the app
+    /// must not write them to disk. Blocks on the network.
+    pub fn load_media(&self, reference: String) -> CoreResult<Vec<u8>> {
+        let clients = self.signal.all_clients();
+        if clients.is_empty() {
+            return Err(CoreError::Network { detail: "Signal is not connected".into() });
+        }
+        let avatar = reference.starts_with(messenfeur_signal::ids::AVATAR_PREFIX)
+            || reference.starts_with(messenfeur_signal::ids::GROUP_AVATAR_PREFIX);
+        let mut last = None;
+        for client in clients {
+            let result = if avatar { client.avatar(reference.clone()) } else { client.attachment(reference.clone()) };
+            match result {
+                Ok(bytes) => return Ok(bytes),
+                Err(error) => last = Some(error),
+            }
+        }
+        Err(last.map(signal_error).unwrap_or_else(|| CoreError::NotFound { detail: "media".into() }))
+    }
+
+    /// Tells the other side the account started or stopped typing, where the service shows it.
+    pub fn set_typing(&self, reference: ConversationRef, typing: bool) -> CoreResult<()> {
+        let key = crate::conversation_key(&reference)?;
+        if key.service() == Service::Signal {
+            if let Some(client) = self.signal.client(&key.account) {
+                client.typing(key.remote_id, typing);
+            }
+        }
+        Ok(())
+    }
+
+    /// Seconds after which new messages of the conversation disappear, 0 when they stay.
+    pub fn disappearing_timer(&self, reference: ConversationRef) -> CoreResult<u32> {
+        let key = crate::conversation_key(&reference)?;
+        Ok(self.store().disappearing(&key)?)
+    }
+
+    /// Changes the disappearing-message timer of a direct conversation, for both sides.
+    /// Blocks on the network.
+    pub fn set_disappearing_timer(&self, reference: ConversationRef, seconds: u32) -> CoreResult<()> {
+        let key = crate::conversation_key(&reference)?;
+        if key.service() != Service::Signal {
+            return Err(CoreError::InvalidArgument { detail: "this service does not allow it".into() });
+        }
+        let client = self.signal_client(&reference.account_id)?;
+        client.set_expiration(key.remote_id.clone(), seconds).map_err(signal_error)?;
+        self.store().set_disappearing(&key, seconds)?;
+        self.notify(&[CoreChange::Conversation { reference }]);
+        Ok(())
+    }
+}
+
+impl MessenfeurCore {
+    fn complete_signal_setup(&self, info: AccountInfo) -> CoreResult<AccountRecord> {
+        let setup = lock(&self.signal.setup).take().ok_or_else(|| CoreError::InvalidArgument { detail: "no Signal sign-in in progress".into() })?;
+        let account = account_for(&info);
+        // A device linked again replaces the previous store of the same account.
+        if let Some(previous) = lock(&self.signal.clients).remove(&account.id) {
+            drop(previous);
+        }
+        if let Ok(Some(old)) = self.store().secret(&account.id) {
+            if let Ok(old) = serde_json::from_slice::<StoreSecret>(&old) {
+                if old.store != setup.secret.store {
+                    let _ = std::fs::remove_file(self.signal.directory.join(&old.store));
+                }
+            }
+        }
+        let secret = Zeroizing::new(serde_json::to_vec(&setup.secret).map_err(|error| CoreError::Storage { detail: error.to_string() })?);
+        {
+            let store = self.store();
+            store.upsert_account(&account, now_ms())?;
+            store.set_secret(&account.id, &secret, now_ms())?;
+        }
+        *lock(&setup.slot) = Some(account.id.clone());
+        lock(&self.signal.clients).insert(account.id.clone(), Arc::clone(&setup.client));
+        setup.client.connect(account.id.clone(), self.signal_conversations(&account.id)?);
+        self.notify(&[CoreChange::Accounts, CoreChange::Inbox]);
+        Ok(account.into())
+    }
+
+    fn signal_conversations(&self, account: &AccountId) -> CoreResult<Vec<String>> {
+        Ok(self
+            .store()
+            .inbox(messenfeur_model::InboxFilter::Only(Service::Signal), None, false)?
+            .into_iter()
+            .chain(self.store().inbox(messenfeur_model::InboxFilter::Only(Service::Signal), None, true)?)
+            .filter(|summary| &summary.conversation.key.account == account)
+            .map(|summary| summary.conversation.key.remote_id)
+            .collect())
+    }
+
+    pub(crate) fn signal_client(&self, account_id: &str) -> CoreResult<Arc<SignalClient>> {
+        let id = crate::account_id_of(account_id)?;
+        self.signal.client(&id).ok_or_else(|| CoreError::Network { detail: "Signal is not connected".into() })
+    }
+
+    /// Forgets the device on Signal's side and deletes its store.
+    pub(crate) fn sign_out_signal(&self, id: &AccountId) {
+        let client = lock(&self.signal.clients).remove(id);
+        if let Some(client) = client {
+            if let Err(error) = client.unlink() {
+                crate::diagnostics::report(&format!("Signal unlink: {error}"));
+            }
+        }
+        if let Ok(Some(secret)) = self.store().secret(id) {
+            if let Ok(secret) = serde_json::from_slice::<StoreSecret>(&secret) {
+                for suffix in ["", "-wal", "-shm"] {
+                    let _ = std::fs::remove_file(self.signal.directory.join(format!("{}{suffix}", secret.store)));
+                }
+            }
+        }
+    }
+
+    /// A message of a Signal conversation, with its key and the conversation's client.
+    pub(crate) fn sent_signal_message(&self, message: &Message) -> CoreResult<(MessageKey, Arc<SignalClient>)> {
+        let key = message
+            .remote_id
+            .as_deref()
+            .and_then(MessageKey::parse)
+            .ok_or_else(|| CoreError::InvalidArgument { detail: "the message is not sent yet".into() })?;
+        let client = self
+            .signal
+            .client(&message.conversation.account)
+            .ok_or_else(|| CoreError::Network { detail: "Signal is not connected".into() })?;
+        Ok((key, client))
+    }
+
+    /// Sends the account's reaction to a Signal message.
+    pub(crate) fn react_signal(&self, message: &Message, emoji: Option<String>, previous: Option<String>) -> CoreResult<()> {
+        let (target, client) = self.sent_signal_message(message)?;
+        let (emoji, remove) = match emoji {
+            Some(emoji) => (emoji, false),
+            None => (previous.unwrap_or_default(), true),
+        };
+        client.react(message.conversation.remote_id.clone(), target, emoji, remove).map_err(signal_error)
+    }
+
+    pub(crate) fn unsend_signal(&self, message: &Message) -> CoreResult<()> {
+        let (target, client) = self.sent_signal_message(message)?;
+        client.delete(message.conversation.remote_id.clone(), target.sent_at).map_err(signal_error)
+    }
+
+    pub(crate) fn edit_signal(&self, message: &Message, text: &str) -> CoreResult<()> {
+        let (target, client) = self.sent_signal_message(message)?;
+        client.edit(message.conversation.remote_id.clone(), target.sent_at, text.to_owned(), now_ms() as u64).map_err(signal_error)
+    }
+
+    /// Sends read receipts for the conversation's unread messages and starts their countdown
+    /// if they disappear.
+    pub(crate) fn mark_signal_read(&self, key: &ConversationKey, unread: u32) {
+        let _ = self.store().start_expirations(key, now_ms());
+        let Some(client) = self.signal.client(&key.account) else { return };
+        if unread == 0 {
+            return;
+        }
+        let targets: Vec<MessageKey> = self
+            .store()
+            .messages(key, None, unread.min(200))
+            .unwrap_or_default()
+            .into_iter()
+            .filter(|message| message.sender != Sender::Me)
+            .filter_map(|message| message.remote_id.as_deref().and_then(MessageKey::parse))
+            .collect();
+        client.mark_read(key.remote_id.clone(), targets);
+    }
+
+    /// Hands an outgoing Signal message to its client, on a worker thread.
+    pub(crate) fn send_signal(&self, message: Message) {
+        let account = message.conversation.account.clone();
+        let Some(client) = self.signal.client(&account) else {
+            let _ = self.store().update_message_state(&message.id, &MessageState::Failed { reason: "Signal is not connected".into() });
+            return;
+        };
+        let mut outgoing = Outgoing::default();
+        match &message.body {
+            MessageBody::Text { text } => outgoing.text = Some(text.clone()),
+            MessageBody::Media { attachments, caption } => {
+                let Some(data) = lock(&self.signal.pending_media).get(&message.id).cloned() else {
+                    let _ = self.store().update_message_state(
+                        &message.id,
+                        &MessageState::Failed { reason: "Send this media again: Messenfeur no longer has it".into() },
+                    );
+                    return;
+                };
+                outgoing.text = caption.clone();
+                if let Some(attachment) = attachments.first() {
+                    outgoing.attachments.push(OutgoingAttachment {
+                        mime_type: attachment.mime_type.clone(),
+                        file_name: attachment.file_name.clone(),
+                        data: data.as_ref().clone(),
+                        width: attachment.width,
+                        height: attachment.height,
+                        voice: attachment.kind == ContentKind::Voice,
+                        gif: attachment.kind == ContentKind::Gif,
+                    });
+                }
+            }
+            _ => {
+                let _ = self.store().update_message_state(
+                    &message.id,
+                    &MessageState::Failed { reason: "Messenfeur cannot send this kind of message to Signal yet".into() },
+                );
+                return;
+            }
+        }
+        if let Some(reply) = message.reply_to.as_deref().and_then(MessageKey::parse) {
+            let text = self
+                .store()
+                .message_by_remote_id(&account, &reply.remote_id())
+                .ok()
+                .flatten()
+                .map(|answered| answered.body.preview().text)
+                .filter(|text| !text.is_empty());
+            outgoing.quote = Some(Quote { target: reply, text });
+        }
+        let core = self.weak();
+        let thread = message.conversation.remote_id.clone();
+        let timestamp = message.sent_at_ms as u64;
+        std::thread::spawn(move || {
+            let result = client.send(thread, outgoing, timestamp);
+            let Some(core) = core.upgrade() else { return };
+            {
+                let store = core.store();
+                match &result {
+                    Ok(()) => {
+                        lock(&core.signal.pending_media).remove(&message.id);
+                        let _ = store.update_message_state(&message.id, &MessageState::Sent);
+                        let seconds = store.disappearing(&message.conversation).unwrap_or_default();
+                        let _ = store.set_expiration(&message.id, seconds, Some(now_ms()));
+                    }
+                    Err(error) => {
+                        let _ = store.update_message_state(&message.id, &MessageState::Failed { reason: error.to_string() });
+                    }
+                }
+            }
+            if let Err(error) = &result {
+                core.signal_failed(&account, error);
+            }
+            core.notify(&[CoreChange::Inbox, CoreChange::Conversation { reference: (&message.conversation).into() }]);
+        });
+    }
+
+    fn signal_failed(&self, account: &AccountId, error: &SignalError) {
+        if !error.needs_attention() {
+            return;
+        }
+        let updated = {
+            let store = self.store();
+            match store.account(account) {
+                Ok(Some(mut stored)) => {
+                    stored.state = AccountState::NeedsAttention { reason: error.to_string() };
+                    store.upsert_account(&stored, now_ms()).is_ok()
+                }
+                _ => false,
+            }
+        };
+        if updated {
+            lock(&self.signal.clients).remove(account);
+            self.notify(&[CoreChange::Accounts]);
+        }
+    }
+
+    fn apply_signal_event(&self, slot: &AccountSlot, event: Event) {
+        let Some(account) = lock(slot).clone() else { return };
+        let result: CoreResult<Vec<CoreChange>> = match event {
+            Event::Conversations(infos) => self.apply_signal_conversations(&account, infos),
+            Event::Updates { updates, live } => self.apply_signal_updates(&account, updates, live),
+            Event::Ended { reason } => {
+                self.signal_failed(&account, &SignalError::Auth(reason));
+                Ok(vec![])
+            }
+            Event::Diagnostic(text) => {
+                crate::diagnostics::report(&text);
+                Ok(vec![])
+            }
+            Event::Connected | Event::Synced | Event::Disconnected => Ok(vec![]),
+        };
+        match result {
+            Ok(changes) => self.notify(&changes),
+            Err(error) => crate::diagnostics::report(&format!("Signal event not applied: {error}")),
+        }
+    }
+
+    fn apply_signal_conversations(&self, account: &AccountId, infos: Vec<ConversationInfo>) -> CoreResult<Vec<CoreChange>> {
+        let store = self.store();
+        for info in infos {
+            let key = ConversationKey::new(account.clone(), info.remote_id.clone());
+            let existing = store.conversation(&key)?;
+            // Only conversations with messages are listed: contacts alone are not conversations.
+            let Some(existing) = existing else { continue };
+            store.upsert_conversation(&Conversation {
+                key: key.clone(),
+                kind: if info.group { ConversationKind::Group } else { ConversationKind::Direct },
+                title: info.title.clone(),
+                participants: info.participants.iter().map(participant_of).collect(),
+                ..existing
+            })?;
+            store.set_disappearing(&key, info.expire_secs)?;
+        }
+        Ok(vec![CoreChange::Inbox])
+    }
+
+    fn ensure_signal_conversation(&self, key: &ConversationKey, group: bool) -> CoreResult<()> {
+        let store = self.store();
+        if store.conversation(key)?.is_none() {
+            store.upsert_conversation(&Conversation {
+                key: key.clone(),
+                kind: if group { ConversationKind::Group } else { ConversationKind::Direct },
+                title: None,
+                participants: if group {
+                    Vec::new()
+                } else {
+                    vec![Participant { remote_id: key.remote_id.clone(), display_name: None, handle: None, avatar_ref: None }]
+                },
+                last_activity_ms: 0,
+                unread_count: 0,
+                muted: false,
+                pinned: false,
+                archived: false,
+                request: false,
+            })?;
+        }
+        Ok(())
+    }
+
+    fn apply_signal_updates(&self, account: &AccountId, updates: Vec<Update>, _live: bool) -> CoreResult<Vec<CoreChange>> {
+        let mut changes = vec![CoreChange::Inbox];
+        let mut touched: Vec<ConversationKey> = Vec::new();
+        let mut incoming: Vec<ConversationKey> = Vec::new();
+        let mut typing = Vec::new();
+        for update in updates {
+            match update {
+                Update::Message { message, group, expires_in_secs } => {
+                    let key = message.conversation.clone();
+                    self.ensure_signal_conversation(&key, group.is_some() || group_of_remote_id(&key.remote_id).is_some())?;
+                    let store = self.store();
+                    match store.insert_message(&message)? {
+                        InsertOutcome::Inserted => {
+                            if message.sender != Sender::Me {
+                                store.increment_unread(&key)?;
+                                if !incoming.contains(&key) {
+                                    incoming.push(key.clone());
+                                }
+                            }
+                            let started = (message.sender == Sender::Me).then(now_ms);
+                            store.set_expiration(&message.id, expires_in_secs, started)?;
+                        }
+                        InsertOutcome::AlreadyKnown(id) => {
+                            store.update_message_state(&id, &MessageState::Sent)?;
+                        }
+                    }
+                    if expires_in_secs > 0 {
+                        store.set_disappearing(&key, expires_in_secs)?;
+                    }
+                    touched.push(key);
+                }
+                Update::Reaction { target, sender, emoji, .. } => {
+                    if let Some(key) = self.store().set_reaction(account, &target, &sender, emoji.as_deref())? {
+                        touched.push(key);
+                    }
+                }
+                Update::Deleted { target, .. } => {
+                    if let Some(key) = self.store().delete_by_remote_id(account, &target)? {
+                        touched.push(key);
+                    }
+                }
+                Update::Edited { target, text, .. } => {
+                    if let Some(key) = self.store().edit_text(account, &target, &text)? {
+                        touched.push(key);
+                    }
+                }
+                Update::Receipt { read, targets, .. } => {
+                    let state = if read { MessageState::Read } else { MessageState::Delivered };
+                    let store = self.store();
+                    for target in targets {
+                        if let Some(message) = store.message_by_remote_id(account, &target)? {
+                            if message.sender == Sender::Me {
+                                store.update_message_state(&message.id, &state)?;
+                                touched.push(message.conversation);
+                            }
+                        }
+                    }
+                }
+                Update::ReadElsewhere { targets } => {
+                    let store = self.store();
+                    for target in targets {
+                        if let Some(message) = store.message_by_remote_id(account, &target)? {
+                            let key = message.conversation;
+                            if !touched.contains(&key) || incoming.contains(&key) {
+                                store.set_unread_count(&key, 0)?;
+                                store.start_expirations(&key, now_ms())?;
+                                incoming.retain(|other| other != &key);
+                            }
+                            touched.push(key);
+                        }
+                    }
+                }
+                Update::Typing { conversation, participant, started } => {
+                    typing.push(CoreChange::Typing { reference: (&conversation).into(), participant, active: started });
+                }
+                Update::ExpirationTimer { conversation, seconds } => {
+                    self.ensure_signal_conversation(&conversation, group_of_remote_id(&conversation.remote_id).is_some())?;
+                    self.store().set_disappearing(&conversation, seconds)?;
+                    touched.push(conversation);
+                }
+                Update::GroupChanged { .. } => {}
+            }
+        }
+        touched.dedup();
+        for key in &touched {
+            let reference: ConversationRef = key.into();
+            let change = CoreChange::Conversation { reference };
+            if !changes.contains(&change) {
+                changes.push(change);
+            }
+        }
+        for key in incoming {
+            let muted = self.store().conversation(&key)?.is_some_and(|conversation| conversation.muted);
+            if !muted {
+                changes.push(CoreChange::Incoming { reference: (&key).into() });
+            }
+        }
+        changes.extend(typing);
+        Ok(changes)
+    }
+}
+
+#[cfg(test)]
+pub(crate) fn apply_for_test(core: &MessenfeurCore, account: &AccountId, updates: Vec<Update>) -> CoreResult<Vec<CoreChange>> {
+    core.apply_signal_updates(account, updates, true)
+}
+
+#[cfg(test)]
+pub(crate) fn conversations_for_test(core: &MessenfeurCore, account: &AccountId, infos: Vec<ConversationInfo>) -> CoreResult<Vec<CoreChange>> {
+    core.apply_signal_conversations(account, infos)
+}

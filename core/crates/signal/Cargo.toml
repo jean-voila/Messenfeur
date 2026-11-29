@@ -1,0 +1,25 @@
+[package]
+name = "messenfeur-signal"
+description = "Signal through presage and libsignal-service: linking, registration, messages, groups and attachments."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+publish = false
+
+[dependencies]
+messenfeur-model.workspace = true
+presage = { git = "https://github.com/whisperfish/presage", rev = "529da9b18d96e3b7880bf66db45fa460d546dde3" }
+presage-store-sqlite = { git = "https://github.com/whisperfish/presage", rev = "529da9b18d96e3b7880bf66db45fa460d546dde3" }
+tokio = { version = "1.48", features = ["rt", "sync", "time", "macros"] }
+futures = "0.3"
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+url = "2.5"
+base64 = "0.22"
+rand = "0.9"
+
+[dev-dependencies]
+chrono = "0.4"

@@ -29,7 +29,7 @@ impl PlatformTransport for ImmediateTransport {
 }
 
 fn core() -> Arc<MessenfeurCore> {
-    MessenfeurCore::with_store(Store::open_in_memory(&KEY).unwrap(), "fr_FR".into())
+    MessenfeurCore::with_store(Store::open_in_memory(&KEY).unwrap(), "fr_FR".into(), std::env::temp_dir())
 }
 
 fn sms_conversation(core: &MessenfeurCore) -> ConversationRef {
@@ -256,4 +256,132 @@ fn an_ended_session_and_flags_from_another_device_do_not_lock_the_store() {
     let (muted, pinned, active) = finished.recv_timeout(std::time::Duration::from_secs(10)).expect("the store stayed locked");
     assert!(muted && pinned);
     assert!(!active);
+}
+
+mod signal_events {
+    use super::*;
+    use messenfeur_model::{AccountId, ConversationKey, Message, MessageBody, MessageId, MessageState, Sender, Service};
+    use messenfeur_signal::{ConversationInfo, Person, Update};
+
+    const ME: &str = "11111111-1111-4111-8111-111111111111";
+    const ALICE: &str = "22222222-2222-4222-8222-222222222222";
+
+    fn signal_core() -> (Arc<MessenfeurCore>, AccountId, Arc<Recorder>) {
+        let core = core();
+        let recorder = Arc::new(Recorder::default());
+        core.add_observer(recorder.clone());
+        let account = core
+            .upsert_platform_account(ServiceKind::Signal, ME.into(), "Me".into(), Some("+33600000000".into()), AccountStatus::Active)
+            .unwrap();
+        (core, AccountId::parse(&account.id).unwrap(), recorder)
+    }
+
+    fn incoming(account: &AccountId, author: &str, at: i64, text: &str) -> Message {
+        let remote = format!("{author}:{at}");
+        Message {
+            id: MessageId(format!("signal:{remote}")),
+            conversation: ConversationKey::new(account.clone(), author),
+            remote_id: Some(remote),
+            sender: if author == ME { Sender::Me } else { Sender::Participant(author.into()) },
+            sent_at_ms: at,
+            body: MessageBody::Text { text: text.into() },
+            state: if author == ME { MessageState::Sent } else { MessageState::Received },
+            reply_to: None,
+            reactions: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn incoming_messages_create_the_conversation_and_count_unread() {
+        let (core, account, recorder) = signal_core();
+        let changes = signal::apply_for_test(
+            &core,
+            &account,
+            vec![Update::Message { message: incoming(&account, ALICE, 100, "Hello raven"), group: None, expires_in_secs: 0 }],
+        )
+        .unwrap();
+        let reference = ConversationRef { account_id: account.to_string(), remote_id: ALICE.into() };
+        assert!(changes.contains(&CoreChange::Incoming { reference: reference.clone() }));
+        let summary = core.conversation(reference.clone()).unwrap().unwrap();
+        assert_eq!(summary.unread_count, 1);
+
+        // Names arrive afterwards and replace the bare ACI.
+        signal::conversations_for_test(
+            &core,
+            &account,
+            vec![ConversationInfo {
+                remote_id: ALICE.into(),
+                group: false,
+                title: None,
+                participants: vec![Person { aci: ALICE.into(), name: Some("Alice".into()), phone_number: Some("+33600000001".into()), avatar_ref: None }],
+                expire_secs: 604800,
+            }],
+        )
+        .unwrap();
+        let summary = core.conversation(reference.clone()).unwrap().unwrap();
+        assert_eq!(summary.title, "Alice");
+        assert_eq!(summary.unread_count, 1, "a description keeps the unread count");
+        assert_eq!(core.disappearing_timer(reference.clone()).unwrap(), 604800);
+        drop(recorder);
+
+        // Read on the phone: the unread count clears here too.
+        signal::apply_for_test(&core, &account, vec![Update::ReadElsewhere { targets: vec![format!("{ALICE}:100")] }]).unwrap();
+        assert_eq!(core.conversation(reference).unwrap().unwrap().unread_count, 0);
+    }
+
+    #[test]
+    fn receipts_reactions_edits_and_deletions_apply_to_stored_messages() {
+        let (core, account, _) = signal_core();
+        let mine = incoming(&account, ME, 200, "Sent from my phone");
+        let mut in_alice = mine.clone();
+        in_alice.conversation = ConversationKey::new(account.clone(), ALICE);
+        signal::apply_for_test(&core, &account, vec![Update::Message { message: in_alice, group: None, expires_in_secs: 0 }]).unwrap();
+        let reference = ConversationRef { account_id: account.to_string(), remote_id: ALICE.into() };
+        assert_eq!(core.conversation(reference.clone()).unwrap().unwrap().unread_count, 0, "own messages are not unread");
+
+        let target = format!("{ME}:200");
+        signal::apply_for_test(
+            &core,
+            &account,
+            vec![
+                Update::Receipt { from: ALICE.into(), read: false, targets: vec![target.clone()] },
+                Update::Receipt { from: ALICE.into(), read: true, targets: vec![target.clone()] },
+                Update::Receipt { from: ALICE.into(), read: false, targets: vec![target.clone()] },
+                Update::Reaction { conversation: ConversationKey::new(account.clone(), ALICE), target: target.clone(), sender: Sender::Participant(ALICE.into()), emoji: Some("❤️".into()) },
+                Update::Edited { conversation: ConversationKey::new(account.clone(), ALICE), target: target.clone(), text: "Sent, then edited".into() },
+            ],
+        )
+        .unwrap();
+        let messages = core.messages(reference.clone(), None, 10).unwrap();
+        assert_eq!(messages.len(), 1);
+        assert_eq!(messages[0].state, DeliveryState::Read, "a late delivery receipt does not hide the read one");
+        assert_eq!(messages[0].reactions.len(), 1);
+        assert!(matches!(&messages[0].content, MessageContent::Text { text } if text == "Sent, then edited"));
+
+        signal::apply_for_test(&core, &account, vec![Update::Deleted { conversation: ConversationKey::new(account.clone(), ALICE), target }]).unwrap();
+        assert!(core.messages(reference, None, 10).unwrap().is_empty());
+    }
+
+    #[test]
+    fn sending_without_a_connection_fails_visibly_with_a_signal_id() {
+        let (core, account, _) = signal_core();
+        signal::apply_for_test(&core, &account, vec![Update::Message { message: incoming(&account, ALICE, 100, "Hi"), group: None, expires_in_secs: 0 }]).unwrap();
+        let reference = ConversationRef { account_id: account.to_string(), remote_id: ALICE.into() };
+        let sent = core.send_text(reference, "Reply".into(), None).unwrap();
+        assert!(matches!(sent.state, DeliveryState::Failed { .. }));
+        let remote = sent.remote_id.unwrap();
+        assert!(remote.starts_with(&format!("{ME}:")), "Signal messages are keyed by author and timestamp");
+        assert_eq!(remote, format!("{ME}:{}", sent.sent_at_ms));
+    }
+
+    #[test]
+    fn disappearing_incoming_messages_wait_until_read() {
+        let (core, account, _) = signal_core();
+        signal::apply_for_test(&core, &account, vec![Update::Message { message: incoming(&account, ALICE, 100, "Soon gone"), group: None, expires_in_secs: 30 }]).unwrap();
+        let reference = ConversationRef { account_id: account.to_string(), remote_id: ALICE.into() };
+        assert_eq!(core.messages(reference.clone(), None, 10).unwrap()[0].expires_at_ms, None);
+        core.mark_read(reference.clone()).unwrap();
+        let expires = core.messages(reference, None, 10).unwrap()[0].expires_at_ms.expect("counting down once read");
+        assert!(expires > now_ms() + 25_000 && expires <= now_ms() + 30_000);
+    }
 }
