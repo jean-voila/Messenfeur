@@ -1,6 +1,15 @@
 package fr.messenfeur.app.navigation
 
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.runtime.LaunchedEffect
 import androidx.lifecycle.viewmodel.navigation3.rememberViewModelStoreNavEntryDecorator
 import androidx.navigation3.runtime.entryProvider
@@ -20,10 +29,11 @@ import kotlinx.coroutines.flow.Flow
 @Composable
 fun MessenfeurNavigation(app: MessenfeurApp, openRequests: Flow<Conversation>) {
     val backStack = rememberNavBackStack(Inbox)
+    val forward = if (LocalLayoutDirection.current == LayoutDirection.Ltr) 1 else -1
 
     LaunchedEffect(openRequests) {
         openRequests.collect { destination ->
-            backStack.removeAll { it is Conversation || it is NewConversation }
+            backStack.removeAll { it is Conversation || it is ConversationDetails || it is NewConversation }
             backStack.add(destination)
         }
     }
@@ -31,9 +41,18 @@ fun MessenfeurNavigation(app: MessenfeurApp, openRequests: Flow<Conversation>) {
     NavDisplay(
         backStack = backStack,
         onBack = { if (backStack.size > 1) backStack.removeAt(backStack.lastIndex) },
+        transitionSpec = {
+            slideInHorizontally(tween(305, easing = FastOutSlowInEasing)) { forward * it } togetherWith
+                slideOutHorizontally(tween(305, easing = FastOutSlowInEasing)) { -forward * it / 5 }
+        },
+        popTransitionSpec = { backSlide(forward) },
+        predictivePopTransitionSpec = {
+            EnterTransition.None togetherWith fadeOut(tween(280, easing = FastOutSlowInEasing))
+        },
         entryDecorators = listOf(
             rememberSaveableStateHolderNavEntryDecorator(),
             rememberViewModelStoreNavEntryDecorator(),
+            rememberPredictiveBackSurface(),
         ),
         entryProvider = entryProvider {
             entry<Inbox> {
@@ -44,6 +63,15 @@ fun MessenfeurNavigation(app: MessenfeurApp, openRequests: Flow<Conversation>) {
                     onSettings = { backStack.add(Settings) },
                     onInstagramLogin = { backStack.add(InstagramLogin) },
                     onRequests = { backStack.add(MessageRequests) },
+                    onArchive = { backStack.add(Archive) },
+                )
+            }
+            entry<Archive> {
+                InboxScreen(
+                    app = app,
+                    onOpen = { reference -> backStack.add(reference.destination()) },
+                    onBack = { backStack.removeAt(backStack.lastIndex) },
+                    archived = true,
                 )
             }
             entry<MessageRequests> {
@@ -93,3 +121,7 @@ fun MessenfeurNavigation(app: MessenfeurApp, openRequests: Flow<Conversation>) {
         },
     )
 }
+
+private fun backSlide(direction: Int) =
+    slideInHorizontally(tween(280, easing = FastOutSlowInEasing)) { -direction * it / 5 } togetherWith
+        slideOutHorizontally(tween(280, easing = FastOutSlowInEasing)) { direction * it }

@@ -7,6 +7,17 @@ import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.material3.RadioButton
+import androidx.compose.material3.Slider
+import androidx.compose.material3.rememberSliderState
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import fr.messenfeur.designsystem.TypefaceChoice
+import fr.messenfeur.designsystem.messenfeurTypography
+import kotlin.math.roundToInt
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -14,20 +25,20 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Code
 import androidx.compose.material.icons.rounded.DeleteForever
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.LargeFlexibleTopAppBar
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SegmentedButton
@@ -56,13 +67,15 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import fr.messenfeur.app.BuildConfig
 import fr.messenfeur.app.MessenfeurApp
 import fr.messenfeur.app.R
+import fr.messenfeur.app.ui.common.ScreenHeader
+import fr.messenfeur.app.ui.common.SectionLabel
 import fr.messenfeur.core.ffi.AccountRecord
 import fr.messenfeur.core.ffi.AccountStatus
 import fr.messenfeur.core.ffi.ServiceKind
 import fr.messenfeur.designsystem.ColorSource
-import kotlinx.coroutines.launch
 import fr.messenfeur.designsystem.ServiceBadge
 import fr.messenfeur.designsystem.ServiceStyle
+import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
@@ -84,20 +97,10 @@ fun SettingsScreen(app: MessenfeurApp, onBack: () -> Unit, onInstagramLogin: () 
 
     Scaffold(
         modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
-        topBar = {
-            LargeFlexibleTopAppBar(
-                title = { Text(stringResource(R.string.settings_title)) },
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = stringResource(R.string.conversation_back))
-                    }
-                },
-                scrollBehavior = scrollBehavior,
-            )
-        },
+        topBar = { ScreenHeader(stringResource(R.string.settings_title), onBack, scrollBehavior) },
     ) { padding ->
-        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(padding).padding(horizontal = 16.dp)) {
-            SectionTitle(stringResource(R.string.settings_accounts))
+        Column(Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp)) {
+            SectionLabel(stringResource(R.string.settings_accounts))
             Group {
                 val isDefault = remember(refresh) { app.sms.isDefaultSmsApp }
                 AccountRow(
@@ -108,7 +111,9 @@ fun SettingsScreen(app: MessenfeurApp, onBack: () -> Unit, onInstagramLogin: () 
                     actionLabel = stringResource(R.string.setup_sms_action),
                     done = isDefault,
                 )
+                HorizontalDivider(Modifier.padding(horizontal = 16.dp))
                 AccountRow(ServiceStyle.Signal, stringResource(R.string.service_signal), stringResource(R.string.settings_coming_soon))
+                HorizontalDivider(Modifier.padding(horizontal = 16.dp))
                 AccountRow(
                     service = ServiceStyle.Instagram,
                     name = instagram?.handle ?: stringResource(R.string.service_instagram),
@@ -125,7 +130,7 @@ fun SettingsScreen(app: MessenfeurApp, onBack: () -> Unit, onInstagramLogin: () 
             if (instagram != null) {
                 val power = context.getSystemService(PowerManager::class.java)
                 val exempt = remember(refresh) { power.isIgnoringBatteryOptimizations(context.packageName) }
-                SectionTitle(stringResource(R.string.settings_background))
+                SectionLabel(stringResource(R.string.settings_background))
                 Group {
                     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(20.dp)) {
                         Text(stringResource(R.string.settings_background_body), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
@@ -142,7 +147,7 @@ fun SettingsScreen(app: MessenfeurApp, onBack: () -> Unit, onInstagramLogin: () 
                 }
             }
 
-            SectionTitle(stringResource(R.string.settings_appearance))
+            SectionLabel(stringResource(R.string.settings_appearance))
             Group {
                 Column(Modifier.padding(20.dp)) {
                     Text(stringResource(R.string.settings_colors), style = MaterialTheme.typography.titleMedium)
@@ -163,13 +168,16 @@ fun SettingsScreen(app: MessenfeurApp, onBack: () -> Unit, onInstagramLogin: () 
                 }
             }
 
-            SectionTitle(stringResource(R.string.settings_privacy))
+            SectionLabel(stringResource(R.string.settings_typography))
+            Group { TypographySettings(app) }
+
+            SectionLabel(stringResource(R.string.settings_privacy))
             Group {
                 InfoRow(Icons.Rounded.Shield, stringResource(R.string.settings_encrypted_storage))
                 ClickRow(Icons.Rounded.DeleteForever, stringResource(R.string.settings_reset), stringResource(R.string.settings_reset_body)) { confirmReset = true }
             }
 
-            SectionTitle(stringResource(R.string.settings_about))
+            SectionLabel(stringResource(R.string.settings_about))
             Group {
                 InfoRow(null, stringResource(R.string.settings_version, BuildConfig.VERSION_NAME) + "\n" + stringResource(R.string.settings_license))
                 ClickRow(Icons.Rounded.Code, stringResource(R.string.settings_source), SOURCE_URL) {
@@ -209,16 +217,54 @@ fun SettingsScreen(app: MessenfeurApp, onBack: () -> Unit, onInstagramLogin: () 
     }
 }
 
+@Composable
+private fun TypographySettings(app: MessenfeurApp) {
+    val typeface by app.preferences.typeface.collectAsStateWithLifecycle()
+    val weight by app.preferences.fontWeight.collectAsStateWithLifecycle()
+    Column(Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) {
+        TypefaceChoice.entries.forEach { choice ->
+            val label = stringResource(when (choice) {
+                TypefaceChoice.GoogleSansFlex -> R.string.typeface_google
+                TypefaceChoice.BricolageGrotesque -> R.string.typeface_bricolage
+                TypefaceChoice.Outfit -> R.string.typeface_outfit
+            })
+            val sample = remember(choice, weight) { messenfeurTypography(choice, weight).titleMedium }
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.fillMaxWidth().height(48.dp).selectable(
+                    selected = typeface == choice,
+                    role = Role.RadioButton,
+                    onClick = { app.preferences.setTypeface(choice) },
+                ),
+            ) {
+                RadioButton(selected = typeface == choice, onClick = null)
+                Text(label, style = sample, modifier = Modifier.padding(start = 12.dp))
+            }
+        }
+        HorizontalDivider(Modifier.padding(vertical = 8.dp))
+        val weightLabel = stringResource(R.string.settings_font_weight)
+        Text(weightLabel, style = MaterialTheme.typography.titleMedium)
+        val slider = rememberSliderState(weight.toFloat(), 3, 300f..700f)
+        Slider(
+            state = slider,
+            onValueChange = {
+                slider.value = it
+                app.preferences.setFontWeight((it / 100f).roundToInt() * 100)
+            },
+            modifier = Modifier.semantics { contentDescription = weightLabel },
+        )
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = androidx.compose.foundation.layout.Arrangement.SpaceBetween) {
+            Text(stringResource(R.string.settings_font_light), style = MaterialTheme.typography.labelMedium)
+            Text(stringResource(R.string.settings_font_bold), style = MaterialTheme.typography.labelMedium)
+        }
+    }
+}
+
 private const val SOURCE_URL = "https://github.com/jean-voila/Messenfeur"
 
 @Composable
-private fun SectionTitle(text: String) {
-    Text(text, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(start = 16.dp, top = 24.dp, bottom = 8.dp))
-}
-
-@Composable
 private fun Group(content: @Composable () -> Unit) {
-    Surface(color = MaterialTheme.colorScheme.surfaceContainer, shape = MaterialTheme.shapes.extraLarge, modifier = Modifier.fillMaxWidth()) {
+    Surface(color = MaterialTheme.colorScheme.surfaceContainerLow, shape = MaterialTheme.shapes.large, modifier = Modifier.fillMaxWidth()) {
         Column { content() }
     }
 }
@@ -239,7 +285,7 @@ private fun AccountRow(
             Text(status, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         when {
-            action != null && actionLabel != null -> TextButton(onClick = action) { Text(actionLabel) }
+            action != null && actionLabel != null -> FilledTonalButton(onClick = action) { Text(actionLabel) }
             done -> Icon(Icons.Rounded.CheckCircle, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
         }
     }
@@ -256,8 +302,14 @@ private fun InfoRow(icon: ImageVector?, text: String) {
 @Composable
 private fun ClickRow(icon: ImageVector, title: String, body: String, onClick: () -> Unit) {
     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().clickable(onClick = onClick).padding(20.dp)) {
-        Icon(icon, contentDescription = null, modifier = Modifier.padding(end = 16.dp))
-        Column {
+        Surface(
+            shape = MaterialTheme.shapes.medium,
+            color = MaterialTheme.colorScheme.secondaryContainer,
+            contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+        ) {
+            Box(Modifier.size(40.dp), contentAlignment = Alignment.Center) { Icon(icon, contentDescription = null) }
+        }
+        Column(Modifier.padding(start = 14.dp)) {
             Text(title, style = MaterialTheme.typography.titleMedium)
             Text(body, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }

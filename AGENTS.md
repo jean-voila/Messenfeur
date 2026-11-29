@@ -11,6 +11,8 @@
 - Instagram's protocol reference is the private Direct-Docs repository (`/Volumes/DEV/repos/Direct-Docs` on the maintainer's machine). Do not copy its fixtures or extracts here; write independent test vectors.
 - Keep three things apart in tests and in claims: state machines tested offline, doubles of a transport, and successes against the real services. Do not call a service integration working before it has exchanged real messages both ways.
 
+- Include motion in new or changed Android UI. Use Material 3 motion and native gesture progress for panels, navigation, and state changes. Check both entry and exit, reversals and cancellation where applicable, and respect the system's reduced-motion setting. Verify the movement on a device when it is part of the requested behavior.
+
 ## Commands
 
 ```sh

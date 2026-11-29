@@ -32,7 +32,6 @@
     <string name="setup_sms_title">Use Messenfeur for SMS</string>
     <string name="setup_sms_body">Make Messenfeur your default SMS app to read, receive and send your text messages. Android then lets only Messenfeur send SMS; RCS chats of Google Messages stop.</string>
     <string name="setup_sms_action">Make default SMS app</string>
-    <string name="setup_coming_soon">Signal is coming next.</string>
     <string name="setup_instagram_title">Connect Instagram</string>
     <string name="setup_instagram_body">Your direct messages, in the same inbox. Instagram may ask you to confirm it’s you.</string>
 
@@ -84,10 +83,7 @@
     <string name="conversation_cancel">Cancel</string>
     <string name="conversation_react">React with %1$s</string>
     <string name="conversation_reactions">Reactions: %1$s</string>
-    <string name="conversation_record">Record a voice message</string>
-    <string name="conversation_recording">Recording %1$s</string>
     <string name="conversation_recording_cancel">Discard the recording</string>
-    <string name="conversation_recording_send">Send the voice message</string>
     <string name="conversation_microphone_needed">Messenfeur needs the microphone to record voice messages.</string>
     <string name="conversation_media_too_large">This file is too large to send</string>
     <string name="conversation_media_unreadable">This file could not be read</string>
@@ -98,17 +94,10 @@
     <string name="conversation_camera">Camera</string>
     <string name="conversation_gallery">Photos and videos</string>
     <string name="conversation_gallery_send">Send (%1$d)</string>
-    <string name="capture_send">Send</string>
-    <string name="capture_view_once">View once</string>
-    <string name="capture_allow_replay">Allow replay</string>
-    <string name="capture_keep">Keep in chat</string>
-    <string name="capture_ephemeral_unavailable">Messenfeur cannot send view once or replayable media yet. This photo will stay in the chat.</string>
     <string name="conversation_pin">Pin</string>
     <string name="conversation_unpin">Unpin</string>
     <string name="conversation_mute">Mute</string>
     <string name="conversation_unmute">Unmute</string>
-    <string name="conversation_archive">Archive</string>
-    <string name="conversation_unarchive">Unarchive</string>
 
     <!-- New conversation -->
     <string name="compose_title">New message</string>
@@ -210,4 +199,40 @@
         <item quantity="one">%d person</item>
         <item quantity="other">%d people</item>
     </plurals>
+
+    <string name="inbox_title">Messages</string>
+    <string name="inbox_recent">Recent</string>
+    <string name="inbox_action_failed">Couldn’t update the conversation. Try again.</string>
+    <string name="inbox_conversation_actions">Conversation actions</string>
+    <string name="conversation_latest">Jump to latest message</string>
+    <string name="conversation_empty">No messages yet</string>
+    <string name="conversation_message_actions">Message actions</string>
+    <string name="conversation_details">Conversation details</string>
+    <string name="conversation_jump_to_quote">Go to the quoted message</string>
+    <string name="compose_search_instagram">Name or username</string>
+    <string name="compose_no_results">No matching people</string>
+    <string name="compose_verified">Verified account</string>
+    <string name="conversation_stop_recording">Stop recording</string>
+    <string name="conversation_hold_record">Hold to record a voice message</string>
+    <string name="conversation_slide_cancel">Slide left to cancel</string>
+    <string name="conversation_voice_error">Couldn’t record or play the voice message.</string>
+    <string name="settings_typography">Typography</string>
+    <string name="settings_font_weight">Font weight</string>
+    <string name="settings_font_light">Light</string>
+    <string name="settings_font_bold">Bold</string>
+    <string name="typeface_google">Google Sans Flex</string>
+    <string name="typeface_bricolage">Bricolage Grotesque</string>
+    <string name="typeface_outfit">Outfit</string>
+    <string name="details_view_photo">Enlarge profile photo</string>
+    <string name="details_profile_photo">Profile photo</string>
+    <plurals name="requests_count">
+        <item quantity="one">%d message request</item>
+        <item quantity="other">%d message requests</item>
+    </plurals>
+    <string name="conversation_slide_lock">Slide up to lock the recording</string>
+    <string name="conversation_recording_locked">Recording locked</string>
+    <string name="inbox_archive">Archive</string>
+    <string name="inbox_archive_empty">No archived conversations</string>
+    <string name="conversation_archive">Archive</string>
+    <string name="conversation_unarchive">Unarchive</string>
 </resources>

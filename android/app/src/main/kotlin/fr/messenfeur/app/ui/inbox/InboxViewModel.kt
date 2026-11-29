@@ -8,17 +8,22 @@ import fr.messenfeur.core.ffi.ConversationRef
 import fr.messenfeur.core.ffi.ConversationSummaryRecord
 import fr.messenfeur.core.ffi.InboxFilterRecord
 import fr.messenfeur.core.ffi.ServiceKind
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.FlowPreview
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.flatMapLatest
-import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 data class InboxUiState(
     val loading: Boolean = true,
@@ -32,7 +37,11 @@ data class InboxUiState(
 )
 
 @OptIn(ExperimentalCoroutinesApi::class, FlowPreview::class)
-class InboxViewModel(private val messenfeur: Messenfeur) : ViewModel() {
+class InboxViewModel(private val messenfeur: Messenfeur, archived: Boolean) : ViewModel() {
+
+    private val flagUpdates = Mutex()
+    private val _failures = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+    val failures = _failures.asSharedFlow()
 
     private val filter = MutableStateFlow<ServiceKind?>(null)
     private val query = MutableStateFlow("")
@@ -40,7 +49,7 @@ class InboxViewModel(private val messenfeur: Messenfeur) : ViewModel() {
     private val conversations = combine(filter, query.debounce { if (it.isEmpty()) 0 else 150 }) { filter, query -> filter to query }
         .flatMapLatest { (filter, query) ->
             val record = filter?.let { InboxFilterRecord.Service(it) } ?: InboxFilterRecord.All
-            messenfeur.inbox(record, query.ifBlank { null })
+            messenfeur.inbox(record, query.ifBlank { null }, archived)
         }
 
     val state: StateFlow<InboxUiState> = combine(
@@ -69,12 +78,35 @@ class InboxViewModel(private val messenfeur: Messenfeur) : ViewModel() {
         query.value = text
     }
 
-    fun togglePinned(conversation: ConversationSummaryRecord) = updateFlags(conversation.reference, conversation.copy(pinned = !conversation.pinned))
-    fun toggleMuted(conversation: ConversationSummaryRecord) = updateFlags(conversation.reference, conversation.copy(muted = !conversation.muted))
-    fun toggleArchived(conversation: ConversationSummaryRecord) = updateFlags(conversation.reference, conversation.copy(archived = !conversation.archived))
+    fun togglePinned(conversation: ConversationSummaryRecord) = updateFlags(conversation.reference) {
+        it.copy(pinned = !it.pinned)
+    }
 
-    private fun updateFlags(reference: ConversationRef, next: ConversationSummaryRecord) {
-        viewModelScope.launch { messenfeur.setFlags(reference, next.pinned, next.muted, next.archived) }
+    fun toggleMuted(conversation: ConversationSummaryRecord) = updateFlags(conversation.reference) {
+        it.copy(muted = !it.muted)
+    }
+
+    fun setArchived(conversation: ConversationSummaryRecord, archived: Boolean) = updateFlags(conversation.reference) {
+        it.copy(archived = archived)
+    }
+
+    private fun updateFlags(
+        reference: ConversationRef,
+        update: (ConversationSummaryRecord) -> ConversationSummaryRecord,
+    ) {
+        viewModelScope.launch {
+            try {
+                flagUpdates.withLock {
+                    val current = messenfeur.conversation(reference).first() ?: return@withLock
+                    val next = update(current)
+                    if (next != current) messenfeur.setFlags(reference, next.pinned, next.muted, next.archived)
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                _failures.tryEmit(Unit)
+            }
+        }
     }
 
     private companion object {

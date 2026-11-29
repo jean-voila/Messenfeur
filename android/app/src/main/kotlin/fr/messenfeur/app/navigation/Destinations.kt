@@ -8,6 +8,9 @@ import kotlinx.serialization.Serializable
 data object Inbox : NavKey
 
 @Serializable
+data object Archive : NavKey
+
+@Serializable
 data class Conversation(val accountId: String, val remoteId: String, val draft: String? = null) : NavKey {
     val reference: ConversationRef get() = ConversationRef(accountId, remoteId)
 }

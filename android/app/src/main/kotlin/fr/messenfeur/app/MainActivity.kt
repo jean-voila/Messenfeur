@@ -29,8 +29,10 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         setContent {
             val colorSource by app.preferences.colorSource.collectAsStateWithLifecycle()
+            val typeface by app.preferences.typeface.collectAsStateWithLifecycle()
+            val fontWeight by app.preferences.fontWeight.collectAsStateWithLifecycle()
             val state by app.state.collectAsStateWithLifecycle()
-            MessenfeurTheme(colorSource = colorSource) {
+            MessenfeurTheme(colorSource = colorSource, typeface = typeface, fontWeight = fontWeight) {
                 when (val current = state) {
                     is MessenfeurApp.CoreState.Ready -> MessenfeurNavigation(app = app, openRequests = openRequests)
                     MessenfeurApp.CoreState.Unreadable -> DatabaseErrorScreen(onReset = app::resetLocalData)

@@ -2,7 +2,7 @@ package fr.messenfeur.app.ui.conversation
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -11,13 +11,19 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -25,33 +31,36 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathOperation
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import fr.messenfeur.app.R
+import kotlinx.coroutines.launch
 
-/** One entry of the menu shown next to a held message. */
 internal data class MessageAction(val icon: ImageVector, val label: String, val destructive: Boolean = false, val onClick: () -> Unit)
 
-/**
- * What a long press on a message shows, as in Instagram: the conversation stays visible
- * under a light scrim, the held message stays bright, quick reactions sit above it and the
- * actions next to it. A tap outside closes it.
- *
- * Draw it over the whole screen, in the same coordinates as [anchor], the message's bounds.
- */
+/** The overlay and the selected bubble share the same root coordinates. */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 internal fun MessageActionsOverlay(
     anchor: Rect,
@@ -62,57 +71,92 @@ internal fun MessageActionsOverlay(
     onDismiss: () -> Unit,
 ) {
     val appear = remember { Animatable(0f) }
-    LaunchedEffect(Unit) { appear.animateTo(1f, spring(dampingRatio = 0.75f, stiffness = 500f)) }
-    val scrim = MaterialTheme.colorScheme.scrim.copy(alpha = 0.45f)
+    val spatial = remember { Animatable(0f) }
+    val motion = MaterialTheme.motionScheme.defaultSpatialSpec<Float>()
+    LaunchedEffect(Unit) {
+        launch { spatial.animateTo(1f, motion) }
+        appear.animateTo(1f, tween(190))
+    }
+    val scrim = MaterialTheme.colorScheme.scrim.copy(alpha = 0.48f)
+    val insets = WindowInsets.safeDrawing
+    val density = LocalDensity.current
+    val layoutDirection = LocalLayoutDirection.current
+    val margin = with(density) { 10.dp.roundToPx() }
+    val top = insets.getTop(density) + margin
+    val bottomInset = insets.getBottom(density) + margin
+    val left = insets.getLeft(density, layoutDirection) + margin
+    val rightInset = insets.getRight(density, layoutDirection) + margin
+    val gap = with(density) { 6.dp.roundToPx() }
+    val heading = stringResource(R.string.conversation_message_actions)
     BackHandler(onBack = onDismiss)
-    run {
-        Box(Modifier.fillMaxSize()) {
-            // The scrim leaves a hole where the message is.
-            Canvas(
-                Modifier
-                    .fillMaxSize()
-                    .graphicsLayer { alpha = appear.value }
-                    .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = onDismiss),
-            ) {
-                val hole = Path().apply {
-                    addRoundRect(androidx.compose.ui.geometry.RoundRect(anchor.inflate(4.dp.toPx()), CornerRadius(22.dp.toPx())))
-                }
-                val all = Path().apply { addRect(Rect(0f, 0f, size.width, size.height)) }
-                drawPath(Path.combine(PathOperation.Difference, all, hole), scrim)
+    Box(Modifier.fillMaxSize().semantics { paneTitle = heading }) {
+        Canvas(
+            Modifier.fillMaxSize().graphicsLayer { alpha = appear.value }
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClickLabel = stringResource(R.string.conversation_cancel),
+                    onClick = onDismiss,
+                ),
+        ) {
+            val hole = Path().apply {
+                addRoundRect(RoundRect(anchor.inflate(3.dp.toPx()), CornerRadius(19.dp.toPx())))
             }
-            val gap = with(LocalDensity.current) { 8.dp.roundToPx() }
-            val margin = with(LocalDensity.current) { 12.dp.roundToPx() }
-            Layout(
-                content = {
-                    if (onReact != null) ReactionBar(currentReaction, onReact) else Box(Modifier)
-                    ActionMenu(actions)
-                },
-                modifier = Modifier.fillMaxSize().graphicsLayer {
+            val all = Path().apply { addRect(Rect(0f, 0f, size.width, size.height)) }
+            drawPath(Path.combine(PathOperation.Difference, all, hole), scrim)
+        }
+        Layout(
+            content = {
+                Box(Modifier.graphicsLayer {
+                    val progress = spatial.value
+                    scaleX = 0.81f + 0.19f * progress
+                    scaleY = scaleX
+                    translationY = 16.dp.toPx() * (1f - progress)
+                    transformOrigin = TransformOrigin(0.5f, 1f)
                     alpha = appear.value
-                    scaleX = 0.9f + 0.1f * appear.value
-                    scaleY = 0.9f + 0.1f * appear.value
-                },
-            ) { measurables, constraints ->
-                val loose = constraints.copy(minWidth = 0, minHeight = 0)
-                val bar = measurables[0].measure(loose)
-                val menu = measurables[1].measure(loose)
-                layout(constraints.maxWidth, constraints.maxHeight) {
-                    fun x(width: Int): Int {
-                        val wanted = if (alignEnd) anchor.right.toInt() - width else anchor.left.toInt()
-                        return wanted.coerceIn(margin, (constraints.maxWidth - width - margin).coerceAtLeast(margin))
-                    }
-                    var menuY = anchor.bottom.toInt() + gap
-                    var barY = anchor.top.toInt() - gap - bar.height
-                    if (menuY + menu.height > constraints.maxHeight - margin * 4) {
-                        // No room below: everything goes above the message.
-                        menuY = anchor.top.toInt() - gap - menu.height
-                        barY = menuY - gap - bar.height
-                    }
-                    barY = barY.coerceAtLeast(margin * 4)
-                    menuY = menuY.coerceIn(margin * 4, (constraints.maxHeight - menu.height - margin).coerceAtLeast(margin))
-                    bar.place(x(bar.width), barY)
-                    menu.place(x(menu.width), menuY)
+                }) {
+                    if (onReact != null) ReactionBar(currentReaction, onReact)
                 }
+                Box(Modifier.graphicsLayer {
+                    val progress = spatial.value
+                    scaleX = 0.89f + 0.11f * progress
+                    scaleY = scaleX
+                    translationY = -12.dp.toPx() * (1f - progress)
+                    transformOrigin = TransformOrigin(if (alignEnd) 0.85f else 0.15f, 0f)
+                    alpha = appear.value
+                }) { ActionMenu(actions) }
+            },
+            modifier = Modifier.fillMaxSize(),
+        ) { measurables, constraints ->
+            val bottom = (constraints.maxHeight - bottomInset).coerceAtLeast(top)
+            val right = (constraints.maxWidth - rightInset).coerceAtLeast(left)
+            val loose = constraints.copy(minWidth = 0, minHeight = 0, maxWidth = right - left, maxHeight = bottom - top)
+            val bar = measurables[0].measure(loose)
+            val spacing = if (bar.height > 0) gap else 0
+            val menu = measurables[1].measure(loose.copy(maxHeight = (loose.maxHeight - bar.height - spacing).coerceAtLeast(0)))
+            val anchorTop = anchor.top.toInt()
+            val anchorBottom = anchor.bottom.toInt()
+            val reactionAbove = anchorTop - gap - bar.height
+            val menuBelow = anchorBottom + gap
+            val menuAbove = anchorTop - gap - menu.height
+            val pairHeight = bar.height + spacing + menu.height
+            val (barY, menuY) = when {
+                menuBelow + menu.height <= bottom && reactionAbove >= top -> reactionAbove to menuBelow
+                menuAbove - spacing - bar.height >= top -> (menuAbove - spacing - bar.height) to menuAbove
+                menuBelow + pairHeight <= bottom -> menuBelow to (menuBelow + bar.height + spacing)
+                else -> {
+                    val pairTop = (anchorTop - pairHeight / 2).coerceIn(top, (bottom - pairHeight).coerceAtLeast(top))
+                    pairTop to (pairTop + bar.height + spacing)
+                }
+            }
+            layout(constraints.maxWidth, constraints.maxHeight) {
+                fun x(width: Int): Int {
+                    val alignRight = alignEnd == (layoutDirection == LayoutDirection.Ltr)
+                    val wanted = if (alignRight) anchor.right.toInt() - width else anchor.left.toInt()
+                    return wanted.coerceIn(left, (right - width).coerceAtLeast(left))
+                }
+                bar.place(x(bar.width), barY)
+                menu.place(x(menu.width), menuY)
             }
         }
     }
@@ -120,20 +164,24 @@ internal fun MessageActionsOverlay(
 
 @Composable
 private fun ReactionBar(current: String?, onReact: (String) -> Unit) {
-    Surface(shape = RoundedCornerShape(32.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh, shadowElevation = 6.dp) {
-        Row(horizontalArrangement = Arrangement.spacedBy(2.dp), modifier = Modifier.padding(horizontal = 6.dp, vertical = 6.dp)) {
+    Surface(shape = CircleShape, color = MaterialTheme.colorScheme.surfaceContainerHigh, shadowElevation = 8.dp) {
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(2.dp),
+            modifier = Modifier.widthIn(max = 340.dp).fillMaxWidth().padding(horizontal = 6.dp, vertical = 4.dp),
+        ) {
             QuickReactions.forEach { emoji ->
                 val label = stringResource(R.string.conversation_react, emoji)
                 Box(
-                    contentAlignment = androidx.compose.ui.Alignment.Center,
-                    modifier = Modifier
-                        .size(44.dp)
-                        .clip(CircleShape)
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier.weight(1f).heightIn(min = 48.dp).clip(CircleShape)
                         .background(if (emoji == current) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent)
-                        .clickable(onClickLabel = label) { onReact(emoji) }
-                        .semantics { contentDescription = label },
+                        .clickable(onClickLabel = label, role = Role.Button) { onReact(emoji) },
                 ) {
-                    Text(emoji, style = MaterialTheme.typography.headlineSmall)
+                    Text(
+                        emoji,
+                        style = MaterialTheme.typography.headlineSmall,
+                        modifier = Modifier.clearAndSetSemantics { contentDescription = label },
+                    )
                 }
             }
         }
@@ -142,19 +190,46 @@ private fun ReactionBar(current: String?, onReact: (String) -> Unit) {
 
 @Composable
 private fun ActionMenu(actions: List<MessageAction>) {
-    Surface(shape = RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh, shadowElevation = 6.dp) {
-        Column(Modifier.width(232.dp).padding(vertical = 6.dp)) {
-            actions.forEach { action ->
-                val tint = if (action.destructive) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface
-                Row(
-                    verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
-                    modifier = Modifier.clickable(onClick = action.onClick).padding(horizontal = 18.dp, vertical = 12.dp).fillMaxWidth(),
-                ) {
-                    Text(action.label, style = MaterialTheme.typography.bodyLarge, color = tint, modifier = Modifier.weight(1f))
-                    Icon(action.icon, contentDescription = null, tint = tint, modifier = Modifier.size(20.dp))
-                }
+    Surface(
+        shape = MaterialTheme.shapes.large,
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        shadowElevation = 8.dp,
+    ) {
+        Column(Modifier.widthIn(max = 252.dp).fillMaxWidth().verticalScroll(rememberScrollState()).padding(vertical = 6.dp)) {
+            actions.forEach { action -> ContextActionRow(action) }
+        }
+    }
+}
+
+@Composable
+internal fun ContextActionsMenu(expanded: Boolean, onDismiss: () -> Unit, actions: List<MessageAction>) {
+    DropdownMenu(
+        expanded = expanded,
+        onDismissRequest = onDismiss,
+        shape = MaterialTheme.shapes.large,
+        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+        shadowElevation = 8.dp,
+        modifier = Modifier.widthIn(min = 176.dp, max = 252.dp),
+    ) {
+        actions.forEach { action ->
+            ContextActionRow(action) {
+                onDismiss()
+                action.onClick()
             }
         }
     }
 }
 
+@Composable
+private fun ContextActionRow(action: MessageAction, onClick: () -> Unit = action.onClick) {
+    val color = if (action.destructive) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+            .clickable(role = Role.Button, onClick = onClick).padding(horizontal = 14.dp, vertical = 8.dp),
+    ) {
+        Icon(action.icon, contentDescription = null, tint = color, modifier = Modifier.size(20.dp))
+        Text(action.label, style = MaterialTheme.typography.bodyLarge, color = color)
+    }
+}

@@ -170,7 +170,7 @@ private fun PlayMark() {
 /** A voice message or sound file: play button, progress, and length. One player per bubble. */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-internal fun VoiceAttachment(attachment: AttachmentRecord, mine: Boolean) {
+internal fun VoiceAttachment(attachment: AttachmentRecord, bubbleColor: Color) {
     val context = LocalContext.current
     var player by remember { mutableStateOf<ExoPlayer?>(null) }
     var playing by remember { mutableStateOf(false) }
@@ -229,7 +229,7 @@ internal fun VoiceAttachment(attachment: AttachmentRecord, mine: Boolean) {
             enabled = attachment.source != null && !failed,
             colors = IconButtonDefaults.filledIconButtonColors(
                 containerColor = accent,
-                contentColor = if (mine) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHighest,
+                contentColor = bubbleColor,
             ),
             modifier = Modifier.size(40.dp),
         ) {

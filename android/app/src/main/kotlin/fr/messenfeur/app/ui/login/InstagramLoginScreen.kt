@@ -2,11 +2,11 @@ package fr.messenfeur.app.ui.login
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -19,7 +19,6 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
@@ -29,7 +28,6 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LargeFlexibleTopAppBar
 import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -41,7 +39,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -59,6 +56,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import fr.messenfeur.app.MessenfeurApp
 import fr.messenfeur.app.R
+import fr.messenfeur.app.ui.common.ScreenHeader
 import fr.messenfeur.core.ffi.LoginFieldRecord
 import fr.messenfeur.core.ffi.LoginStepRecord
 import fr.messenfeur.designsystem.ServiceBadge
@@ -84,27 +82,14 @@ fun InstagramLoginScreen(app: MessenfeurApp, onDone: () -> Unit) {
     BackHandler(onBack = leave)
 
     Scaffold(
-        topBar = {
-            LargeFlexibleTopAppBar(
-                title = {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        ServiceBadge(ServiceStyle.Instagram, size = 32.dp)
-                        Text(stringResource(R.string.login_instagram_title), modifier = Modifier.padding(start = 12.dp))
-                    }
-                },
-                navigationIcon = {
-                    IconButton(onClick = leave) {
-                        Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = stringResource(R.string.conversation_back))
-                    }
-                },
-            )
-        },
+        topBar = { ScreenHeader(stringResource(R.string.login_instagram_title), leave) },
     ) { padding ->
         Column(
             verticalArrangement = Arrangement.spacedBy(16.dp),
             modifier = Modifier
                 .fillMaxSize()
                 .padding(padding)
+                .consumeWindowInsets(padding)
                 .imePadding()
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 24.dp, vertical = 8.dp),
@@ -114,14 +99,23 @@ fun InstagramLoginScreen(app: MessenfeurApp, onDone: () -> Unit) {
                 LoadingIndicator(Modifier.align(Alignment.CenterHorizontally).padding(32.dp))
             } else {
                 AnimatedContent(targetState = step, label = "login step") { current ->
-                    StepContent(
-                        step = current,
-                        values = state.values,
-                        busy = state.busy,
-                        onValue = viewModel::setValue,
-                        onChoose = viewModel::choose,
-                        onSubmit = viewModel::submit,
-                    )
+                    Surface(
+                        color = MaterialTheme.colorScheme.surfaceContainerLow,
+                        shape = MaterialTheme.shapes.extraLarge,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                            ServiceBadge(ServiceStyle.Instagram, size = 44.dp)
+                            StepContent(
+                                step = current,
+                                values = state.values,
+                                busy = state.busy,
+                                onValue = viewModel::setValue,
+                                onChoose = viewModel::choose,
+                                onSubmit = viewModel::submit,
+                            )
+                        }
+                    }
                 }
             }
             state.error?.let { error ->

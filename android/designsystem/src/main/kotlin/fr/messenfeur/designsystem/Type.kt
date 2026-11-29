@@ -1,6 +1,9 @@
 package fr.messenfeur.designsystem
 
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Typography
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
@@ -8,49 +11,61 @@ import androidx.compose.ui.text.font.FontVariation
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 
-/**
- * Google Sans Flex, the Material 3 Expressive typeface. Interface text uses fully rounded
- * terminals (ROND 100); message bodies and other running text keep plain terminals (ROND 0),
- * which read better in long lines.
- */
-private fun googleSansFlex(roundness: Float): FontFamily = FontFamily(
-    listOf(FontWeight.Normal, FontWeight.Medium, FontWeight.SemiBold, FontWeight.Bold, FontWeight.ExtraBold).map { weight ->
+enum class TypefaceChoice {
+    GoogleSansFlex,
+    BricolageGrotesque,
+    Outfit,
+}
+
+private val base = Typography()
+private val roleWeights = listOf(400, 500, 600, 700, 800)
+
+fun messenfeurTypography(choice: TypefaceChoice, weight: Int): Typography {
+    val offset = weight.coerceIn(300, 700) - 400
+    val text = variableFamily(choice, offset, 0f)
+    val display = if (choice == TypefaceChoice.GoogleSansFlex) variableFamily(choice, offset, 100f) else text
+    fun TextStyle.display(weight: FontWeight) = copy(fontFamily = display, fontWeight = weight)
+    fun TextStyle.body() = copy(fontFamily = text)
+    return Typography(
+        displayLarge = base.displayLarge.display(FontWeight.Bold),
+        displayMedium = base.displayMedium.display(FontWeight.Bold),
+        displaySmall = base.displaySmall.display(FontWeight.SemiBold),
+        headlineLarge = base.headlineLarge.display(FontWeight.Bold),
+        headlineMedium = base.headlineMedium.display(FontWeight.SemiBold),
+        headlineSmall = base.headlineSmall.display(FontWeight.SemiBold),
+        titleLarge = base.titleLarge.display(FontWeight.Bold),
+        titleMedium = base.titleMedium.display(FontWeight.SemiBold),
+        titleSmall = base.titleSmall.display(FontWeight.Medium),
+        bodyLarge = base.bodyLarge.body(),
+        bodyMedium = base.bodyMedium.body(),
+        bodySmall = base.bodySmall.body(),
+        labelLarge = base.labelLarge.display(FontWeight.Medium),
+        labelMedium = base.labelMedium.display(FontWeight.Medium),
+        labelSmall = base.labelSmall.display(FontWeight.Medium),
+    )
+}
+
+private fun variableFamily(choice: TypefaceChoice, offset: Int, roundness: Float): FontFamily = FontFamily(
+    roleWeights.map { weight ->
+        val maxWeight = if (choice == TypefaceChoice.BricolageGrotesque) 800 else 900
+        val actual = (weight + offset).coerceIn(200, maxWeight)
+        val axis = FontVariation.weight(actual)
+        val settings = if (choice == TypefaceChoice.GoogleSansFlex) {
+            FontVariation.Settings(axis, FontVariation.Setting("ROND", roundness))
+        } else {
+            FontVariation.Settings(axis)
+        }
         Font(
-            resId = R.font.google_sans_flex,
-            weight = weight,
-            variationSettings = FontVariation.Settings(
-                FontVariation.weight(weight.weight),
-                FontVariation.Setting("ROND", roundness),
-            ),
+            resId = when (choice) {
+                TypefaceChoice.GoogleSansFlex -> R.font.google_sans_flex
+                TypefaceChoice.BricolageGrotesque -> R.font.bricolage_grotesque
+                TypefaceChoice.Outfit -> R.font.outfit
+            },
+            weight = FontWeight(weight),
+            variationSettings = settings,
         )
     },
 )
 
-val RoundedSans: FontFamily = googleSansFlex(roundness = 100f)
-val TextSans: FontFamily = googleSansFlex(roundness = 0f)
-
-private val base = Typography()
-
-private fun TextStyle.rounded(weight: FontWeight) = copy(fontFamily = RoundedSans, fontWeight = weight)
-private fun TextStyle.text() = copy(fontFamily = TextSans)
-
-val MessenfeurTypography = Typography(
-    displayLarge = base.displayLarge.rounded(FontWeight.Bold),
-    displayMedium = base.displayMedium.rounded(FontWeight.Bold),
-    displaySmall = base.displaySmall.rounded(FontWeight.SemiBold),
-    headlineLarge = base.headlineLarge.rounded(FontWeight.SemiBold),
-    headlineMedium = base.headlineMedium.rounded(FontWeight.SemiBold),
-    headlineSmall = base.headlineSmall.rounded(FontWeight.SemiBold),
-    titleLarge = base.titleLarge.rounded(FontWeight.SemiBold),
-    titleMedium = base.titleMedium.rounded(FontWeight.SemiBold),
-    titleSmall = base.titleSmall.rounded(FontWeight.Medium),
-    bodyLarge = base.bodyLarge.text(),
-    bodyMedium = base.bodyMedium.text(),
-    bodySmall = base.bodySmall.text(),
-    labelLarge = base.labelLarge.rounded(FontWeight.Medium),
-    labelMedium = base.labelMedium.rounded(FontWeight.Medium),
-    labelSmall = base.labelSmall.rounded(FontWeight.Medium),
-)
-
-/** Text inside message bubbles: slightly larger than body text, as in other messaging apps. */
-val BubbleTextStyle = TextStyle(fontFamily = TextSans, fontSize = 16.sp, lineHeight = 22.sp)
+val BubbleTextStyle: TextStyle
+    @Composable @ReadOnlyComposable get() = MaterialTheme.typography.bodyLarge.copy(fontSize = 16.sp, lineHeight = 22.sp)

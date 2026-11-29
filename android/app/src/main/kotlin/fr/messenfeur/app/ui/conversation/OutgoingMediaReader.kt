@@ -14,6 +14,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
 import java.io.File
+import java.io.IOException
+import java.io.RandomAccessFile
 
 /** Why a picked file cannot be sent. */
 class MediaRejected(val tooLarge: Boolean) : Exception()
@@ -104,32 +106,46 @@ object OutgoingMediaReader {
     }
 }
 
-/**
- * Records a voice message as AAC in MP4, the format Instagram's app sends. The recording
- * lives in a private file only while it is being made; [stop] reads it and deletes it.
- */
+/** Records AAC into a private anonymous file. A draft stays in memory after recording. */
 class VoiceRecorder(private val context: Context) {
     private var recorder: MediaRecorder? = null
-    private var file: File? = null
+    private var output: RandomAccessFile? = null
     private var startedAt = 0L
     private val levels = mutableListOf<Float>()
 
     val elapsedMs: Long get() = if (recorder == null) 0 else SystemClock.elapsedRealtime() - startedAt
 
     fun start() {
-        val target = File(context.noBackupFilesDir, "voice-${System.nanoTime()}.m4a")
-        val created = newRecorder().apply {
-            setAudioSource(MediaRecorder.AudioSource.MIC)
-            setOutputFormat(MediaRecorder.OutputFormat.MPEG_4)
-            setAudioEncoder(MediaRecorder.AudioEncoder.AAC)
-            setAudioSamplingRate(44_100)
-            setAudioChannels(1)
-            setAudioEncodingBitRate(64_000)
-            setOutputFile(target)
-            prepare()
-            start()
+        val file = File.createTempFile("voice-", ".m4a", context.noBackupFilesDir)
+        val target = try {
+            RandomAccessFile(file, "rw")
+        } finally {
+            file.delete()
         }
-        file = target
+        if (file.exists()) {
+            target.close()
+            throw IOException("Cannot unlink voice recording file")
+        }
+        var created: MediaRecorder? = null
+        try {
+            created = newRecorder()
+            created.apply {
+                setAudioSource(MediaRecorder.AudioSource.MIC)
+                setOutputFormat(MediaRecorder.OutputFormat.MPEG_4)
+                setAudioEncoder(MediaRecorder.AudioEncoder.AAC)
+                setAudioSamplingRate(44_100)
+                setAudioChannels(1)
+                setAudioEncodingBitRate(64_000)
+                setOutputFile(target.fd)
+                prepare()
+                start()
+            }
+        } catch (error: Exception) {
+            created?.release()
+            target.close()
+            throw error
+        }
+        output = target
         recorder = created
         startedAt = SystemClock.elapsedRealtime()
         levels.clear()
@@ -141,42 +157,52 @@ class VoiceRecorder(private val context: Context) {
 
     /** Called about ten times a second while recording, for the waveform. */
     fun sampleLevel(): Float {
-        val level = (recorder?.maxAmplitude ?: 0) / 32_767f
-        levels += level.coerceIn(0f, 1f)
+        val level = ((recorder?.maxAmplitude ?: 0) / 32_767f).coerceIn(0f, 1f)
+        levels += level
         return level
     }
 
-    /** Ends the recording and returns it, or `null` when it is too short to keep. */
     fun stop(): OutgoingMedia? {
         val duration = elapsedMs
-        val target = file
-        runCatching { recorder?.stop() }
-        recorder?.release()
-        recorder = null
-        file = null
-        if (target == null) return null
-        return try {
-            if (duration < 700) null else OutgoingMedia(
+        val target = output ?: return null
+        output = null
+        return target.use {
+            val stopped = finishRecorder()
+            if (!stopped || duration < 350) return null
+            val data = ByteArray(Math.toIntExact(target.length()))
+            target.seek(0)
+            target.readFully(data)
+            OutgoingMedia(
                 kind = ContentKind.VOICE,
                 mimeType = "audio/mp4",
                 fileName = "voice.m4a",
-                data = target.readBytes(),
+                data = data,
                 width = null,
                 height = null,
                 durationMs = duration.toULong(),
                 waveform = levels.toList(),
                 localUri = null,
             )
-        } finally {
-            target.delete()
         }
     }
 
     fun cancel() {
-        runCatching { recorder?.stop() }
-        recorder?.release()
+        val target = output
+        output = null
+        try {
+            finishRecorder()
+        } finally {
+            target?.close()
+        }
+    }
+
+    private fun finishRecorder(): Boolean {
+        val active = recorder ?: return false
         recorder = null
-        file?.delete()
-        file = null
+        return try {
+            runCatching { active.stop() }.isSuccess
+        } finally {
+            active.release()
+        }
     }
 }

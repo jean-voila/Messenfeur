@@ -4,7 +4,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.offset
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
@@ -64,6 +63,7 @@ fun ConversationAvatar(
     modifier: Modifier = Modifier,
     imageUrl: String? = null,
     size: Dp = 52.dp,
+    badgeOutline: Color = MaterialTheme.colorScheme.surface,
 ) {
     val (container, content) = avatarColors(name)
     val shape = if (isGroup) MaterialShapes.Cookie9Sided.toShape() else CircleShape
@@ -82,7 +82,7 @@ fun ConversationAvatar(
                 Text(
                     text = initials,
                     color = content,
-                    fontFamily = RoundedSans,
+                    fontFamily = MaterialTheme.typography.titleMedium.fontFamily,
                     fontWeight = FontWeight.SemiBold,
                     fontSize = (size.value * 0.38f).sp,
                 )
@@ -103,8 +103,7 @@ fun ConversationAvatar(
                 modifier = Modifier
                     .align(Alignment.BottomEnd)
                     .offset(x = 2.dp, y = 2.dp)
-                    .border(2.dp, MaterialTheme.colorScheme.surface, CircleShape)
-                    .padding(0.dp),
+                    .border(2.dp, badgeOutline, CircleShape),
             )
         }
     }

@@ -18,6 +18,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
@@ -142,6 +143,16 @@ class ConversationViewModel(
             deleteFromPlatform(message)
             messenfeur.deleteLocalMessage(message.id)
         }
+    }
+
+    fun togglePin() = attempt {
+        val current = messenfeur.conversation(reference).first() ?: return@attempt
+        messenfeur.setFlags(reference, !current.pinned, current.muted, current.archived)
+    }
+
+    fun toggleMute() = attempt {
+        val current = messenfeur.conversation(reference).first() ?: return@attempt
+        messenfeur.setMuted(reference, !current.muted)
     }
 
     fun markRead() {

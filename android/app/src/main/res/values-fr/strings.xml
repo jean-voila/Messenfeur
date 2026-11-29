@@ -24,7 +24,6 @@
     <string name="setup_sms_title">Utiliser Messenfeur pour les SMS</string>
     <string name="setup_sms_body">Faites de Messenfeur votre app SMS par défaut pour lire, recevoir et envoyer vos SMS. Android ne laisse alors que Messenfeur envoyer des SMS ; les discussions RCS de Google Messages s’arrêtent.</string>
     <string name="setup_sms_action">Définir comme app SMS</string>
-    <string name="setup_coming_soon">Signal arrive ensuite.</string>
     <string name="setup_instagram_title">Connecter Instagram</string>
     <string name="setup_instagram_body">Vos messages privés, dans la même boîte. Instagram peut vous demander de confirmer que c’est bien vous.</string>
 
@@ -75,10 +74,7 @@
     <string name="conversation_cancel">Annuler</string>
     <string name="conversation_react">Réagir avec %1$s</string>
     <string name="conversation_reactions">Réactions : %1$s</string>
-    <string name="conversation_record">Enregistrer un message vocal</string>
-    <string name="conversation_recording">Enregistrement %1$s</string>
     <string name="conversation_recording_cancel">Supprimer l’enregistrement</string>
-    <string name="conversation_recording_send">Envoyer le message vocal</string>
     <string name="conversation_microphone_needed">Messenfeur a besoin du micro pour enregistrer des messages vocaux.</string>
     <string name="conversation_media_too_large">Ce fichier est trop lourd pour être envoyé</string>
     <string name="conversation_media_unreadable">Impossible de lire ce fichier</string>
@@ -89,17 +85,10 @@
     <string name="conversation_camera">Appareil photo</string>
     <string name="conversation_gallery">Photos et vidéos</string>
     <string name="conversation_gallery_send">Envoyer (%1$d)</string>
-    <string name="capture_send">Envoyer</string>
-    <string name="capture_view_once">Vue unique</string>
-    <string name="capture_allow_replay">Relecture autorisée</string>
-    <string name="capture_keep">Garder dans la discussion</string>
-    <string name="capture_ephemeral_unavailable">Messenfeur ne sait pas encore envoyer en vue unique ou en relecture autorisée. Cette photo restera dans la discussion.</string>
     <string name="conversation_pin">Épingler</string>
     <string name="conversation_unpin">Désépingler</string>
     <string name="conversation_mute">Mettre en sourdine</string>
     <string name="conversation_unmute">Réactiver le son</string>
-    <string name="conversation_archive">Archiver</string>
-    <string name="conversation_unarchive">Désarchiver</string>
 
     <string name="compose_title">Nouveau message</string>
     <string name="compose_search">Nom ou numéro de téléphone</string>
@@ -196,4 +185,41 @@
         <item quantity="many">%d personnes</item>
         <item quantity="other">%d personnes</item>
     </plurals>
+
+    <string name="inbox_title">Messages</string>
+    <string name="inbox_recent">Récentes</string>
+    <string name="inbox_action_failed">Impossible de modifier la conversation. Réessayez.</string>
+    <string name="inbox_conversation_actions">Actions de la conversation</string>
+    <string name="conversation_latest">Aller au dernier message</string>
+    <string name="conversation_empty">Aucun message pour le moment</string>
+    <string name="conversation_message_actions">Actions du message</string>
+    <string name="conversation_details">Détails de la conversation</string>
+    <string name="conversation_jump_to_quote">Aller au message cité</string>
+    <string name="compose_search_instagram">Nom ou identifiant</string>
+    <string name="compose_no_results">Aucun résultat</string>
+    <string name="compose_verified">Compte vérifié</string>
+    <string name="conversation_stop_recording">Arrêter l’enregistrement</string>
+    <string name="conversation_hold_record">Maintenir pour enregistrer un vocal</string>
+    <string name="conversation_slide_cancel">Glissez à gauche pour annuler</string>
+    <string name="conversation_voice_error">Impossible d’enregistrer ou de lire le vocal.</string>
+    <string name="settings_typography">Typographie</string>
+    <string name="settings_font_weight">Épaisseur des caractères</string>
+    <string name="settings_font_light">Fine</string>
+    <string name="settings_font_bold">Grasse</string>
+    <string name="typeface_google">Google Sans Flex</string>
+    <string name="typeface_bricolage">Bricolage Grotesque</string>
+    <string name="typeface_outfit">Outfit</string>
+    <string name="details_view_photo">Agrandir la photo de profil</string>
+    <string name="details_profile_photo">Photo de profil</string>
+    <plurals name="requests_count">
+        <item quantity="one">%d invitation</item>
+        <item quantity="many">%d invitations</item>
+        <item quantity="other">%d invitations</item>
+    </plurals>
+    <string name="conversation_slide_lock">Glissez vers le haut pour verrouiller</string>
+    <string name="conversation_recording_locked">Vocal verrouillé</string>
+    <string name="inbox_archive">Archives</string>
+    <string name="inbox_archive_empty">Aucune conversation archivée</string>
+    <string name="conversation_archive">Archiver</string>
+    <string name="conversation_unarchive">Désarchiver</string>
 </resources>

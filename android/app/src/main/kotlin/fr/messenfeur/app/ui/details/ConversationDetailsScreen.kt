@@ -6,8 +6,11 @@ import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -15,17 +18,20 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.Logout
 import androidx.compose.material.icons.rounded.Block
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.MoreHoriz
@@ -37,17 +43,16 @@ import androidx.compose.material.icons.rounded.PersonRemove
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.PrimaryTabRow
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -70,21 +75,32 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.core.net.toUri
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
 import fr.messenfeur.app.MessenfeurApp
 import fr.messenfeur.app.R
+import fr.messenfeur.app.ui.common.BackButton
+import fr.messenfeur.app.ui.common.SectionLabel
+import fr.messenfeur.app.ui.common.TonalSearchField
 import fr.messenfeur.app.ui.common.avatarUrl
+import fr.messenfeur.app.ui.common.groupedItemShape
 import fr.messenfeur.app.ui.common.label
-import fr.messenfeur.app.ui.common.securityLabelRes
+import fr.messenfeur.app.ui.common.labelRes
 import fr.messenfeur.app.ui.common.service
 import fr.messenfeur.app.ui.common.style
 import fr.messenfeur.app.ui.compose.instagramResults
+import fr.messenfeur.app.ui.conversation.ContextActionsMenu
 import fr.messenfeur.app.ui.conversation.MediaViewer
+import fr.messenfeur.app.ui.conversation.MessageAction
 import fr.messenfeur.core.ffi.AttachmentRecord
 import fr.messenfeur.core.ffi.ContactRecord
 import fr.messenfeur.core.ffi.ContentKind
@@ -110,14 +126,14 @@ fun ConversationDetailsScreen(app: MessenfeurApp, reference: ConversationRef, on
     val resources = LocalResources.current
     val scope = rememberCoroutineScope()
     val instagram = reference.service == ServiceKind.INSTAGRAM
-    var tab by rememberSaveable { mutableStateOf(0) }
-    val shared by remember(tab) { messenfeur.sharedContent(reference, links = tab == 1) }.collectAsStateWithLifecycle(initialValue = emptyList())
+    val pager = rememberPagerState { 2 }
     var menu by remember { mutableStateOf(false) }
     var confirmLeave by remember { mutableStateOf(false) }
     var blocking by remember { mutableStateOf<ParticipantRecord?>(null) }
     var adding by remember { mutableStateOf(false) }
     var renaming by remember { mutableStateOf(false) }
     var viewing by remember { mutableStateOf<AttachmentRecord?>(null) }
+    var viewingProfile by remember { mutableStateOf(false) }
 
     fun attempt(action: suspend () -> Unit) {
         scope.launch {
@@ -132,85 +148,90 @@ fun ConversationDetailsScreen(app: MessenfeurApp, reference: ConversationRef, on
     val person = current?.participants?.singleOrNull()?.takeIf { !group }
 
     Scaffold(
-        topBar = {
-            TopAppBar(
-                title = {},
-                navigationIcon = {
-                    IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = stringResource(R.string.conversation_back)) }
-                },
-            )
-        },
+        topBar = { TopAppBar(title = {}, navigationIcon = { BackButton(onBack) }) },
     ) { padding ->
         if (current == null) return@Scaffold
-        LazyVerticalGrid(
-            columns = GridCells.Fixed(3),
-            contentPadding = PaddingValues(top = padding.calculateTopPadding(), bottom = padding.calculateBottomPadding() + 16.dp),
-            horizontalArrangement = Arrangement.spacedBy(2.dp),
-            verticalArrangement = Arrangement.spacedBy(2.dp),
-            modifier = Modifier.fillMaxSize(),
-        ) {
-            item(span = { GridItemSpan(maxLineSpan) }) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp)) {
-                    ConversationAvatar(
-                        name = current.title,
-                        service = current.service.style,
-                        isGroup = group,
-                        imageUrl = current.avatarUrl,
-                        size = 112.dp,
-                    )
-                    Text(
-                        current.title,
-                        style = MaterialTheme.typography.headlineSmall,
-                        textAlign = TextAlign.Center,
-                        modifier = Modifier.padding(top = 16.dp),
-                    )
-                    Text(
-                        when {
-                            group -> pluralStringResource(R.plurals.details_people_count, current.participants.size + 1, current.participants.size + 1)
-                            else -> person?.handle.orEmpty()
-                        } + " · " + stringResource(current.service.securityLabelRes),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        textAlign = TextAlign.Center,
-                        modifier = Modifier.padding(top = 4.dp),
-                    )
-                    Row(horizontalArrangement = Arrangement.spacedBy(20.dp), modifier = Modifier.padding(vertical = 20.dp)) {
-                        if (group && instagram) {
-                            RoundAction(Icons.Rounded.PersonAdd, stringResource(R.string.details_add)) { adding = true }
-                        }
-                        val username = person?.handle?.removePrefix("@")
-                        if (instagram && username != null) {
-                            RoundAction(Icons.Rounded.Person, stringResource(R.string.details_profile)) {
-                                try {
-                                    context.startActivity(Intent(Intent.ACTION_VIEW, "https://www.instagram.com/$username/".toUri()))
-                                } catch (_: ActivityNotFoundException) {
+        HorizontalPager(
+            state = pager,
+            modifier = Modifier.fillMaxSize().padding(padding),
+        ) { tab ->
+            val shared by remember(reference, tab) { messenfeur.sharedContent(reference, links = tab == 1) }
+                .collectAsStateWithLifecycle(initialValue = emptyList())
+            LazyVerticalGrid(
+                columns = GridCells.Fixed(3),
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(2.dp),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+                modifier = Modifier.fillMaxSize(),
+            ) {
+                item(span = { GridItemSpan(maxLineSpan) }) {
+                    val colors = MaterialTheme.colorScheme
+                    val profilePhoto = current.avatarUrl.takeUnless { group }
+                    val photoLabel = stringResource(R.string.details_view_photo)
+                    Surface(
+                        shape = MaterialTheme.shapes.large,
+                        color = colors.surfaceContainerHigh,
+                        contentColor = colors.onSurface,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Column(
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                            modifier = Modifier.padding(14.dp),
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            ) {
+                                ConversationAvatar(
+                                    name = current.title,
+                                    service = current.service.style,
+                                    isGroup = group,
+                                    imageUrl = current.avatarUrl,
+                                    size = 58.dp,
+                                    badgeOutline = colors.surfaceContainerHigh,
+                                    modifier = if (profilePhoto == null) Modifier else Modifier
+                                        .clip(androidx.compose.foundation.shape.CircleShape)
+                                        .clickable(role = Role.Button, onClickLabel = photoLabel) { viewingProfile = true }
+                                        .semantics { contentDescription = photoLabel },
+                                )
+                                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    Text(current.title, style = MaterialTheme.typography.headlineSmall)
+                                    val subtitle = when {
+                                        group -> pluralStringResource(R.plurals.details_people_count, current.participants.size + 1, current.participants.size + 1)
+                                        else -> person?.handle ?: stringResource(current.service.labelRes)
+                                    }
+                                    Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
                                 }
                             }
-                        }
-                        RoundAction(
-                            if (current.muted) Icons.Rounded.NotificationsOff else Icons.Rounded.Notifications,
-                            stringResource(if (current.muted) R.string.details_unmute else R.string.details_mute),
-                        ) { attempt { messenfeur.setMuted(reference, !current.muted) } }
-                        if (instagram) {
-                            Box {
-                                RoundAction(Icons.Rounded.MoreHoriz, stringResource(R.string.details_options)) { menu = true }
-                                DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                                    if (group) {
-                                        DropdownMenuItem(
-                                            text = { Text(stringResource(R.string.conversation_rename)) },
-                                            leadingIcon = { Icon(Icons.Rounded.Edit, null) },
-                                            onClick = { menu = false; renaming = true },
-                                        )
-                                        DropdownMenuItem(
-                                            text = { Text(stringResource(R.string.details_leave), color = MaterialTheme.colorScheme.error) },
-                                            leadingIcon = { Icon(Icons.AutoMirrored.Rounded.Logout, null, tint = MaterialTheme.colorScheme.error) },
-                                            onClick = { menu = false; confirmLeave = true },
-                                        )
-                                    } else if (person != null) {
-                                        DropdownMenuItem(
-                                            text = { Text(stringResource(R.string.details_block), color = MaterialTheme.colorScheme.error) },
-                                            leadingIcon = { Icon(Icons.Rounded.Block, null, tint = MaterialTheme.colorScheme.error) },
-                                            onClick = { menu = false; blocking = person },
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                if (group && instagram) {
+                                    ProfileAction(Icons.Rounded.PersonAdd, stringResource(R.string.details_add)) { adding = true }
+                                }
+                                val username = person?.handle?.removePrefix("@")
+                                if (instagram && username != null) {
+                                    ProfileAction(Icons.Rounded.Person, stringResource(R.string.details_profile)) {
+                                        try {
+                                            context.startActivity(Intent(Intent.ACTION_VIEW, "https://www.instagram.com/$username/".toUri()))
+                                        } catch (_: ActivityNotFoundException) {
+                                        }
+                                    }
+                                }
+                                ProfileAction(
+                                    if (current.muted) Icons.Rounded.NotificationsOff else Icons.Rounded.Notifications,
+                                    stringResource(if (current.muted) R.string.details_unmute else R.string.details_mute),
+                                ) { attempt { messenfeur.setMuted(reference, !current.muted) } }
+                                if (instagram && (group || person != null)) {
+                                    Box {
+                                        ProfileAction(Icons.Rounded.MoreHoriz, stringResource(R.string.details_options)) { menu = true }
+                                        ContextActionsMenu(
+                                            expanded = menu,
+                                            onDismiss = { menu = false },
+                                            actions = if (group) listOf(
+                                                MessageAction(Icons.Rounded.Edit, stringResource(R.string.conversation_rename)) { renaming = true },
+                                                MessageAction(Icons.AutoMirrored.Rounded.Logout, stringResource(R.string.details_leave), destructive = true) { confirmLeave = true },
+                                            ) else listOfNotNull(person?.let {
+                                                MessageAction(Icons.Rounded.Block, stringResource(R.string.details_block), destructive = true) { blocking = it }
+                                            }),
                                         )
                                     }
                                 }
@@ -218,56 +239,55 @@ fun ConversationDetailsScreen(app: MessenfeurApp, reference: ConversationRef, on
                         }
                     }
                 }
-            }
-            if (group) {
+                if (group) {
+                    item(span = { GridItemSpan(maxLineSpan) }) {
+                        SectionLabel(stringResource(R.string.details_people))
+                    }
+                    itemsIndexed(current.participants, key = { _, it -> "p-" + it.remoteId }, span = { _, _ -> GridItemSpan(maxLineSpan) }) { index, participant ->
+                        PersonRow(
+                            participant = participant,
+                            shape = groupedItemShape(index == 0, index == current.participants.lastIndex),
+                            canRemove = instagram,
+                            onRemove = { attempt { messenfeur.removeFromGroup(reference, participant.remoteId) } },
+                            onBlock = { blocking = participant },
+                        )
+                    }
+                }
                 item(span = { GridItemSpan(maxLineSpan) }) {
-                    Text(
-                        stringResource(R.string.details_people),
-                        style = MaterialTheme.typography.titleSmall,
-                        color = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.padding(start = 24.dp, top = 8.dp, bottom = 4.dp),
-                    )
+                    PrimaryTabRow(selectedTabIndex = pager.currentPage, modifier = Modifier.padding(top = 12.dp)) {
+                        Tab(selected = pager.currentPage == 0, onClick = { scope.launch { pager.animateScrollToPage(0) } }, text = { Text(stringResource(R.string.details_media)) })
+                        Tab(selected = pager.currentPage == 1, onClick = { scope.launch { pager.animateScrollToPage(1) } }, text = { Text(stringResource(R.string.details_links)) })
+                    }
                 }
-                items(current.participants, key = { "p-" + it.remoteId }, span = { GridItemSpan(maxLineSpan) }) { participant ->
-                    PersonRow(
-                        participant = participant,
-                        canRemove = instagram,
-                        onRemove = { attempt { messenfeur.removeFromGroup(reference, participant.remoteId) } },
-                        onBlock = { blocking = participant },
-                    )
+                if (shared.isEmpty()) {
+                    item(span = { GridItemSpan(maxLineSpan) }) {
+                        Text(
+                            stringResource(if (tab == 0) R.string.details_media_empty else R.string.details_links_empty),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.fillMaxWidth().padding(32.dp),
+                        )
+                    }
                 }
-            }
-            item(span = { GridItemSpan(maxLineSpan) }) {
-                PrimaryTabRow(selectedTabIndex = tab, modifier = Modifier.padding(top = 12.dp)) {
-                    Tab(selected = tab == 0, onClick = { tab = 0 }, text = { Text(stringResource(R.string.details_media)) })
-                    Tab(selected = tab == 1, onClick = { tab = 1 }, text = { Text(stringResource(R.string.details_links)) })
-                }
-            }
-            if (shared.isEmpty()) {
-                item(span = { GridItemSpan(maxLineSpan) }) {
-                    Text(
-                        stringResource(if (tab == 0) R.string.details_media_empty else R.string.details_links_empty),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        textAlign = TextAlign.Center,
-                        modifier = Modifier.fillMaxWidth().padding(32.dp),
-                    )
-                }
-            }
-            val attachments = shared.flatMap { message -> (message.content as? MessageContent.Media)?.attachments.orEmpty() }
-            if (tab == 0) {
-                items(attachments.filter { it.kind != ContentKind.LINK }) { attachment ->
-                    MediaTile(attachment) { viewing = attachment }
-                }
-            } else {
-                items(attachments.filter { it.kind == ContentKind.LINK }, span = { GridItemSpan(maxLineSpan) }) { attachment ->
-                    LinkRow(attachment)
+                val attachments = shared.flatMap { message -> (message.content as? MessageContent.Media)?.attachments.orEmpty() }
+                if (tab == 0) {
+                    items(attachments.filter { it.kind != ContentKind.LINK }) { attachment ->
+                        MediaTile(attachment) { viewing = attachment }
+                    }
+                } else {
+                    items(attachments.filter { it.kind == ContentKind.LINK }, span = { GridItemSpan(maxLineSpan) }) { attachment ->
+                        LinkRow(attachment)
+                    }
                 }
             }
         }
     }
 
     viewing?.let { MediaViewer(it, onDismiss = { viewing = null }) }
+    if (viewingProfile && !group) {
+        current?.avatarUrl?.let { photo -> ProfilePhotoViewer(photo) { viewingProfile = false } }
+    }
     if (confirmLeave) {
         AlertDialog(
             onDismissRequest = { confirmLeave = false },
@@ -319,19 +339,42 @@ fun ConversationDetailsScreen(app: MessenfeurApp, reference: ConversationRef, on
 }
 
 @Composable
-private fun RoundAction(icon: ImageVector, label: String, onClick: () -> Unit) {
-    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        FilledTonalIconButton(onClick = onClick, modifier = Modifier.size(56.dp)) { Icon(icon, contentDescription = null) }
-        Text(label, style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(top = 6.dp))
+private fun ProfileAction(icon: ImageVector, label: String, onClick: () -> Unit) {
+    FilledTonalButton(
+        onClick = onClick,
+        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+    ) {
+        Icon(icon, contentDescription = null, modifier = Modifier.size(17.dp))
+        Text(label, style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(start = 5.dp))
     }
 }
 
 @Composable
-private fun PersonRow(participant: ParticipantRecord, canRemove: Boolean, onRemove: () -> Unit, onBlock: () -> Unit) {
+private fun ProfilePhotoViewer(photo: String, onDismiss: () -> Unit) {
+    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        Surface(color = MaterialTheme.colorScheme.scrim, modifier = Modifier.fillMaxSize()) {
+            Box(Modifier.systemBarsPadding().padding(12.dp)) {
+                AsyncImage(
+                    model = photo,
+                    contentDescription = stringResource(R.string.details_profile_photo),
+                    contentScale = ContentScale.Fit,
+                    modifier = Modifier.fillMaxSize().padding(vertical = 56.dp),
+                )
+                FilledTonalIconButton(onClick = onDismiss, modifier = Modifier.align(Alignment.TopEnd)) {
+                    Icon(Icons.Rounded.Close, stringResource(R.string.conversation_media_close))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PersonRow(participant: ParticipantRecord, shape: androidx.compose.ui.graphics.Shape, canRemove: Boolean, onRemove: () -> Unit, onBlock: () -> Unit) {
     var menu by remember { mutableStateOf(false) }
     Row(
         verticalAlignment = Alignment.CenterVertically,
-        modifier = Modifier.fillMaxWidth().clickable(enabled = canRemove) { menu = true }.padding(horizontal = 24.dp, vertical = 8.dp),
+        modifier = Modifier.fillMaxWidth().clip(shape).background(MaterialTheme.colorScheme.surfaceContainerLow)
+            .clickable(enabled = canRemove) { menu = true }.heightIn(min = 64.dp).padding(horizontal = 14.dp, vertical = 8.dp),
     ) {
         ConversationAvatar(name = participant.label(), service = null, isGroup = false, imageUrl = participant.avatarUrl, size = 44.dp)
         Column(Modifier.weight(1f).padding(start = 16.dp)) {
@@ -339,18 +382,14 @@ private fun PersonRow(participant: ParticipantRecord, canRemove: Boolean, onRemo
             participant.handle?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
         }
         Box {
-            DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                DropdownMenuItem(
-                    text = { Text(stringResource(R.string.details_remove)) },
-                    leadingIcon = { Icon(Icons.Rounded.PersonRemove, null) },
-                    onClick = { menu = false; onRemove() },
-                )
-                DropdownMenuItem(
-                    text = { Text(stringResource(R.string.details_block), color = MaterialTheme.colorScheme.error) },
-                    leadingIcon = { Icon(Icons.Rounded.Block, null, tint = MaterialTheme.colorScheme.error) },
-                    onClick = { menu = false; onBlock() },
-                )
-            }
+            ContextActionsMenu(
+                expanded = menu,
+                onDismiss = { menu = false },
+                actions = listOf(
+                    MessageAction(Icons.Rounded.PersonRemove, stringResource(R.string.details_remove), onClick = onRemove),
+                    MessageAction(Icons.Rounded.Block, stringResource(R.string.details_block), destructive = true, onClick = onBlock),
+                ),
+            )
         }
     }
 }
@@ -360,7 +399,9 @@ private fun MediaTile(attachment: AttachmentRecord, onOpen: () -> Unit) {
     val picture = if (attachment.kind == ContentKind.VIDEO) attachment.previewRef else attachment.localUri ?: attachment.remoteRef ?: attachment.previewRef
     Box(
         contentAlignment = Alignment.Center,
-        modifier = Modifier.aspectRatio(1f).background(MaterialTheme.colorScheme.surfaceContainerHigh).clickable(onClick = onOpen),
+        modifier = Modifier.aspectRatio(1f).clip(MaterialTheme.shapes.small)
+            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+            .clickable(onClick = onOpen),
     ) {
         AsyncImage(model = picture, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
         if (attachment.kind == ContentKind.VIDEO) Icon(Icons.Rounded.PlayArrow, contentDescription = null, tint = Color.White, modifier = Modifier.size(32.dp))
@@ -437,15 +478,16 @@ private fun AddPeopleSheet(app: MessenfeurApp, reference: ConversationRef, onDon
                     },
                 ) { Text(stringResource(R.string.details_add_confirm, chosen.size)) }
             }
-            OutlinedTextField(
-                value = query,
-                onValueChange = { query = it },
-                label = { Text(stringResource(R.string.compose_search)) },
-                singleLine = true,
-                shape = MaterialTheme.shapes.extraLarge,
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+            TonalSearchField(
+                query = query,
+                onQueryChange = { query = it },
+                label = stringResource(R.string.compose_search_instagram),
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
             )
-            androidx.compose.foundation.lazy.LazyColumn(Modifier.fillMaxWidth().height(420.dp)) {
+            androidx.compose.foundation.lazy.LazyColumn(
+                modifier = Modifier.fillMaxWidth().heightIn(max = 420.dp),
+                contentPadding = PaddingValues(horizontal = 16.dp),
+            ) {
                 instagramResults(results, selected = chosen.map { it.id }.toSet()) { contact ->
                     chosen = if (chosen.any { it.id == contact.id }) chosen.filterNot { it.id == contact.id } else chosen + contact
                 }

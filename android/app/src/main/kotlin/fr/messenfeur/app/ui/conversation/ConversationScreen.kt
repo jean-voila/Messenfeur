@@ -1,32 +1,22 @@
 package fr.messenfeur.app.ui.conversation
 
-import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.layout.boundsInRoot
-import androidx.compose.ui.layout.onGloballyPositioned
 import android.Manifest
+import android.content.ClipData
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.os.ext.SdkExtensions
-import android.content.pm.PackageManager
+import android.widget.Toast
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.material.icons.automirrored.rounded.Reply
-import androidx.compose.material.icons.rounded.Edit
-import androidx.compose.material.icons.rounded.Undo
-import androidx.compose.material3.AlertDialog
-import androidx.compose.ui.platform.LocalResources
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.TextButton
-import android.content.ClipData
-import android.widget.Toast
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
@@ -35,49 +25,60 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.rememberTextFieldState
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.automirrored.rounded.Send
+import androidx.compose.material.icons.automirrored.rounded.Reply
+import androidx.compose.material.icons.automirrored.rounded.Undo
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Delete
-import androidx.compose.material.icons.rounded.Image
-import androidx.compose.material.icons.rounded.Lock
-import androidx.compose.material.icons.rounded.LockOpen
+import androidx.compose.material.icons.rounded.DoneAll
+import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.Forum
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.MoreHoriz
+import androidx.compose.material.icons.rounded.Notifications
+import androidx.compose.material.icons.rounded.NotificationsOff
+import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Schedule
+import androidx.compose.material.icons.rounded.SyncProblem
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
-import androidx.compose.material3.FilledIconButton
+import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -87,21 +88,30 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.ClipEntry
 import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import fr.messenfeur.app.MessenfeurApp
 import fr.messenfeur.app.R
+import fr.messenfeur.app.ui.common.BackButton
+import fr.messenfeur.app.ui.common.EmptyState
+import fr.messenfeur.app.ui.common.avatarUrl
 import fr.messenfeur.app.ui.common.dayLabel
 import fr.messenfeur.app.ui.common.label
 import fr.messenfeur.app.ui.common.labelRes
@@ -109,18 +119,18 @@ import fr.messenfeur.app.ui.common.localDate
 import fr.messenfeur.app.ui.common.securityLabelRes
 import fr.messenfeur.app.ui.common.style
 import fr.messenfeur.app.ui.common.timeOfDay
+import fr.messenfeur.core.ffi.AttachmentRecord
+import fr.messenfeur.core.ffi.ContentKind
 import fr.messenfeur.core.ffi.ConversationKind
 import fr.messenfeur.core.ffi.ConversationRef
 import fr.messenfeur.core.ffi.DeliveryState
 import fr.messenfeur.core.ffi.MessageContent
 import fr.messenfeur.core.ffi.MessageRecord
+import fr.messenfeur.core.ffi.OutgoingMedia
 import fr.messenfeur.core.ffi.ServiceKind
 import fr.messenfeur.designsystem.BubbleTextStyle
-import fr.messenfeur.app.ui.common.avatarUrl
-import fr.messenfeur.core.ffi.AttachmentRecord
-import fr.messenfeur.core.ffi.ContentKind
 import fr.messenfeur.designsystem.ConversationAvatar
-import kotlinx.coroutines.flow.distinctUntilChanged
+import fr.messenfeur.designsystem.ServiceBadge
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.launch
 
@@ -147,11 +157,13 @@ fun ConversationScreen(
         )
     }
     val state by viewModel.state.collectAsStateWithLifecycle()
-    var draft by rememberSaveable { mutableStateOf(initialDraft.orEmpty()) }
+    val draft = rememberTextFieldState(initialDraft.orEmpty())
+    var draftBeforeEdit by rememberSaveable { mutableStateOf<String?>(null) }
+    var composerFocusRequest by remember { mutableIntStateOf(0) }
+    var conversationMenu by remember { mutableStateOf(false) }
     var actionsFor by remember { mutableStateOf<Pair<MessageRecord, Rect>?>(null) }
     var viewing by remember { mutableStateOf<AttachmentRecord?>(null) }
     var unsendFor by remember { mutableStateOf<MessageRecord?>(null) }
-    var renaming by remember { mutableStateOf(false) }
     val listState = rememberLazyListState()
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -159,11 +171,24 @@ fun ConversationScreen(
     val editing by viewModel.editing.collectAsStateWithLifecycle()
     val resources = LocalResources.current
     val recorder = remember { VoiceRecorder(context.applicationContext) }
-    var recording by remember { mutableStateOf(false) }
+    var recordingMode by remember { mutableStateOf<VoiceRecording?>(null) }
+    val recording = recordingMode != null
+    var recordingLevel by remember { mutableFloatStateOf(0f) }
+    var voicePreview by remember { mutableStateOf<OutgoingMedia?>(null) }
+    fun discardVoice() {
+        recorder.cancel()
+        recordingMode = null
+        recordingLevel = 0f
+        voicePreview = null
+    }
+    LifecycleEventEffect(Lifecycle.Event.ON_STOP) {
+        if (recording || voicePreview != null) discardVoice()
+    }
+    BackHandler(enabled = recording || voicePreview != null) { discardVoice() }
     DisposableEffect(recorder) { onDispose { recorder.cancel() } }
     LaunchedEffect(recording) {
         while (recording) {
-            recorder.sampleLevel()
+            recordingLevel = recorder.sampleLevel()
             kotlinx.coroutines.delay(100)
         }
     }
@@ -186,33 +211,29 @@ fun ConversationScreen(
     }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(10)) { uris -> sendPicked(uris) }
     var galleryOpen by remember { mutableStateOf(false) }
-    var cameraFile by remember { mutableStateOf<Pair<java.io.File, Uri>?>(null) }
-    var captured by remember { mutableStateOf<Pair<java.io.File, Uri>?>(null) }
-    val camera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { taken ->
-        val file = cameraFile
-        cameraFile = null
-        if (taken && file != null) captured = file else file?.first?.delete()
+    val launchSystemPicker = {
+        picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo))
     }
-    captured?.let { (file, uri) ->
-        CaptureSheet(
-            photo = uri,
-            onSend = {
-                captured = null
-                scope.launch {
-                    runCatching { OutgoingMediaReader.read(context, uri) }
-                        .onSuccess(viewModel::sendMedia)
-                        .onFailure { viewModel.fail(resources.getString(R.string.conversation_media_unreadable)) }
-                    file.delete()
-                }
+    fun startRecording(): Boolean {
+        if (recording) return false
+        return runCatching { recorder.start() }.fold(
+            onSuccess = {
+                recordingMode = VoiceRecording.Holding
+                true
             },
-            onDismiss = { captured = null; file.delete() },
+            onFailure = { viewModel.fail(resources.getString(R.string.conversation_voice_error)); false },
         )
     }
-    fun startRecording() {
-        runCatching { recorder.start() }.onSuccess { recording = true }.onFailure { viewModel.fail(it.message ?: it.toString()) }
+    fun stopRecording() {
+        if (!recording) return
+        recordingMode = null
+        recordingLevel = 0f
+        runCatching { recorder.stop() }
+            .onSuccess { voicePreview = it }
+            .onFailure { viewModel.fail(resources.getString(R.string.conversation_voice_error)) }
     }
     val microphone = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        if (granted) startRecording() else viewModel.fail(resources.getString(R.string.conversation_microphone_needed))
+        if (!granted) viewModel.fail(resources.getString(R.string.conversation_microphone_needed))
     }
 
     DisposableEffect(reference) {
@@ -221,220 +242,312 @@ fun ConversationScreen(
     }
     val unread = state.conversation?.unreadCount ?: 0u
     LaunchedEffect(unread) { if (unread > 0u) viewModel.markRead() }
-    // Keep the newest message in view when one arrives while at the bottom.
     val newest = state.messages.firstOrNull()?.id
-    LaunchedEffect(newest) { if (listState.firstVisibleItemIndex <= 1) listState.animateScrollToItem(0) }
+    var previousTranscript by remember(reference) { mutableStateOf<List<MessageRecord>?>(null) }
+    val arrivals = remember(newest) { arrivingMessageIds(previousTranscript, state.messages) }
+    SideEffect { if (!state.loading) previousTranscript = state.messages }
+    // Keep insertions in view while the reader is near the latest message.
+    LaunchedEffect(newest) {
+        if (arrivals.isNotEmpty() && listState.firstVisibleItemIndex <= 1) listState.requestScrollToItem(0)
+    }
     LaunchedEffect(listState) {
-        snapshotFlow { listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0 }
-            .distinctUntilChanged()
-            .filter { it >= state.messages.size - 10 }
-            .collect { viewModel.loadMore() }
+        snapshotFlow {
+            val layout = listState.layoutInfo
+            val oldestVisible = layout.visibleItemsInfo.lastOrNull()?.index ?: -1
+            layout.totalItemsCount.takeIf { it > 0 && oldestVisible >= it - 6 }
+        }.collect { if (it != null) viewModel.loadMore() }
+    }
+    val awayFromLatest by remember {
+        derivedStateOf { listState.firstVisibleItemIndex > 1 || listState.firstVisibleItemScrollOffset > 96 }
+    }
+    val conversation = state.conversation
+    val names = remember(conversation?.participants) {
+        conversation?.participants?.associate { it.remoteId to it.label() }.orEmpty()
+    }
+    fun startReply(message: MessageRecord) {
+        draftBeforeEdit?.let(draft::setTextAndPlaceCursorAtEnd)
+        draftBeforeEdit = null
+        viewModel.editing.value = null
+        viewModel.replyingTo.value = message
+        composerFocusRequest++
     }
 
-    val conversation = state.conversation
     Box(Modifier.fillMaxSize()) {
-    Scaffold(
-        topBar = {
-            TopAppBar(
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = stringResource(R.string.conversation_back))
-                    }
-                },
-                title = {
-                    if (conversation != null) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.clip(RoundedCornerShape(24.dp)).clickable(onClick = onDetails).padding(end = 8.dp),
-                        ) {
-                            ConversationAvatar(
-                                name = conversation.title,
-                                service = viewModel.service.style,
-                                isGroup = conversation.kind == ConversationKind.GROUP,
-                                imageUrl = conversation.avatarUrl,
-                                size = 40.dp,
-                            )
-                            Column(Modifier.padding(start = 12.dp)) {
-                                Text(conversation.title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Icon(
-                                        if (viewModel.capabilities.endToEndEncrypted) Icons.Rounded.Lock else Icons.Rounded.LockOpen,
-                                        contentDescription = null,
-                                        modifier = Modifier.size(12.dp),
-                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
-                                    Text(
-                                        stringResource(viewModel.service.securityLabelRes),
-                                        style = MaterialTheme.typography.labelMedium,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier.padding(start = 4.dp),
-                                    )
+        Scaffold(
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+            topBar = {
+                TopAppBar(
+                    navigationIcon = { BackButton(onBack) },
+                    title = {
+                        if (conversation != null) {
+                            val details = stringResource(R.string.conversation_details)
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.fillMaxWidth()
+                                    .clip(MaterialTheme.shapes.large)
+                                    .clickable(onClickLabel = details, role = Role.Button, onClick = onDetails)
+                                    .heightIn(min = 48.dp)
+                                    .padding(end = 8.dp),
+                            ) {
+                                ConversationAvatar(
+                                    name = conversation.title,
+                                    service = null,
+                                    isGroup = conversation.kind == ConversationKind.GROUP,
+                                    imageUrl = conversation.avatarUrl,
+                                    size = 40.dp,
+                                )
+                                Column(Modifier.padding(start = 10.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    Text(conversation.title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                                        ServiceBadge(viewModel.service.style, size = 15.dp)
+                                        Text(
+                                            stringResource(viewModel.service.securityLabelRes),
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
                                 }
                             }
                         }
-                    }
-                },
-                actions = {
-                    if (conversation?.kind == ConversationKind.GROUP && viewModel.service == ServiceKind.INSTAGRAM) {
-                        IconButton(onClick = { renaming = true }) {
-                            Icon(Icons.Rounded.Edit, contentDescription = stringResource(R.string.conversation_rename))
+                    },
+                    actions = {
+                        if (conversation != null && !conversation.request) {
+                            Box {
+                                FilledTonalIconButton(
+                                    onClick = { conversationMenu = true },
+                                    shapes = IconButtonDefaults.shapes(),
+                                    modifier = Modifier.padding(end = 8.dp),
+                                ) {
+                                    Icon(Icons.Rounded.MoreHoriz, stringResource(R.string.inbox_conversation_actions))
+                                }
+                                ContextActionsMenu(
+                                    expanded = conversationMenu,
+                                    onDismiss = { conversationMenu = false },
+                                    actions = listOf(
+                                        MessageAction(
+                                            Icons.Rounded.PushPin,
+                                            stringResource(if (conversation.pinned) R.string.conversation_unpin else R.string.conversation_pin),
+                                        ) { viewModel.togglePin() },
+                                        MessageAction(
+                                            if (conversation.muted) Icons.Rounded.Notifications else Icons.Rounded.NotificationsOff,
+                                            stringResource(if (conversation.muted) R.string.conversation_unmute else R.string.conversation_mute),
+                                        ) { viewModel.toggleMute() },
+                                    ),
+                                )
+                            }
                         }
-                    }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
-            )
-        },
-        bottomBar = {
-            val names = conversation?.participants?.associate { it.remoteId to it.label() }.orEmpty()
-            if (conversation?.request == true) {
-                RequestBar(
-                    name = conversation.title,
-                    onAccept = viewModel::acceptRequest,
-                    onDelete = { viewModel.declineRequest(onBack) },
+                    },
+                    colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface),
                 )
-            } else if (
-                galleryOpen && Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE &&
-                SdkExtensions.getExtensionVersion(Build.VERSION_CODES.UPSIDE_DOWN_CAKE) >= 15
-            ) {
-                GalleryPanel(onSend = ::sendPicked, onClose = { galleryOpen = false })
-            } else ComposerBar(
-                text = draft,
-                onTextChange = { draft = it },
-                hint = stringResource(R.string.conversation_message_hint, stringResource(viewModel.service.labelRes)),
-                mode = when {
-                    editing != null -> ComposerMode.Editing
-                    replyingTo != null -> replyingTo!!.let { to ->
-                        ComposerMode.Replying(to, to.senderRemoteId?.let { names[it] ?: it } ?: stringResource(R.string.conversation_you))
-                    }
-                    else -> ComposerMode.Typing
-                },
-                onCancelMode = {
-                    if (editing != null) draft = ""
-                    viewModel.editing.value = null
-                    viewModel.replyingTo.value = null
-                },
-                canAttach = viewModel.capabilities.media && viewModel.service == ServiceKind.INSTAGRAM,
-                canRecord = viewModel.capabilities.voiceMessages && viewModel.service == ServiceKind.INSTAGRAM,
-                recording = recording,
-                recordingElapsedMs = { recorder.elapsedMs },
-                onCamera = {
-                    val (file, uri) = newCameraFile(context)
-                    cameraFile = file to uri
-                    camera.launch(uri)
-                },
-                onGallery = {
-                    if (embeddedPickerAvailable) galleryOpen = true
-                    else picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo))
-                },
-                onRecord = {
-                    if (context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) startRecording()
-                    else microphone.launch(Manifest.permission.RECORD_AUDIO)
-                },
-                onDiscardRecording = { recorder.cancel(); recording = false },
-                onSendRecording = {
-                    recording = false
-                    recorder.stop()?.let(viewModel::sendMedia)
-                },
-                onSend = {
-                    viewModel.send(draft)
-                    draft = ""
-                },
-            )
-        },
-    ) { padding ->
-        if (state.loading) {
-            Box(Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.Center) { LoadingIndicator() }
-        } else {
-            val isGroup = conversation?.kind == ConversationKind.GROUP
-            val names = conversation?.participants?.associate { it.remoteId to it.label() }.orEmpty()
-            LazyColumn(
-                state = listState,
-                reverseLayout = true,
-                contentPadding = PaddingValues(
-                    top = padding.calculateTopPadding() + 8.dp,
-                    bottom = padding.calculateBottomPadding() + 8.dp,
-                    start = 12.dp,
-                    end = 12.dp,
-                ),
-                modifier = Modifier.fillMaxSize(),
-            ) {
-                itemsIndexed(state.messages, key = { _, message -> message.id }) { index, message ->
-                    val newer = state.messages.getOrNull(index - 1)
-                    val older = state.messages.getOrNull(index + 1)
-                    val day = localDate(message.sentAtMs)
-                    val startsDay = older == null || localDate(older.sentAtMs) != day
-                    var bounds by remember { mutableStateOf(Rect.Zero) }
-                    Column(Modifier.animateItem()) {
-                        if (startsDay) DaySeparator(dayLabel(LocalContext.current, day))
-                        val notice = message.content as? MessageContent.Notice
-                        if (notice != null) NoticeRow(notice.text) else MessageBubble(
-                            modifier = Modifier.onGloballyPositioned { bounds = it.boundsInRoot() },
-                            message = message,
-                            senderName = if (isGroup && message.senderRemoteId != null && (older == null || !sameRun(older, message))) names[message.senderRemoteId] ?: message.senderRemoteId else null,
-                            joinedAbove = older != null && !startsDay && sameRun(older, message),
-                            joinedBelow = newer != null && sameRun(message, newer) && localDate(newer.sentAtMs) == day,
-                            showState = message.senderRemoteId == null && (index == 0 || message.state is DeliveryState.Failed),
-                            onRetry = { viewModel.retry(message) },
-                            onLongClick = { actionsFor = message to bounds },
-                            onOpenMedia = { viewing = it },
-                            nameOf = { id -> id?.let { names[it] ?: it } ?: resources.getString(R.string.conversation_you) },
-                            onReact = { emoji -> viewModel.react(message, emoji) },
-                        )
+            },
+            bottomBar = {
+                if (conversation?.request == true) {
+                    RequestBar(
+                        name = conversation.title,
+                        onAccept = viewModel::acceptRequest,
+                        onDelete = { viewModel.declineRequest(onBack) },
+                    )
+                } else ComposerBar(
+                    draft = draft,
+                    focusRequest = composerFocusRequest,
+                    onFocusHandled = { composerFocusRequest = 0 },
+                    hint = stringResource(R.string.conversation_message_hint, stringResource(viewModel.service.labelRes)),
+                    mode = when {
+                        editing != null -> ComposerMode.Editing
+                        replyingTo != null -> replyingTo!!.let { to ->
+                            ComposerMode.Replying(to, to.senderRemoteId?.let { names[it] ?: it } ?: stringResource(R.string.conversation_you))
+                        }
+                        else -> ComposerMode.Typing
+                    },
+                    onCancelMode = {
+                        if (editing != null) draft.setTextAndPlaceCursorAtEnd(draftBeforeEdit.orEmpty())
+                        draftBeforeEdit = null
+                        viewModel.editing.value = null
+                        viewModel.replyingTo.value = null
+                    },
+                    canAttach = viewModel.capabilities.media && viewModel.service == ServiceKind.INSTAGRAM,
+                    canRecord = viewModel.capabilities.voiceMessages && viewModel.service == ServiceKind.INSTAGRAM,
+                    recordingMode = recordingMode,
+                    recordingLevel = recordingLevel,
+                    voicePreview = voicePreview,
+                    recordingElapsedMs = { recorder.elapsedMs },
+                    onGallery = {
+                        if (embeddedPickerAvailable) galleryOpen = true
+                        else launchSystemPicker()
+                    },
+                    onStartRecording = {
+                        if (context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+                            startRecording()
+                        } else {
+                            microphone.launch(Manifest.permission.RECORD_AUDIO)
+                            false
+                        }
+                    },
+                    onLockRecording = {
+                        if (recordingMode == VoiceRecording.Holding) recordingMode = VoiceRecording.Locked
+                    },
+                    onStopRecording = ::stopRecording,
+                    onDiscardRecording = ::discardVoice,
+                    onVoicePlaybackError = { viewModel.fail(resources.getString(R.string.conversation_voice_error)) },
+                    onSendRecording = {
+                        voicePreview?.let(viewModel::sendMedia)
+                        voicePreview = null
+                        if (awayFromLatest) scope.launch { listState.scrollToItem(0) }
+                    },
+                    onSend = {
+                        viewModel.send(draft.text.toString())
+                        draft.setTextAndPlaceCursorAtEnd(if (editing != null) draftBeforeEdit.orEmpty() else "")
+                        draftBeforeEdit = null
+                        if (awayFromLatest) scope.launch { listState.scrollToItem(0) }
+                    },
+                )
+            },
+        ) { padding ->
+            Box(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding)) {
+                when {
+                    state.loading -> LoadingIndicator(modifier = Modifier.align(Alignment.Center))
+                    state.messages.isEmpty() -> EmptyState(
+                        Icons.Rounded.Forum,
+                        stringResource(R.string.conversation_empty),
+                        modifier = Modifier.align(Alignment.Center),
+                    )
+                    else -> {
+                        val isGroup = conversation?.kind == ConversationKind.GROUP
+                        val replyEnabled = viewModel.capabilities.replies && viewModel.service == ServiceKind.INSTAGRAM &&
+                            conversation?.request != true && !recording && voicePreview == null
+                        val visibleMessageIndices = remember(state.messages) {
+                            state.messages.mapIndexedNotNull { index, message -> message.remoteId?.let { it to index } }.toMap()
+                        }
+                        LazyColumn(
+                            state = listState,
+                            reverseLayout = true,
+                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
+                            modifier = Modifier.fillMaxSize(),
+                        ) {
+                            itemsIndexed(state.messages, key = { _, message -> message.id }) { index, message ->
+                                val newer = state.messages.getOrNull(index - 1)
+                                val older = state.messages.getOrNull(index + 1)
+                                val day = localDate(message.sentAtMs)
+                                val startsDay = older == null || localDate(older.sentAtMs) != day
+                                val joinsAbove = older != null && !startsDay && sameRun(older, message)
+                                val joinsBelow = newer != null && sameRun(message, newer) && localDate(newer.sentAtMs) == day
+                                val sender = message.senderRemoteId
+                                val canReply = replyEnabled && message.remoteId != null
+                                val quotedIndex = message.replyTo?.remoteId?.let(visibleMessageIndices::get)
+                                var bounds by remember { mutableStateOf(Rect.Zero) }
+                                Column(Modifier.animateItem(fadeInSpec = null)) {
+                                    if (startsDay) DaySeparator(dayLabel(context, day))
+                                    val notice = message.content as? MessageContent.Notice
+                                    if (notice != null) {
+                                        NoticeRow(notice.text)
+                                    } else {
+                                        val onReply = if (canReply) ({ startReply(message) }) else null
+                                        MessageEntrance(message.id, message.id in arrivals, outgoing = sender == null) {
+                                            SwipeReply(onReply) {
+                                                MessageBubble(
+                                                    modifier = Modifier.onGloballyPositioned { bounds = it.boundsInRoot() },
+                                                    message = message,
+                                                    senderName = sender?.takeIf { isGroup && !joinsAbove }?.let { names[it] ?: it },
+                                                    joinedAbove = joinsAbove,
+                                                    joinedBelow = joinsBelow,
+                                                    showState = sender == null && (index == 0 || message.state is DeliveryState.Failed),
+                                                    onRetry = { viewModel.retry(message) },
+                                                    onLongClick = { actionsFor = message to bounds },
+                                                    onReply = onReply,
+                                                    onJumpToQuote = quotedIndex?.let { target ->
+                                                        { scope.launch { listState.scrollToItem(target) } }
+                                                    },
+                                                    onOpenMedia = { viewing = it },
+                                                    nameOf = { id -> id?.let { names[it] ?: it } ?: resources.getString(R.string.conversation_you) },
+                                                    onReact = { emoji -> viewModel.react(message, emoji) },
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        AnimatedVisibility(
+                            visible = awayFromLatest,
+                            enter = scaleIn() + fadeIn(),
+                            exit = scaleOut() + fadeOut(),
+                            modifier = Modifier.align(Alignment.BottomEnd).padding(end = 14.dp, bottom = 12.dp),
+                        ) {
+                            FilledTonalIconButton(
+                                onClick = { scope.launch { listState.animateScrollToItem(0) } },
+                                shapes = IconButtonDefaults.shapes(),
+                            ) {
+                                Icon(Icons.Rounded.KeyboardArrowDown, stringResource(R.string.conversation_latest))
+                            }
+                        }
                     }
                 }
             }
         }
-    }
 
-    actionsFor?.let { (message, anchor) ->
-        val close = { actionsFor = null }
-        val onService = message.remoteId != null && viewModel.service == ServiceKind.INSTAGRAM
-        val mine = message.senderRemoteId == null
-        val text = (message.content as? MessageContent.Text)?.text ?: (message.content as? MessageContent.Media)?.caption
-        val clipboard = LocalClipboard.current
-        val actions = buildList {
-            if (onService && viewModel.capabilities.replies) {
-                add(MessageAction(Icons.AutoMirrored.Rounded.Reply, stringResource(R.string.conversation_reply)) {
-                    viewModel.editing.value = null
-                    viewModel.replyingTo.value = message
+        actionsFor?.let { (message, anchor) ->
+            val close = { actionsFor = null }
+            val onService = message.remoteId != null && viewModel.service == ServiceKind.INSTAGRAM
+            val mine = message.senderRemoteId == null
+            val body = message.content
+            val text = (body as? MessageContent.Text)?.text ?: (body as? MessageContent.Media)?.caption
+            val clipboard = LocalClipboard.current
+            val actions = buildList {
+                if (onService && viewModel.capabilities.replies && conversation?.request != true && !recording && voicePreview == null) {
+                    add(MessageAction(Icons.AutoMirrored.Rounded.Reply, stringResource(R.string.conversation_reply)) {
+                        close()
+                        startReply(message)
+                    })
+                }
+                if (!text.isNullOrBlank()) {
+                    add(MessageAction(Icons.Rounded.ContentCopy, stringResource(R.string.conversation_copy)) {
+                        scope.launch { clipboard.setClipEntry(ClipEntry(ClipData.newPlainText("message", text))) }
+                        Toast.makeText(context, R.string.conversation_copied, Toast.LENGTH_SHORT).show()
+                        close()
+                    })
+                }
+                if (onService && mine && viewModel.capabilities.edit && body is MessageContent.Text && !recording) {
+                    add(MessageAction(Icons.Rounded.Edit, stringResource(R.string.conversation_edit)) {
+                        if (editing == null) draftBeforeEdit = draft.text.toString()
+                        viewModel.replyingTo.value = null
+                        viewModel.editing.value = message
+                        draft.setTextAndPlaceCursorAtEnd(body.text)
+                        close()
+                        composerFocusRequest++
+                    })
+                }
+                if (message.state is DeliveryState.Failed) {
+                    add(MessageAction(Icons.Rounded.Refresh, stringResource(R.string.conversation_retry)) { viewModel.retry(message); close() })
+                }
+                if (onService && mine && viewModel.capabilities.unsend) {
+                    add(MessageAction(Icons.AutoMirrored.Rounded.Undo, stringResource(R.string.conversation_unsend), destructive = true) { unsendFor = message; close() })
+                }
+                add(MessageAction(Icons.Rounded.Delete, stringResource(R.string.conversation_delete_local), destructive = true) {
+                    viewModel.deleteLocally(message)
                     close()
                 })
             }
-            if (!text.isNullOrBlank()) {
-                add(MessageAction(Icons.Rounded.ContentCopy, stringResource(R.string.conversation_copy)) {
-                    scope.launch { clipboard.setClipEntry(ClipEntry(ClipData.newPlainText("message", text))) }
-                    Toast.makeText(context, R.string.conversation_copied, Toast.LENGTH_SHORT).show()
-                    close()
-                })
-            }
-            if (onService && mine && viewModel.capabilities.edit && message.content is MessageContent.Text) {
-                add(MessageAction(Icons.Rounded.Edit, stringResource(R.string.conversation_edit)) {
-                    viewModel.replyingTo.value = null
-                    viewModel.editing.value = message
-                    draft = (message.content as MessageContent.Text).text
-                    close()
-                })
-            }
-            if (message.state is DeliveryState.Failed) {
-                add(MessageAction(Icons.Rounded.Refresh, stringResource(R.string.conversation_retry)) { viewModel.retry(message); close() })
-            }
-            if (onService && mine && viewModel.capabilities.unsend) {
-                add(MessageAction(Icons.Rounded.Undo, stringResource(R.string.conversation_unsend), destructive = true) { unsendFor = message; close() })
-            }
-            add(MessageAction(Icons.Rounded.Delete, stringResource(R.string.conversation_delete_local), destructive = true) {
-                viewModel.deleteLocally(message)
-                close()
-            })
+            MessageActionsOverlay(
+                anchor = anchor,
+                alignEnd = mine,
+                currentReaction = message.reactions.firstOrNull { it.senderRemoteId == null }?.emoji,
+                onReact = if (onService && viewModel.capabilities.reactions) { emoji -> viewModel.react(message, emoji); close() } else null,
+                actions = actions,
+                onDismiss = close,
+            )
         }
-        MessageActionsOverlay(
-            anchor = anchor,
-            alignEnd = mine,
-            currentReaction = message.reactions.firstOrNull { it.senderRemoteId == null }?.emoji,
-            onReact = if (onService && viewModel.capabilities.reactions) { emoji -> viewModel.react(message, emoji); close() } else null,
-            actions = actions,
-            onDismiss = close,
-        )
     }
+    if (
+        galleryOpen && Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE &&
+        SdkExtensions.getExtensionVersion(Build.VERSION_CODES.UPSIDE_DOWN_CAKE) >= 15
+    ) {
+        GalleryPanel(
+            onSend = ::sendPicked,
+            onClose = { galleryOpen = false },
+            onFallback = launchSystemPicker,
+        )
     }
     unsendFor?.let { message ->
         AlertDialog(
@@ -445,24 +558,24 @@ fun ConversationScreen(
             dismissButton = { TextButton(onClick = { unsendFor = null }) { Text(stringResource(R.string.conversation_cancel)) } },
         )
     }
-    if (renaming) {
-        RenameDialog(
-            current = conversation?.title.orEmpty(),
-            onRename = { title -> viewModel.rename(title); renaming = false },
-            onDismiss = { renaming = false },
-        )
-    }
     viewing?.let { attachment -> MediaViewer(attachment, onDismiss = { viewing = null }) }
 }
 
 /** Two consecutive messages from the same sender, close in time, are drawn as one block. */
 private fun sameRun(first: MessageRecord, second: MessageRecord) =
-    first.senderRemoteId == second.senderRemoteId && second.sentAtMs - first.sentAtMs < 3 * 60 * 1000
+    first.content !is MessageContent.Notice && second.content !is MessageContent.Notice &&
+        first.senderRemoteId == second.senderRemoteId && second.sentAtMs - first.sentAtMs in 0 until 3 * 60 * 1000
 
 @Composable
 private fun DaySeparator(label: String) {
-    Box(Modifier.fillMaxWidth().padding(vertical = 12.dp), contentAlignment = Alignment.Center) {
-        Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    Box(Modifier.fillMaxWidth().padding(top = 16.dp, bottom = 8.dp), contentAlignment = Alignment.Center) {
+        Surface(
+            shape = CircleShape,
+            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+            contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+        ) {
+            Text(label, style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(horizontal = 13.dp, vertical = 5.dp))
+        }
     }
 }
 
@@ -477,40 +590,51 @@ private fun MessageBubble(
     showState: Boolean,
     onRetry: () -> Unit,
     onLongClick: () -> Unit,
+    onReply: (() -> Unit)?,
+    onJumpToQuote: (() -> Unit)?,
     onOpenMedia: (AttachmentRecord) -> Unit,
     nameOf: (String?) -> String,
     onReact: (String) -> Unit,
 ) {
     val mine = message.senderRemoteId == null
     val context = LocalContext.current
-    val large = 22.dp
-    val small = 6.dp
+    val colors = MaterialTheme.colorScheme
+    val large = 24.dp
+    val small = 7.dp
+    val tail = 11.dp
     val shape = if (mine) {
-        RoundedCornerShape(topStart = large, topEnd = if (joinedAbove) small else large, bottomEnd = if (joinedBelow) small else large, bottomStart = large)
+        RoundedCornerShape(topStart = large, topEnd = if (joinedAbove) small else large, bottomEnd = if (joinedBelow) small else tail, bottomStart = large)
     } else {
-        RoundedCornerShape(topStart = if (joinedAbove) small else large, topEnd = large, bottomEnd = large, bottomStart = if (joinedBelow) small else large)
+        RoundedCornerShape(topStart = if (joinedAbove) small else large, topEnd = large, bottomEnd = large, bottomStart = if (joinedBelow) small else tail)
     }
     val failed = message.state is DeliveryState.Failed
     val container = when {
-        failed -> MaterialTheme.colorScheme.errorContainer
-        mine -> MaterialTheme.colorScheme.primary
-        else -> MaterialTheme.colorScheme.surfaceContainerHighest
+        failed -> colors.errorContainer
+        mine -> colors.primaryContainer
+        else -> colors.surfaceContainerHighest
     }
     val content = when {
-        failed -> MaterialTheme.colorScheme.onErrorContainer
-        mine -> MaterialTheme.colorScheme.onPrimary
-        else -> MaterialTheme.colorScheme.onSurface
+        failed -> colors.onErrorContainer
+        mine -> colors.onPrimaryContainer
+        else -> colors.onSurface
     }
     Column(
         horizontalAlignment = if (mine) Alignment.End else Alignment.Start,
-        modifier = Modifier.fillMaxWidth().padding(top = if (joinedAbove) 2.dp else 8.dp),
+        modifier = Modifier.fillMaxWidth().padding(top = if (joinedAbove) 2.dp else 10.dp),
     ) {
         if (senderName != null) {
             Text(senderName, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 12.dp, bottom = 2.dp))
         }
         // The message itself, without the sender's name or reactions: what a long press lifts.
-        Column(horizontalAlignment = if (mine) Alignment.End else Alignment.Start, modifier = modifier) {
-            message.replyTo?.let { reply -> ReplyQuote(reply, nameOf, mine) }
+        val replyLabel = stringResource(R.string.conversation_reply)
+        val actionsLabel = stringResource(R.string.conversation_message_actions)
+        Column(
+            horizontalAlignment = if (mine) Alignment.End else Alignment.Start,
+            modifier = if (onReply == null) modifier else modifier.semantics {
+                customActions = listOf(CustomAccessibilityAction(replyLabel) { onReply(); true })
+            },
+        ) {
+            message.replyTo?.let { reply -> ReplyQuote(reply, nameOf, onJumpToQuote) }
             val body = message.content
             val alone = (body as? MessageContent.Media)?.attachments?.filter { it.standsAlone }.orEmpty()
             alone.forEachIndexed { index, attachment ->
@@ -531,9 +655,15 @@ private fun MessageBubble(
                     contentColor = content,
                     shape = shape,
                     modifier = Modifier
-                        .widthIn(max = 320.dp)
+                        .padding(start = if (mine) 46.dp else 0.dp, end = if (mine) 0.dp else 46.dp)
+                        .widthIn(max = 460.dp)
                         .clip(shape)
-                        .combinedClickable(onClick = { if (failed) onRetry() }, onLongClick = onLongClick),
+                        .combinedClickable(
+                            onClick = if (failed) onRetry else onLongClick,
+                            onLongClick = onLongClick,
+                            onClickLabel = if (failed) stringResource(R.string.conversation_retry) else actionsLabel,
+                            onLongClickLabel = actionsLabel,
+                        ),
                 ) {
                     Column(Modifier.padding(horizontal = 14.dp, vertical = 9.dp)) {
                         when (body) {
@@ -541,7 +671,7 @@ private fun MessageBubble(
                             is MessageContent.Media -> {
                                 inBubble.forEach { attachment ->
                                     when (attachment.kind) {
-                                        ContentKind.VOICE, ContentKind.AUDIO -> VoiceAttachment(attachment, mine && !failed)
+                                        ContentKind.VOICE, ContentKind.AUDIO -> VoiceAttachment(attachment, container)
                                         ContentKind.LINK -> LinkAttachment(attachment)
                                         else -> FileAttachment(attachment)
                                     }
@@ -549,7 +679,7 @@ private fun MessageBubble(
                                 caption?.let { Text(it, style = BubbleTextStyle, modifier = Modifier.padding(top = if (inBubble.isEmpty()) 0.dp else 6.dp)) }
                             }
                             is MessageContent.Ephemeral -> EphemeralNotice(body.video)
-                    is MessageContent.Notice -> Text(body.text, style = MaterialTheme.typography.bodyMedium)
+                            is MessageContent.Notice -> Text(body.text, style = MaterialTheme.typography.bodyMedium)
                             is MessageContent.Unsupported -> Text(
                                 body.description.takeIf(String::isNotBlank) ?: stringResource(R.string.conversation_unsupported),
                                 style = MaterialTheme.typography.bodyMedium,
@@ -560,13 +690,33 @@ private fun MessageBubble(
             }
         }
         ReactionChips(message.reactions, onReact)
-        if (showState) {
-            Text(
-                text = stateLabel(message.state) + " · " + timeOfDay(context, message.sentAtMs),
-                style = MaterialTheme.typography.labelSmall,
-                color = if (failed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(top = 4.dp, end = 8.dp).then(if (failed) Modifier.clickable(onClick = onRetry) else Modifier),
-            )
+            if (!joinedBelow || showState) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                modifier = Modifier.padding(start = 8.dp, end = 8.dp, top = 3.dp),
+            ) {
+                val time = timeOfDay(context, message.sentAtMs)
+                Text(
+                    text = if (failed) stringResource(R.string.conversation_state_failed) + " · " + time else time,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = if (failed) colors.error else colors.onSurfaceVariant,
+                )
+                if (showState && !failed) {
+                    val icon = when (message.state) {
+                        DeliveryState.Read, DeliveryState.Delivered -> Icons.Rounded.DoneAll
+                        DeliveryState.Queued, DeliveryState.Sending -> Icons.Rounded.Schedule
+                        DeliveryState.Uncertain -> Icons.Rounded.SyncProblem
+                        else -> Icons.Rounded.Check
+                    }
+                    Icon(
+                        icon,
+                        contentDescription = stateLabel(message.state),
+                        tint = if (message.state == DeliveryState.Read) colors.primary else colors.onSurfaceVariant,
+                        modifier = Modifier.size(15.dp),
+                    )
+                }
+            }
         }
     }
 }
@@ -584,34 +734,3 @@ private fun stateLabel(state: DeliveryState): String = stringResource(
         DeliveryState.Received -> R.string.conversation_state_delivered
     },
 )
-
-@Composable
-private fun RenameDialog(current: String, onRename: (String) -> Unit, onDismiss: () -> Unit) {
-    var title by rememberSaveable { mutableStateOf(current) }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(stringResource(R.string.conversation_rename)) },
-        text = {
-            OutlinedTextField(
-                value = title,
-                onValueChange = { title = it },
-                label = { Text(stringResource(R.string.conversation_rename_hint)) },
-                singleLine = true,
-            )
-        },
-        confirmButton = { TextButton(onClick = { onRename(title) }, enabled = title.isNotBlank()) { Text(stringResource(R.string.conversation_save)) } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.conversation_cancel)) } },
-    )
-}
-
-@Composable
-private fun SheetRow(icon: ImageVector, label: String, onClick: () -> Unit) {
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        modifier = Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 24.dp, vertical = 16.dp),
-    ) {
-        Icon(icon, contentDescription = null)
-        Spacer(Modifier.width(20.dp))
-        Text(label, style = MaterialTheme.typography.bodyLarge)
-    }
-}

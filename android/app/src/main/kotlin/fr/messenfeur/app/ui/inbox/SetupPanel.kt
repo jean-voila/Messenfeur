@@ -3,13 +3,10 @@ package fr.messenfeur.app.ui.inbox
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Forum
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -20,48 +17,47 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import fr.messenfeur.app.R
+import fr.messenfeur.app.ui.common.EmptyState
 import fr.messenfeur.designsystem.ServiceBadge
 import fr.messenfeur.designsystem.ServiceStyle
 
-/** What the inbox shows before any conversation exists: how to connect a service. */
 @Composable
-fun SetupPanel(smsAvailable: Boolean, isDefaultSms: Boolean, onMakeDefault: () -> Unit, onInstagram: () -> Unit, modifier: Modifier = Modifier) {
-    Column(
-        verticalArrangement = Arrangement.Center,
-        modifier = modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp),
-    ) {
-        Text(stringResource(R.string.inbox_empty_title), style = MaterialTheme.typography.headlineMedium)
-        Spacer(Modifier.height(8.dp))
-        Text(stringResource(R.string.inbox_empty_body), style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Spacer(Modifier.height(24.dp))
+internal fun SetupPanel(smsAvailable: Boolean, isDefaultSms: Boolean, onMakeDefault: () -> Unit, onInstagram: () -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        EmptyState(
+            Icons.Rounded.Forum,
+            stringResource(R.string.inbox_empty_title),
+            body = stringResource(R.string.inbox_empty_body),
+        )
+        SetupService(
+            service = ServiceStyle.Instagram,
+            title = stringResource(R.string.setup_instagram_title),
+            description = stringResource(R.string.setup_instagram_body),
+            action = stringResource(R.string.settings_sign_in),
+            onClick = onInstagram,
+        )
         if (smsAvailable && !isDefaultSms) {
-            Surface(color = MaterialTheme.colorScheme.surfaceContainerHigh, shape = MaterialTheme.shapes.extraLarge, modifier = Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(24.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        ServiceBadge(ServiceStyle.Sms, size = 32.dp)
-                        Text(stringResource(R.string.setup_sms_title), style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(start = 16.dp))
-                    }
-                    Spacer(Modifier.height(12.dp))
-                    Text(stringResource(R.string.setup_sms_body), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Spacer(Modifier.height(20.dp))
-                    Button(onClick = onMakeDefault) { Text(stringResource(R.string.setup_sms_action)) }
-                }
-            }
-            Spacer(Modifier.height(16.dp))
+            SetupService(
+                service = ServiceStyle.Sms,
+                title = stringResource(R.string.setup_sms_title),
+                description = stringResource(R.string.setup_sms_body),
+                action = stringResource(R.string.setup_sms_action),
+                onClick = onMakeDefault,
+            )
         }
-        Surface(color = MaterialTheme.colorScheme.surfaceContainerHigh, shape = MaterialTheme.shapes.extraLarge, modifier = Modifier.fillMaxWidth()) {
-            Column(Modifier.padding(24.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    ServiceBadge(ServiceStyle.Instagram, size = 32.dp)
-                    Text(stringResource(R.string.setup_instagram_title), style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(start = 16.dp))
-                }
-                Spacer(Modifier.height(12.dp))
-                Text(stringResource(R.string.setup_instagram_body), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Spacer(Modifier.height(20.dp))
-                Button(onClick = onInstagram) { Text(stringResource(R.string.settings_sign_in)) }
+    }
+}
+
+@Composable
+private fun SetupService(service: ServiceStyle, title: String, description: String, action: String, onClick: () -> Unit) {
+    Surface(color = MaterialTheme.colorScheme.surfaceContainerLow, shape = MaterialTheme.shapes.extraLarge, modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                ServiceBadge(service, size = 32.dp)
+                Text(title, style = MaterialTheme.typography.titleLarge)
             }
+            Text(description, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Button(onClick = onClick) { Text(action) }
         }
-        Spacer(Modifier.height(16.dp))
-        Text(stringResource(R.string.setup_coming_soon), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
