@@ -15,6 +15,7 @@ android {
         versionCode = 1
         versionName = "0.1.0"
         ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
+        buildConfigField("boolean", "DEMO", "false")
     }
 
     buildTypes {
@@ -25,6 +26,14 @@ android {
         }
         debug {
             applicationIdSuffix = ".debug"
+        }
+        // Fictional conversations for screenshots (app/src/main/.../demo/DemoContent.kt). It
+        // never connects to a service.
+        create("demo") {
+            initWith(getByName("debug"))
+            applicationIdSuffix = ".demo"
+            matchingFallbacks += "debug"
+            buildConfigField("boolean", "DEMO", "true")
         }
     }
 

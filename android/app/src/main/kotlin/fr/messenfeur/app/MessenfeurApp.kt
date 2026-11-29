@@ -11,6 +11,7 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.source.MediaSource
 import fr.messenfeur.app.connection.ConnectionService
+import fr.messenfeur.app.demo.DemoContent
 import fr.messenfeur.app.media.CoreMediaDataSource
 import fr.messenfeur.app.media.CoreMediaFetcher
 import fr.messenfeur.app.notifications.MessageNotifications
@@ -78,10 +79,16 @@ class MessenfeurApp : Application(), SmsHost, SingletonImageLoader.Factory {
         coreState.value = try {
             val messenfeur = Messenfeur.open(this)
             val sms = SmsService(this, messenfeur, scope)
-            watchIncoming(messenfeur)
-            scope.launch { runCatching { messenfeur.connectInstagram() } }
-            scope.launch { runCatching { messenfeur.connectSignal() } }
-            CoreState.Ready(messenfeur, sms).also { sms.start() }
+            if (BuildConfig.DEMO) {
+                // Fictional conversations only: no service, no SMS provider, no notifications.
+                scope.launch { DemoContent.seed(messenfeur) }
+                CoreState.Ready(messenfeur, sms)
+            } else {
+                watchIncoming(messenfeur)
+                scope.launch { runCatching { messenfeur.connectInstagram() } }
+                scope.launch { runCatching { messenfeur.connectSignal() } }
+                CoreState.Ready(messenfeur, sms).also { sms.start() }
+            }
         } catch (_: DatabaseUnreadableException) {
             CoreState.Unreadable
         }

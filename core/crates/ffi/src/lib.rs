@@ -316,8 +316,15 @@ impl MessenfeurCore {
                     sent_at_ms: incoming.sent_at_ms,
                     body: incoming.content.into(),
                     state: state.clone(),
-                    reply_to: None,
-                    reactions: Vec::new(),
+                    reply_to: incoming.reply_to,
+                    reactions: incoming
+                        .reactions
+                        .into_iter()
+                        .map(|reaction| messenfeur_model::Reaction {
+                            sender: reaction.sender_remote_id.map(Sender::Participant).unwrap_or(Sender::Me),
+                            emoji: reaction.emoji,
+                        })
+                        .collect(),
                 };
                 match store.insert_message(&message)? {
                     InsertOutcome::Inserted => inserted += 1,

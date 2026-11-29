@@ -313,9 +313,29 @@ impl MessenfeurCore {
     }
 
     /// The people of a Signal account's contacts who are on Signal, by name.
+    /// Without a connection, the people of the account's stored direct conversations.
     pub fn signal_contacts(&self, account_id: String) -> CoreResult<Vec<ContactRecord>> {
-        let client = self.signal_client(&account_id)?;
-        Ok(client.contacts().map_err(signal_error)?.into_iter().map(contact_of).collect())
+        if let Ok(client) = self.signal_client(&account_id) {
+            if let Ok(people) = client.contacts() {
+                if !people.is_empty() {
+                    return Ok(people.into_iter().map(contact_of).collect());
+                }
+            }
+        }
+        let account = crate::account_id_of(&account_id)?;
+        let mut known: Vec<ContactRecord> = self
+            .store()
+            .inbox(messenfeur_model::InboxFilter::Only(Service::Signal), None, false)?
+            .into_iter()
+            .filter(|summary| summary.conversation.key.account == account && summary.conversation.kind == ConversationKind::Direct)
+            .filter_map(|summary| summary.conversation.participants.into_iter().next())
+            .filter(|person| person.remote_id != account.local())
+            .map(|person| {
+                contact_of(Person { aci: person.remote_id, name: person.display_name, phone_number: person.handle, avatar_ref: person.avatar_ref })
+            })
+            .collect();
+        known.sort_by_key(|contact| contact.name.to_lowercase());
+        Ok(known)
     }
 
     /// The direct conversation with someone on Signal, created here if needed: on Signal a

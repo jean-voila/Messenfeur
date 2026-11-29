@@ -112,7 +112,7 @@ fun NewConversationScreen(app: MessenfeurApp, onBack: () -> Unit, onOpen: (Conve
     LaunchedEffect(signal?.id, selected) {
         if (selected == ServiceKind.SIGNAL && signal != null && signalContacts == null) {
             signalContacts = runCatching { app.messenfeur.signalContacts(signal.id) }
-                .onFailure { error = it.message }
+                .onFailure { failure -> error = (failure as? fr.messenfeur.core.ffi.CoreException)?.let(::readable) ?: failure.message }
                 .getOrDefault(emptyList())
         }
     }
@@ -420,4 +420,14 @@ private fun searchContacts(context: Context, query: String): List<ContactPhone> 
         }
     }
     return results.distinctBy { it.name to it.number.filter(Char::isDigit) }
+}
+
+/** The explanation inside a core error, without the binding's field names. */
+private fun readable(error: fr.messenfeur.core.ffi.CoreException): String? = when (error) {
+    is fr.messenfeur.core.ffi.CoreException.Network -> error.detail
+    is fr.messenfeur.core.ffi.CoreException.Service -> error.detail
+    is fr.messenfeur.core.ffi.CoreException.Login -> error.detail
+    is fr.messenfeur.core.ffi.CoreException.NotFound -> error.detail
+    is fr.messenfeur.core.ffi.CoreException.InvalidArgument -> error.detail
+    else -> error.message
 }

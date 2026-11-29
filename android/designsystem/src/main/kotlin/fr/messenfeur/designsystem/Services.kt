@@ -12,7 +12,7 @@ import androidx.compose.ui.graphics.SolidColor
 enum class ServiceStyle(@DrawableRes val glyph: Int?) {
     Instagram(R.drawable.ic_service_instagram),
     Signal(R.drawable.ic_service_signal),
-    /** SMS has no brand: it uses the Material "sms" symbol and the Citron teal. */
+    /** SMS has no brand: it uses the Material "sms" symbol and a deep teal. */
     Sms(null),
 }
 

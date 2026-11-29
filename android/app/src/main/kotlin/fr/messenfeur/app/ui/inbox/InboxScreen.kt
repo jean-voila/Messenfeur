@@ -93,6 +93,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import fr.messenfeur.app.BuildConfig
 import fr.messenfeur.app.MessenfeurApp
 import fr.messenfeur.app.R
 import fr.messenfeur.app.ui.common.EmptyState
@@ -151,7 +152,7 @@ fun InboxScreen(
     val notificationPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
     val hasAccount = state.accounts.any { it.status is AccountStatus.Active }
     LaunchedEffect(hasAccount) {
-        if (!archived && hasAccount && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+        if (!BuildConfig.DEMO && !archived && hasAccount && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
             context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
         ) {
             notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
@@ -221,7 +222,7 @@ fun InboxScreen(
                 modifier = Modifier.fillMaxSize().padding(padding),
             ) {
                 if (!archived && state.query.isBlank()) {
-                    if (!app.sms.isDefaultSmsApp && app.sms.defaultAppRequest() != null && state.accounts.any { it.service == ServiceKind.SMS }) {
+                    if (!BuildConfig.DEMO && !app.sms.isDefaultSmsApp && app.sms.defaultAppRequest() != null && state.accounts.any { it.service == ServiceKind.SMS }) {
                         item(key = "sms-banner") {
                             SmsBanner(onMakeDefault = { app.sms.defaultAppRequest()?.let(roleRequest::launch) })
                         }

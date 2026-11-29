@@ -121,7 +121,8 @@ private fun avatarColors(name: String): Pair<Color, Color> {
     val palette = listOf(
         scheme.primaryContainer to scheme.onPrimaryContainer,
         scheme.secondaryContainer to scheme.onSecondaryContainer,
-        scheme.tertiaryContainer to scheme.onTertiaryContainer,
+        // The lime accent is kept for single highlights (design/IDENTITY.md): avatars stay blue.
+        scheme.surfaceVariant to scheme.onSurface,
         scheme.surfaceContainerHighest to scheme.onSurfaceVariant,
     )
     return palette[Math.floorMod(name.hashCode(), palette.size)]

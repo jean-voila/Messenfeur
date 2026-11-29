@@ -25,7 +25,7 @@ private val MessenfeurShapes = Shapes(
 
 /** Where the interface colors come from. */
 enum class ColorSource {
-    /** The Citron brand palette. */
+    /** The Nuit brand palette (acid night blue). */
     Brand,
     /** The wallpaper colors chosen by Android (Material You), from Android 12. */
     Wallpaper,
@@ -44,8 +44,8 @@ fun MessenfeurTheme(
     val colorScheme = when {
         colorSource == ColorSource.Wallpaper && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S ->
             if (darkTheme) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
-        darkTheme -> CitronDark
-        else -> CitronLight
+        darkTheme -> NuitDark
+        else -> NuitLight
     }
     CompositionLocalProvider(LocalServiceColors provides serviceColors(darkTheme)) {
         MaterialExpressiveTheme(

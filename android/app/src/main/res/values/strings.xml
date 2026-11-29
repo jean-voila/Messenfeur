@@ -145,7 +145,7 @@
     <string name="settings_coming_soon">Coming soon</string>
     <string name="settings_appearance">Appearance</string>
     <string name="settings_colors">Colors</string>
-    <string name="settings_colors_brand">Citron</string>
+    <string name="settings_colors_brand">Nuit</string>
     <string name="settings_colors_wallpaper">Wallpaper</string>
     <string name="settings_privacy">Privacy</string>
     <string name="settings_encrypted_storage">Messages stored on this phone are encrypted, with a key kept in the Android Keystore. Nothing is backed up to the cloud and there is no Messenfeur server.</string>

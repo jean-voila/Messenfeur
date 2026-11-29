@@ -548,6 +548,11 @@ pub struct PlatformMessage {
     pub sent_at_ms: i64,
     pub content: MessageContent,
     pub state: DeliveryState,
+    /// Remote id of the message this one answers, when the platform store knows it.
+    #[uniffi(default = None)]
+    pub reply_to: Option<String>,
+    #[uniffi(default = [])]
+    pub reactions: Vec<ReactionRecord>,
 }
 
 /// A photo, video, GIF or voice message the person sends.

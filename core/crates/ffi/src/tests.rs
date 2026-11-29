@@ -76,6 +76,8 @@ fn import_is_idempotent_and_keeps_local_flags() {
         sent_at_ms: 60,
         content: MessageContent::Text { text: "Salut".into() },
         state: DeliveryState::Received,
+        reply_to: None,
+        reactions: vec![ReactionRecord { sender_remote_id: None, emoji: "👍".into() }],
     };
     assert_eq!(core.import_platform_messages(reference.clone(), vec![message.clone()]).unwrap(), 1);
     assert_eq!(core.import_platform_messages(reference.clone(), vec![message]).unwrap(), 0);
@@ -119,6 +121,8 @@ fn transport_may_answer_before_send_returns() {
         sent_at_ms: message.sent_at_ms,
         content: MessageContent::Text { text: "On se voit à 18 h".into() },
         state: DeliveryState::Delivered,
+        reply_to: Some("sms:1".into()),
+        reactions: Vec::new(),
     };
     assert_eq!(core.import_platform_messages(reference.clone(), vec![echo]).unwrap(), 0);
     let messages = core.messages(reference.clone(), None, 10).unwrap();
