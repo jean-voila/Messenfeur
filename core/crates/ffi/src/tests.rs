@@ -1,0 +1,236 @@
+use super::*;
+
+const KEY: [u8; 32] = [3; 32];
+
+#[derive(Default)]
+struct Recorder {
+    changes: Mutex<Vec<CoreChange>>,
+}
+
+impl CoreObserver for Recorder {
+    fn on_change(&self, change: CoreChange) {
+        self.changes.lock().unwrap().push(change);
+    }
+}
+
+/// Answers synchronously, from inside `send`, as a fast transport could.
+struct ImmediateTransport {
+    core: Mutex<Option<Arc<MessenfeurCore>>>,
+    sent: Mutex<Vec<OutgoingRequest>>,
+}
+
+impl PlatformTransport for ImmediateTransport {
+    fn send(&self, request: OutgoingRequest) {
+        let core = self.core.lock().unwrap().clone().unwrap();
+        core.report_outgoing(request.message_id.clone(), OutgoingResult::Sent { remote_id: Some("sms:100".into()) })
+            .unwrap();
+        self.sent.lock().unwrap().push(request);
+    }
+}
+
+fn core() -> Arc<MessenfeurCore> {
+    MessenfeurCore::with_store(Store::open_in_memory(&KEY).unwrap(), "fr_FR".into())
+}
+
+fn sms_conversation(core: &MessenfeurCore) -> ConversationRef {
+    let account = core
+        .upsert_platform_account(ServiceKind::Sms, "default".into(), "SMS".into(), None, AccountStatus::Active)
+        .unwrap();
+    core.import_platform_conversations(
+        account.id.clone(),
+        vec![PlatformConversation {
+            remote_id: "12".into(),
+            kind: ConversationKind::Direct,
+            title: None,
+            participants: vec![ParticipantRecord {
+                remote_id: "+33600000001".into(),
+                display_name: Some("Alice".into()),
+                handle: Some("06 00 00 00 01".into()),
+                avatar_url: None,
+            }],
+            unread_count: 1,
+            last_activity_ms: 50,
+        }],
+    )
+    .unwrap();
+    ConversationRef { account_id: account.id, remote_id: "12".into() }
+}
+
+#[test]
+fn rejects_a_key_of_the_wrong_size() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("db").to_string_lossy().into_owned();
+    assert!(matches!(MessenfeurCore::open(path.clone(), vec![1; 16], "fr_FR".into()), Err(CoreError::InvalidArgument { .. })));
+    assert!(MessenfeurCore::open(path.clone(), vec![1; 32], "fr_FR".into()).is_ok());
+    assert!(matches!(MessenfeurCore::open(path, vec![2; 32], "fr_FR".into()), Err(CoreError::WrongKey)));
+}
+
+#[test]
+fn import_is_idempotent_and_keeps_local_flags() {
+    let core = core();
+    let reference = sms_conversation(&core);
+    core.set_conversation_flags(reference.clone(), true, false, false).unwrap();
+    let message = PlatformMessage {
+        remote_id: "sms:1".into(),
+        sender_remote_id: Some("+33600000001".into()),
+        sent_at_ms: 60,
+        content: MessageContent::Text { text: "Salut".into() },
+        state: DeliveryState::Received,
+    };
+    assert_eq!(core.import_platform_messages(reference.clone(), vec![message.clone()]).unwrap(), 1);
+    assert_eq!(core.import_platform_messages(reference.clone(), vec![message]).unwrap(), 0);
+    // A re-import of the conversation does not unpin it.
+    sms_conversation(&core);
+    let inbox = core.inbox(InboxFilterRecord::All, None, false).unwrap();
+    assert_eq!(inbox.len(), 1);
+    assert!(inbox[0].pinned);
+    assert_eq!(inbox[0].title, "Alice");
+    assert_eq!(inbox[0].last_message_preview.as_deref(), Some("Salut"));
+    assert_eq!(inbox[0].last_activity_ms, 60);
+}
+
+#[test]
+fn send_without_transport_fails_visibly() {
+    let core = core();
+    let reference = sms_conversation(&core);
+    let message = core.send_text(reference, "Hello".into(), None).unwrap();
+    assert!(matches!(message.state, DeliveryState::Failed { .. }));
+}
+
+#[test]
+fn transport_may_answer_before_send_returns() {
+    let core = core();
+    let recorder = Arc::new(Recorder::default());
+    core.add_observer(recorder.clone());
+    let transport = Arc::new(ImmediateTransport { core: Mutex::new(Some(core.clone())), sent: Mutex::new(Vec::new()) });
+    core.register_transport(ServiceKind::Sms, transport.clone());
+    let reference = sms_conversation(&core);
+
+    let message = core.send_text(reference.clone(), "On se voit à 18 h".into(), None).unwrap();
+    assert_eq!(message.state, DeliveryState::Sent);
+    assert_eq!(message.remote_id.as_deref(), Some("sms:100"));
+    let sent = transport.sent.lock().unwrap();
+    assert_eq!(sent[0].recipients, vec!["+33600000001".to_owned()]);
+
+    // The provider later reports the same message: it is recognized, not duplicated.
+    let echo = PlatformMessage {
+        remote_id: "sms:100".into(),
+        sender_remote_id: None,
+        sent_at_ms: message.sent_at_ms,
+        content: MessageContent::Text { text: "On se voit à 18 h".into() },
+        state: DeliveryState::Delivered,
+    };
+    assert_eq!(core.import_platform_messages(reference.clone(), vec![echo]).unwrap(), 0);
+    let messages = core.messages(reference.clone(), None, 10).unwrap();
+    assert_eq!(messages.len(), 1);
+    assert_eq!(messages[0].state, DeliveryState::Delivered);
+    assert!(recorder.changes.lock().unwrap().contains(&CoreChange::Conversation { reference }));
+}
+
+#[test]
+fn failed_message_is_retried_and_restart_marks_in_flight_as_uncertain() {
+    let core = core();
+    let reference = sms_conversation(&core);
+    let failed = core.send_text(reference.clone(), "Hello".into(), None).unwrap();
+    assert!(core.retry(failed.id.clone()).is_ok());
+    // Still no transport: it fails again rather than staying queued.
+    assert!(matches!(core.messages(reference.clone(), None, 1).unwrap()[0].state, DeliveryState::Failed { .. }));
+
+    let store = core.store();
+    let stuck = Message {
+        id: MessageId("stuck".into()),
+        conversation: conversation_key(&reference).unwrap(),
+        remote_id: None,
+        sender: Sender::Me,
+        sent_at_ms: 99,
+        body: MessageBody::Text { text: "…".into() },
+        state: MessageState::Sending,
+        reply_to: None,
+        reactions: Vec::new(),
+    };
+    store.insert_message(&stuck).unwrap();
+    drop(store);
+    core.resume_outgoing().unwrap();
+    assert_eq!(core.store().message(&stuck.id).unwrap().unwrap().state, MessageState::Uncertain);
+}
+
+#[test]
+fn mark_read_and_account_removal() {
+    let core = core();
+    let reference = sms_conversation(&core);
+    assert_eq!(core.inbox(InboxFilterRecord::All, None, false).unwrap()[0].unread_count, 1);
+    core.mark_read(reference.clone()).unwrap();
+    assert_eq!(core.inbox(InboxFilterRecord::All, None, false).unwrap()[0].unread_count, 0);
+    assert_eq!(
+        core.inbox(InboxFilterRecord::Service { service: ServiceKind::Signal }, None, false).unwrap().len(),
+        0
+    );
+    core.remove_account(reference.account_id).unwrap();
+    assert!(core.inbox(InboxFilterRecord::All, None, false).unwrap().is_empty());
+    assert!(core.accounts().unwrap().is_empty());
+}
+
+#[test]
+fn instagram_events_build_the_inbox_and_settle_sent_messages() {
+    use messenfeur_instagram::Event;
+    let core = core();
+    let slot: std::sync::Arc<std::sync::Mutex<Option<AccountId>>> = Default::default();
+    let event = |json: &str| serde_json::from_str::<Event>(json).unwrap();
+
+    // Events before the session are ignored: the account is not known yet.
+    core.apply_instagram_event(&slot, event(r#"{"type":"threads","threads":[]}"#));
+    core.apply_instagram_event(&slot, event(r#"{"type":"session","session":{"fbid":"1001","username":"me","name":"Moi","cookies":{}}}"#));
+    let accounts = core.accounts().unwrap();
+    assert_eq!(accounts[0].id, "instagram:1001");
+    assert_eq!(accounts[0].handle.as_deref(), Some("@me"));
+    let account = AccountId::parse("instagram:1001").unwrap();
+    assert!(core.store().secret(&account).unwrap().is_some());
+
+    core.apply_instagram_event(&slot, event(r#"{"type":"threads","threads":[{"id":"t1","participants":[{"id":"2002","username":"alice","name":"Alice"}],
+        "last_activity_ms":2000,"unread_count":1,"messages":[{"id":"mid.1","sender":"2002","timestamp_ms":2000,"kind":"text","text":"Salut"}],
+        "read_watermarks":{"2002":1500,"1001":1000}}]}"#));
+    let inbox = core.inbox(InboxFilterRecord::Service { service: ServiceKind::Instagram }, None, false).unwrap();
+    assert_eq!(inbox[0].title, "Alice");
+    assert_eq!(inbox[0].unread_count, 1);
+    let reference = inbox[0].reference.clone();
+
+    // Sending without a connected client fails visibly, but the message keeps its otid id.
+    let sent = core.send_text(reference.clone(), "On y va ?".into(), None).unwrap();
+    assert!(sent.id.starts_with("instagram-otid:"));
+    let otid = sent.id.trim_start_matches("instagram-otid:").to_owned();
+    // The echo of that message settles it instead of adding a copy.
+    core.apply_instagram_event(&slot, event(&format!(
+        r#"{{"type":"messages","thread":"t1","messages":[{{"id":"mid.2","otid":"{otid}","sender":"1001","from_me":true,"timestamp_ms":3000,"kind":"text","text":"On y va ?"}}]}}"#
+    )));
+    let messages = core.messages(reference.clone(), None, 10).unwrap();
+    assert_eq!(messages.len(), 2);
+    assert_eq!(messages[0].remote_id.as_deref(), Some("mid.2"));
+    assert_eq!(messages[0].state, DeliveryState::Sent);
+
+    // Alice reads it.
+    core.apply_instagram_event(&slot, event(r#"{"type":"read_receipt","thread":"t1","participant":"2002","timestamp_ms":3500}"#));
+    assert_eq!(core.messages(reference.clone(), None, 1).unwrap()[0].state, DeliveryState::Read);
+
+    // A new message counts as unread; an edit and a deletion apply by service id.
+    core.apply_instagram_event(&slot, event(r#"{"type":"messages","thread":"t1","unread":true,"messages":[{"id":"mid.3","sender":"2002","timestamp_ms":4000,"kind":"text","text":"Oui"}]}"#));
+    assert_eq!(core.inbox(InboxFilterRecord::All, None, false).unwrap()[0].unread_count, 2);
+    core.apply_instagram_event(&slot, event(r#"{"type":"message_edited","thread":"t1","message_id":"mid.3","text":"Oui !"}"#));
+    assert_eq!(core.messages(reference.clone(), None, 1).unwrap()[0].content, MessageContent::Text { text: "Oui !".into() });
+    core.apply_instagram_event(&slot, event(r#"{"type":"message_deleted","thread":"t1","message_id":"mid.3"}"#));
+    assert_eq!(core.messages(reference.clone(), None, 10).unwrap().len(), 2);
+
+    // Reactions apply by service id; the account's own comes back without a sender.
+    core.apply_instagram_event(&slot, event(r#"{"type":"reaction","thread":"t1","message_id":"mid.2","sender":"2002","emoji":"❤️"}"#));
+    core.apply_instagram_event(&slot, event(r#"{"type":"reaction","thread":"t1","message_id":"mid.2","sender":"1001","emoji":"😂"}"#));
+    let reactions = &core.messages(reference.clone(), None, 1).unwrap()[0].reactions;
+    assert_eq!(reactions.len(), 2);
+    assert!(reactions.contains(&ReactionRecord { sender_remote_id: None, emoji: "😂".into() }));
+    core.apply_instagram_event(&slot, event(r#"{"type":"reaction","thread":"t1","message_id":"mid.2","sender":"2002","emoji":""}"#));
+    assert_eq!(core.messages(reference.clone(), None, 1).unwrap()[0].reactions.len(), 1);
+
+    // A reply names the message it answers, with its preview when it is stored.
+    core.apply_instagram_event(&slot, event(r#"{"type":"messages","thread":"t1","messages":[{"id":"mid.4","sender":"2002","timestamp_ms":5000,"kind":"text","text":"Vers 18 h","reply_to":"mid.2"}]}"#));
+    let reply = core.messages(reference, None, 1).unwrap()[0].reply_to.clone().unwrap();
+    assert!(reply.found);
+    assert_eq!((reply.sender_remote_id, reply.preview.as_str()), (None, "On y va ?"));
+}

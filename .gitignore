@@ -1,0 +1,30 @@
+# macOS
+.DS_Store
+
+# Rust
+/core/target/
+
+# Android / Gradle
+/android/.gradle/
+/android/.kotlin/
+/android/build/
+/android/*/build/
+/android/local.properties
+/android/core/src/main/jniLibs/
+*.apk
+*.aab
+*.keystore
+*.jks
+
+# iOS / Xcode
+/ios/Messenfeur.xcodeproj/
+/ios/build/
+/ios/MessenfeurCore/Frameworks/
+/ios/MessenfeurCore/Sources/MessenfeurCore/Generated/
+xcuserdata/
+DerivedData/
+
+# Editors
+.idea/
+.vscode/
+*.iml

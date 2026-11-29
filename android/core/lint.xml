@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<lint>
+    <!-- Generated UniFFI bindings check at runtime for java.lang.ref.Cleaner and fall back to JNA's cleaner below API 33. -->
+    <issue id="NewApi">
+        <ignore path="build/generated/rust/**" />
+    </issue>
+</lint>

@@ -1,0 +1,265 @@
+package fr.messenfeur.app.ui.settings
+
+import android.content.Intent
+import android.os.Build
+import android.os.PowerManager
+import android.provider.Settings
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Code
+import androidx.compose.material.icons.rounded.DeleteForever
+import androidx.compose.material.icons.rounded.Shield
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LargeFlexibleTopAppBar
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
+import androidx.core.net.toUri
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import fr.messenfeur.app.BuildConfig
+import fr.messenfeur.app.MessenfeurApp
+import fr.messenfeur.app.R
+import fr.messenfeur.core.ffi.AccountRecord
+import fr.messenfeur.core.ffi.AccountStatus
+import fr.messenfeur.core.ffi.ServiceKind
+import fr.messenfeur.designsystem.ColorSource
+import kotlinx.coroutines.launch
+import fr.messenfeur.designsystem.ServiceBadge
+import fr.messenfeur.designsystem.ServiceStyle
+
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+fun SettingsScreen(app: MessenfeurApp, onBack: () -> Unit, onInstagramLogin: () -> Unit) {
+    val context = LocalContext.current
+    val colorSource by app.preferences.colorSource.collectAsStateWithLifecycle()
+    var confirmReset by remember { mutableStateOf(false) }
+    val accounts by app.messenfeur.accounts.collectAsStateWithLifecycle(initialValue = emptyList())
+    val instagram = accounts.firstOrNull { it.service == ServiceKind.INSTAGRAM }
+    var confirmSignOut by remember { mutableStateOf<AccountRecord?>(null) }
+    val scope = rememberCoroutineScope()
+    var refresh by remember { mutableIntStateOf(0) }
+    val roleRequest = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+        app.sms.start()
+        refresh++
+    }
+    val batteryRequest = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { refresh++ }
+    val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
+
+    Scaffold(
+        modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
+        topBar = {
+            LargeFlexibleTopAppBar(
+                title = { Text(stringResource(R.string.settings_title)) },
+                navigationIcon = {
+                    IconButton(onClick = onBack) {
+                        Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = stringResource(R.string.conversation_back))
+                    }
+                },
+                scrollBehavior = scrollBehavior,
+            )
+        },
+    ) { padding ->
+        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(padding).padding(horizontal = 16.dp)) {
+            SectionTitle(stringResource(R.string.settings_accounts))
+            Group {
+                val isDefault = remember(refresh) { app.sms.isDefaultSmsApp }
+                AccountRow(
+                    service = ServiceStyle.Sms,
+                    name = stringResource(R.string.service_sms),
+                    status = stringResource(if (isDefault) R.string.settings_sms_default else R.string.settings_sms_not_default),
+                    action = if (!isDefault) app.sms.defaultAppRequest()?.let { intent -> { roleRequest.launch(intent) } } else null,
+                    actionLabel = stringResource(R.string.setup_sms_action),
+                    done = isDefault,
+                )
+                AccountRow(ServiceStyle.Signal, stringResource(R.string.service_signal), stringResource(R.string.settings_coming_soon))
+                AccountRow(
+                    service = ServiceStyle.Instagram,
+                    name = instagram?.handle ?: stringResource(R.string.service_instagram),
+                    status = when (instagram?.status) {
+                        null -> stringResource(R.string.settings_not_signed_in)
+                        is AccountStatus.Active -> instagram.displayName
+                        else -> stringResource(R.string.settings_needs_attention)
+                    },
+                    action = if (instagram == null || instagram.status !is AccountStatus.Active) onInstagramLogin else ({ confirmSignOut = instagram }),
+                    actionLabel = stringResource(if (instagram == null || instagram.status !is AccountStatus.Active) R.string.settings_sign_in else R.string.settings_sign_out),
+                )
+            }
+
+            if (instagram != null) {
+                val power = context.getSystemService(PowerManager::class.java)
+                val exempt = remember(refresh) { power.isIgnoringBatteryOptimizations(context.packageName) }
+                SectionTitle(stringResource(R.string.settings_background))
+                Group {
+                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(20.dp)) {
+                        Text(stringResource(R.string.settings_background_body), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
+                        if (exempt) {
+                            Icon(Icons.Rounded.CheckCircle, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(start = 12.dp))
+                        } else {
+                            TextButton(onClick = {
+                                batteryRequest.launch(
+                                    Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, "package:${context.packageName}".toUri()),
+                                )
+                            }) { Text(stringResource(R.string.settings_background_allow)) }
+                        }
+                    }
+                }
+            }
+
+            SectionTitle(stringResource(R.string.settings_appearance))
+            Group {
+                Column(Modifier.padding(20.dp)) {
+                    Text(stringResource(R.string.settings_colors), style = MaterialTheme.typography.titleMedium)
+                    Spacer(Modifier.height(12.dp))
+                    val options = buildList {
+                        add(ColorSource.Brand to R.string.settings_colors_brand)
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) add(ColorSource.Wallpaper to R.string.settings_colors_wallpaper)
+                    }
+                    SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+                        options.forEachIndexed { index, (source, label) ->
+                            SegmentedButton(
+                                selected = colorSource == source,
+                                onClick = { app.preferences.setColorSource(source) },
+                                shape = SegmentedButtonDefaults.itemShape(index, options.size),
+                            ) { Text(stringResource(label)) }
+                        }
+                    }
+                }
+            }
+
+            SectionTitle(stringResource(R.string.settings_privacy))
+            Group {
+                InfoRow(Icons.Rounded.Shield, stringResource(R.string.settings_encrypted_storage))
+                ClickRow(Icons.Rounded.DeleteForever, stringResource(R.string.settings_reset), stringResource(R.string.settings_reset_body)) { confirmReset = true }
+            }
+
+            SectionTitle(stringResource(R.string.settings_about))
+            Group {
+                InfoRow(null, stringResource(R.string.settings_version, BuildConfig.VERSION_NAME) + "\n" + stringResource(R.string.settings_license))
+                ClickRow(Icons.Rounded.Code, stringResource(R.string.settings_source), SOURCE_URL) {
+                    context.startActivity(Intent(Intent.ACTION_VIEW, SOURCE_URL.toUri()))
+                }
+            }
+            Spacer(Modifier.height(32.dp))
+        }
+    }
+
+    confirmSignOut?.let { account ->
+        AlertDialog(
+            onDismissRequest = { confirmSignOut = null },
+            title = { Text(stringResource(R.string.settings_sign_out_title, account.handle ?: account.displayName)) },
+            text = { Text(stringResource(R.string.settings_sign_out_body)) },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirmSignOut = null
+                    scope.launch { runCatching { app.messenfeur.signOut(account.id) } }
+                }) { Text(stringResource(R.string.settings_sign_out)) }
+            },
+            dismissButton = { TextButton(onClick = { confirmSignOut = null }) { Text(stringResource(R.string.settings_cancel)) } },
+        )
+    }
+
+    if (confirmReset) {
+        AlertDialog(
+            onDismissRequest = { confirmReset = false },
+            icon = { Icon(Icons.Rounded.DeleteForever, contentDescription = null) },
+            title = { Text(stringResource(R.string.settings_reset)) },
+            text = { Text(stringResource(R.string.settings_reset_body)) },
+            confirmButton = {
+                TextButton(onClick = { confirmReset = false; app.resetLocalData() }) { Text(stringResource(R.string.settings_reset_confirm)) }
+            },
+            dismissButton = { TextButton(onClick = { confirmReset = false }) { Text(stringResource(R.string.settings_cancel)) } },
+        )
+    }
+}
+
+private const val SOURCE_URL = "https://github.com/jean-voila/Messenfeur"
+
+@Composable
+private fun SectionTitle(text: String) {
+    Text(text, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(start = 16.dp, top = 24.dp, bottom = 8.dp))
+}
+
+@Composable
+private fun Group(content: @Composable () -> Unit) {
+    Surface(color = MaterialTheme.colorScheme.surfaceContainer, shape = MaterialTheme.shapes.extraLarge, modifier = Modifier.fillMaxWidth()) {
+        Column { content() }
+    }
+}
+
+@Composable
+private fun AccountRow(
+    service: ServiceStyle,
+    name: String,
+    status: String,
+    action: (() -> Unit)? = null,
+    actionLabel: String? = null,
+    done: Boolean = false,
+) {
+    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 14.dp)) {
+        ServiceBadge(service, size = 36.dp)
+        Column(Modifier.weight(1f).padding(start = 16.dp)) {
+            Text(name, style = MaterialTheme.typography.titleMedium)
+            Text(status, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        when {
+            action != null && actionLabel != null -> TextButton(onClick = action) { Text(actionLabel) }
+            done -> Icon(Icons.Rounded.CheckCircle, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+        }
+    }
+}
+
+@Composable
+private fun InfoRow(icon: ImageVector?, text: String) {
+    Row(verticalAlignment = Alignment.Top, modifier = Modifier.fillMaxWidth().padding(20.dp)) {
+        if (icon != null) Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(end = 16.dp))
+        Text(text, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+@Composable
+private fun ClickRow(icon: ImageVector, title: String, body: String, onClick: () -> Unit) {
+    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().clickable(onClick = onClick).padding(20.dp)) {
+        Icon(icon, contentDescription = null, modifier = Modifier.padding(end = 16.dp))
+        Column {
+            Text(title, style = MaterialTheme.typography.titleMedium)
+            Text(body, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+}

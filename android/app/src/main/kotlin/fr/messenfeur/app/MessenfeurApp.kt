@@ -1,0 +1,118 @@
+package fr.messenfeur.app
+
+import android.app.Application
+import coil3.ImageLoader
+import coil3.PlatformContext
+import coil3.SingletonImageLoader
+import coil3.gif.AnimatedImageDecoder
+import coil3.network.okhttp.OkHttpNetworkFetcherFactory
+import fr.messenfeur.app.connection.ConnectionService
+import fr.messenfeur.app.notifications.MessageNotifications
+import fr.messenfeur.core.DatabaseUnreadableException
+import fr.messenfeur.core.Messenfeur
+import fr.messenfeur.core.ffi.ConversationRef
+import fr.messenfeur.core.ffi.CoreChange
+import fr.messenfeur.core.ffi.ServiceKind
+import fr.messenfeur.sms.SmsHost
+import fr.messenfeur.sms.SmsService
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+
+/** Process-wide objects. The core opens lazily: SMS broadcasts can start the process too. */
+class MessenfeurApp : Application(), SmsHost, SingletonImageLoader.Factory {
+
+    val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+
+    lateinit var preferences: AppPreferences
+        private set
+
+    lateinit var notifications: MessageNotifications
+        private set
+
+    sealed interface CoreState {
+        data class Ready(val messenfeur: Messenfeur, val sms: SmsService) : CoreState
+        /** The database key cannot be decrypted; the person must reset local data. */
+        data object Unreadable : CoreState
+    }
+
+    private val coreState = MutableStateFlow<CoreState?>(null)
+    val state: StateFlow<CoreState?> = coreState.asStateFlow()
+
+    /** The conversation on screen, whose new messages need no notification. */
+    @Volatile
+    var visibleConversation: ConversationRef? = null
+
+    /**
+     * Pictures in conversations are message contents: they stay in memory and are never
+     * written to an unencrypted disk cache.
+     */
+    override fun newImageLoader(context: PlatformContext): ImageLoader =
+        ImageLoader.Builder(context)
+            .components {
+                add(OkHttpNetworkFetcherFactory())
+                add(AnimatedImageDecoder.Factory())
+            }
+            .diskCache(null)
+            .build()
+
+    override fun onCreate() {
+        super.onCreate()
+        preferences = AppPreferences(this)
+        notifications = MessageNotifications(this)
+        openCore()
+    }
+
+    private fun openCore() {
+        coreState.value = try {
+            val messenfeur = Messenfeur.open(this)
+            val sms = SmsService(this, messenfeur, scope)
+            watchIncoming(messenfeur)
+            scope.launch { runCatching { messenfeur.connectInstagram() } }
+            CoreState.Ready(messenfeur, sms).also { sms.start() }
+        } catch (_: DatabaseUnreadableException) {
+            CoreState.Unreadable
+        }
+    }
+
+    /** Deletes the database and its key, then opens a fresh one. */
+    fun resetLocalData() {
+        coreState.value = null
+        Messenfeur.resetLocalData(this)
+        openCore()
+    }
+
+    private val ready: CoreState.Ready
+        get() = coreState.value as? CoreState.Ready ?: error("The local database is not open")
+
+    override val messenfeur: Messenfeur get() = ready.messenfeur
+    override val sms: SmsService get() = ready.sms
+
+    fun readyMessenfeur(): Messenfeur? = (coreState.value as? CoreState.Ready)?.messenfeur
+
+    /** Notifies new messages of services whose transport lives in the core (Instagram). */
+    private fun watchIncoming(messenfeur: Messenfeur) {
+        scope.launch {
+            // The connection service runs while an account needs a permanent connection.
+            messenfeur.accounts.collect { accounts ->
+                ConnectionService.update(this@MessenfeurApp, accounts.any { it.service == ServiceKind.INSTAGRAM })
+            }
+        }
+        scope.launch {
+            messenfeur.changes.collect { change ->
+                if (change is CoreChange.Incoming && change.reference.accountId != sms.accountId) {
+                    onIncomingMessage(change.reference)
+                }
+            }
+        }
+    }
+
+    override fun onIncomingMessage(reference: ConversationRef) {
+        if (reference == visibleConversation) return
+        scope.launch { notifications.show(messenfeur, reference) }
+    }
+}

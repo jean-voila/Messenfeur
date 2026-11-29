@@ -1,0 +1,26 @@
+#!/usr/bin/env bash
+# Builds the Rust core for Android (with the Instagram Go library) and generates its Kotlin
+# bindings.
+# Usage: scripts/core-android.sh <jniLibs output dir> <Kotlin output dir>
+# Needs cargo, cargo-ndk, Go and an NDK (ANDROID_NDK_HOME).
+set -euo pipefail
+
+root="$(cd "$(dirname "$0")/.." && pwd)"
+jni_out="$1"
+kotlin_out="$2"
+export PATH="${CARGO_HOME:-$HOME/.cargo}/bin:$PATH"
+[[ -d /Volumes/DEV/toolchains/go/bin ]] && export PATH="/Volumes/DEV/toolchains/go/bin:$PATH"
+
+cd "$root/core"
+cargo ndk -t arm64-v8a -t x86_64 --platform 29 -o "$jni_out" build --release -p messenfeur-ffi
+# The Instagram library is a shared object of its own on Android (Go has no static archives
+# there); ship it next to the core.
+for pair in arm64-v8a:aarch64-linux-android x86_64:x86_64-linux-android; do
+    abi="${pair%%:*}"
+    triple="${pair##*:}"
+    cp "target/$triple/release/libmessenfeur_instagram_go.so" "$jni_out/$abi/"
+done
+rm -rf "$kotlin_out"
+cargo run --quiet -p uniffi-bindgen -- generate \
+    --library target/aarch64-linux-android/release/libmessenfeur_ffi.so \
+    --language kotlin --no-format --out-dir "$kotlin_out"

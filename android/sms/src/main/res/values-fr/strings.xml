@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="sms_account_name">SMS</string>
+    <string name="sms_not_default">Messenfeur n’est pas l’app SMS par défaut</string>
+    <string name="sms_send_needs_default">Faites de Messenfeur l’app SMS par défaut pour envoyer des SMS</string>
+    <string name="sms_send_group_unsupported">Les messages de groupe passent par MMS, que Messenfeur ne sait pas encore envoyer</string>
+    <string name="sms_send_mms_unsupported">Messenfeur ne sait pas encore envoyer de MMS</string>
+    <string name="sms_send_refused">Le SMS n’a pas pu être enregistré</string>
+    <string name="sms_send_failed">Le SMS n’a pas pu être envoyé</string>
+    <string name="sms_error_no_service">Pas de réseau mobile</string>
+    <string name="sms_error_radio_off">Mode avion ou réseau mobile désactivé</string>
+    <string name="sms_error_refused">Le réseau a refusé le SMS</string>
+    <string name="sms_error_code">Le SMS n’a pas pu être envoyé (erreur %1$d)</string>
+    <string name="sms_not_sent">Non envoyé</string>
+</resources>

@@ -1,0 +1,17 @@
+[package]
+name = "messenfeur-instagram"
+description = "Instagram direct messages through the mautrix-meta implementation of Instagram's Android client, built from Go."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+publish = false
+build = "build.rs"
+links = "messenfeur_instagram_go"
+
+[dependencies]
+messenfeur-model.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true

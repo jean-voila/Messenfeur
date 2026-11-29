@@ -1,0 +1,32 @@
+package fr.messenfeur.app.navigation
+
+import androidx.navigation3.runtime.NavKey
+import fr.messenfeur.core.ffi.ConversationRef
+import kotlinx.serialization.Serializable
+
+@Serializable
+data object Inbox : NavKey
+
+@Serializable
+data class Conversation(val accountId: String, val remoteId: String, val draft: String? = null) : NavKey {
+    val reference: ConversationRef get() = ConversationRef(accountId, remoteId)
+}
+
+@Serializable
+data object NewConversation : NavKey
+
+@Serializable
+data object Settings : NavKey
+
+fun ConversationRef.destination(draft: String? = null) = Conversation(accountId, remoteId, draft)
+
+@Serializable
+data object InstagramLogin : NavKey
+
+@Serializable
+data object MessageRequests : NavKey
+
+@Serializable
+data class ConversationDetails(val accountId: String, val remoteId: String) : NavKey {
+    val reference: ConversationRef get() = ConversationRef(accountId, remoteId)
+}

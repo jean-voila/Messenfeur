@@ -1,0 +1,813 @@
+//! Encrypted storage for everything Messenfeur keeps on the device.
+//!
+//! The database is a SQLCipher file. The platform creates a random 256-bit key, protects it
+//! with the Android Keystore or the iOS Keychain, and passes the raw key when opening the
+//! store; the key never touches the disk unprotected. A wrong key fails at open time.
+
+mod rows;
+
+use messenfeur_model::{
+    Account, AccountId, ContentKind, Conversation, ConversationKey, InboxFilter, Message, MessageBody, MessageId, MessageState,
+    Sender,
+};
+use rusqlite::{Connection, OptionalExtension, params};
+use std::path::Path;
+use zeroize::Zeroizing;
+
+pub use rows::{ConversationSummary, LastMessage};
+
+const SCHEMA_VERSION: i64 = 6;
+
+#[derive(Debug, thiserror::Error)]
+pub enum StoreError {
+    #[error("the database key is wrong or the file is not a Messenfeur database")]
+    WrongKey,
+    #[error("the database was written by a newer version of Messenfeur (schema {0})")]
+    NewerSchema(i64),
+    #[error("not found: {0}")]
+    NotFound(String),
+    #[error("stored data is invalid: {0}")]
+    Corrupt(String),
+    #[error("invalid value: {0}")]
+    Invalid(&'static str),
+    #[error(transparent)]
+    Sqlite(#[from] rusqlite::Error),
+}
+
+pub type Result<T> = std::result::Result<T, StoreError>;
+
+/// What happened to a message offered to [`Store::insert_message`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum InsertOutcome {
+    Inserted,
+    /// A message with the same service id is already stored, under this local id.
+    AlreadyKnown(MessageId),
+}
+
+pub struct Store {
+    connection: Connection,
+}
+
+impl Store {
+    /// Opens or creates the database at `path` with a 32-byte key.
+    pub fn open(path: &Path, key: &[u8; 32]) -> Result<Store> {
+        Store::setup(Connection::open(path)?, key)
+    }
+
+    /// An encrypted database that lives in memory, for tests and previews.
+    pub fn open_in_memory(key: &[u8; 32]) -> Result<Store> {
+        Store::setup(Connection::open_in_memory()?, key)
+    }
+
+    fn setup(connection: Connection, key: &[u8; 32]) -> Result<Store> {
+        let hex = Zeroizing::new(key.iter().map(|byte| format!("{byte:02x}")).collect::<String>());
+        let pragma = Zeroizing::new(format!("PRAGMA key = \"x'{}'\";", hex.as_str()));
+        connection.execute_batch(&pragma)?;
+        // The first read fails if the key does not decrypt the file.
+        connection
+            .query_row("SELECT count(*) FROM sqlite_master", [], |row| row.get::<_, i64>(0))
+            .map_err(|_| StoreError::WrongKey)?;
+        connection.execute_batch(
+            "PRAGMA foreign_keys = ON;
+             PRAGMA journal_mode = WAL;
+             PRAGMA synchronous = NORMAL;
+             PRAGMA secure_delete = ON;",
+        )?;
+        let mut store = Store { connection };
+        store.migrate()?;
+        Ok(store)
+    }
+
+    fn migrate(&mut self) -> Result<()> {
+        let version: i64 = self.connection.query_row("PRAGMA user_version", [], |row| row.get(0))?;
+        if version > SCHEMA_VERSION {
+            return Err(StoreError::NewerSchema(version));
+        }
+        let migrations: [(i64, &str); 6] = [
+            (1, include_str!("schema.sql")),
+            (2, include_str!("schema_v2.sql")),
+            (3, include_str!("schema_v3.sql")),
+            (4, include_str!("schema_v4.sql")),
+            (5, include_str!("schema_v5.sql")),
+            (6, include_str!("schema_v6.sql")),
+        ];
+        for (target, sql) in migrations {
+            if version < target {
+                let tx = self.connection.transaction()?;
+                tx.execute_batch(sql)?;
+                tx.execute_batch(&format!("PRAGMA user_version = {target}"))?;
+                tx.commit()?;
+            }
+        }
+        Ok(())
+    }
+
+    /// Runs `work` in one transaction: either every change is stored or none is.
+    pub fn transaction<T>(&mut self, work: impl FnOnce(&Store) -> Result<T>) -> Result<T> {
+        self.connection.execute_batch("BEGIN IMMEDIATE")?;
+        match work(self) {
+            Ok(value) => {
+                self.connection.execute_batch("COMMIT")?;
+                Ok(value)
+            }
+            Err(error) => {
+                let _ = self.connection.execute_batch("ROLLBACK");
+                Err(error)
+            }
+        }
+    }
+
+    // Accounts
+
+    pub fn upsert_account(&self, account: &Account, now_ms: i64) -> Result<()> {
+        let (state, reason) = rows::account_state_to_row(&account.state);
+        self.connection.execute(
+            "INSERT INTO accounts (id, service, display_name, handle, state, state_reason, created_at_ms)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
+             ON CONFLICT (id) DO UPDATE SET
+                display_name = excluded.display_name,
+                handle = excluded.handle,
+                state = excluded.state,
+                state_reason = excluded.state_reason",
+            params![
+                account.id.to_string(),
+                account.service.code(),
+                account.display_name,
+                account.handle,
+                state,
+                reason,
+                now_ms
+            ],
+        )?;
+        Ok(())
+    }
+
+    pub fn accounts(&self) -> Result<Vec<Account>> {
+        let mut statement = self.connection.prepare(
+            "SELECT id, display_name, handle, state, state_reason FROM accounts ORDER BY created_at_ms, id",
+        )?;
+        let rows = statement.query_map([], rows::account_from_row)?;
+        rows.map(|row| row?).collect()
+    }
+
+    pub fn account(&self, id: &AccountId) -> Result<Option<Account>> {
+        self.connection
+            .query_row(
+                "SELECT id, display_name, handle, state, state_reason FROM accounts WHERE id = ?1",
+                [id.to_string()],
+                rows::account_from_row,
+            )
+            .optional()?
+            .transpose()
+    }
+
+    /// Removes the account and everything stored for it.
+    pub fn remove_account(&self, id: &AccountId) -> Result<()> {
+        let id = id.to_string();
+        // Attachments and messages are not reachable through a single cascade.
+        self.connection.execute(
+            "DELETE FROM attachments WHERE message_id IN (SELECT id FROM messages WHERE account_id = ?1)",
+            [&id],
+        )?;
+        self.connection.execute("DELETE FROM messages WHERE account_id = ?1", [&id])?;
+        self.connection.execute("DELETE FROM participants WHERE account_id = ?1", [&id])?;
+        self.connection.execute("DELETE FROM conversations WHERE account_id = ?1", [&id])?;
+        self.connection.execute("DELETE FROM accounts WHERE id = ?1", [&id])?;
+        Ok(())
+    }
+
+    // Conversations
+
+    /// Stores the conversation's metadata and replaces its participant list. Unread count and
+    /// activity are only moved forward here; use the dedicated methods to lower them.
+    pub fn upsert_conversation(&self, conversation: &Conversation) -> Result<()> {
+        let key = &conversation.key;
+        self.connection.execute(
+            "INSERT INTO conversations
+                (account_id, remote_id, kind, title, last_activity_ms, unread_count, muted, pinned, archived, request)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)
+             ON CONFLICT (account_id, remote_id) DO UPDATE SET
+                kind = excluded.kind,
+                title = excluded.title,
+                last_activity_ms = max(conversations.last_activity_ms, excluded.last_activity_ms),
+                unread_count = excluded.unread_count,
+                muted = excluded.muted,
+                pinned = excluded.pinned,
+                archived = excluded.archived,
+                request = excluded.request",
+            params![
+                key.account.to_string(),
+                key.remote_id,
+                rows::kind_to_row(conversation.kind),
+                conversation.title,
+                conversation.last_activity_ms,
+                conversation.unread_count,
+                conversation.muted,
+                conversation.pinned,
+                conversation.archived,
+                conversation.request
+            ],
+        )?;
+        self.connection.execute(
+            "DELETE FROM participants WHERE account_id = ?1 AND conversation_remote_id = ?2",
+            params![key.account.to_string(), key.remote_id],
+        )?;
+        let mut insert = self.connection.prepare_cached(
+            "INSERT OR REPLACE INTO participants
+                (account_id, conversation_remote_id, remote_id, display_name, handle, position, avatar_ref)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+        )?;
+        for (position, participant) in conversation.participants.iter().enumerate() {
+            insert.execute(params![
+                key.account.to_string(),
+                key.remote_id,
+                participant.remote_id,
+                participant.display_name,
+                participant.handle,
+                position as i64,
+                participant.avatar_ref
+            ])?;
+        }
+        Ok(())
+    }
+
+    pub fn conversation(&self, key: &ConversationKey) -> Result<Option<Conversation>> {
+        let conversation = self
+            .connection
+            .query_row(
+                "SELECT account_id, remote_id, kind, title, last_activity_ms, unread_count, muted, pinned, archived, request
+                 FROM conversations WHERE account_id = ?1 AND remote_id = ?2",
+                params![key.account.to_string(), key.remote_id],
+                rows::conversation_from_row,
+            )
+            .optional()?
+            .transpose()?;
+        match conversation {
+            Some(mut conversation) => {
+                conversation.participants = self.participants(key)?;
+                Ok(Some(conversation))
+            }
+            None => Ok(None),
+        }
+    }
+
+    fn participants(&self, key: &ConversationKey) -> Result<Vec<messenfeur_model::Participant>> {
+        let mut statement = self.connection.prepare_cached(
+            "SELECT remote_id, display_name, handle, avatar_ref FROM participants
+             WHERE account_id = ?1 AND conversation_remote_id = ?2 ORDER BY position",
+        )?;
+        let rows = statement.query_map(params![key.account.to_string(), key.remote_id], |row| {
+            Ok(messenfeur_model::Participant {
+                remote_id: row.get(0)?,
+                display_name: row.get(1)?,
+                handle: row.get(2)?,
+                avatar_ref: row.get(3)?,
+            })
+        })?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// The unified inbox: pinned first, then by latest activity. `query` matches titles,
+    /// participant names and handles, case-insensitively.
+    /// The inbox, or the archive with `archived`. Message requests are listed apart.
+    pub fn inbox(&self, filter: InboxFilter, query: Option<&str>, archived: bool) -> Result<Vec<ConversationSummary>> {
+        self.list(filter, query, archived, false)
+    }
+
+    /// Message requests, newest first.
+    pub fn message_requests(&self, filter: InboxFilter) -> Result<Vec<ConversationSummary>> {
+        self.list(filter, None, false, true)
+    }
+
+    /// Moves a message request to the inbox once the account accepted it.
+    pub fn accept_request(&self, key: &ConversationKey) -> Result<()> {
+        self.connection.execute(
+            "UPDATE conversations SET request = 0 WHERE account_id = ?1 AND remote_id = ?2",
+            params![key.account.to_string(), key.remote_id],
+        )?;
+        Ok(())
+    }
+
+    fn list(&self, filter: InboxFilter, query: Option<&str>, archived: bool, requests: bool) -> Result<Vec<ConversationSummary>> {
+        let service = match filter {
+            InboxFilter::All => None,
+            InboxFilter::Only(service) => Some(service.code()),
+        };
+        let pattern = query
+            .map(str::trim)
+            .filter(|query| !query.is_empty())
+            .map(|query| format!("%{}%", query.replace('\\', "\\\\").replace('%', "\\%").replace('_', "\\_")));
+        let mut statement = self.connection.prepare_cached(
+            "SELECT c.account_id, c.remote_id, c.kind, c.title, c.last_activity_ms, c.unread_count,
+                    c.muted, c.pinned, c.archived,
+                    m.preview, m.sender_remote_id, m.state, m.state_reason, m.sent_at_ms, m.preview_kind, c.request AS request
+             FROM conversations c
+             JOIN accounts a ON a.id = c.account_id
+             LEFT JOIN messages m ON m.id = (
+                 SELECT id FROM messages
+                 WHERE account_id = c.account_id AND conversation_remote_id = c.remote_id
+                 ORDER BY sent_at_ms DESC, id DESC LIMIT 1)
+             WHERE c.archived = ?1 AND c.request = ?4
+               AND (?2 IS NULL OR a.service = ?2)
+               AND (?3 IS NULL
+                    OR c.title LIKE ?3 ESCAPE '\\'
+                    OR EXISTS (SELECT 1 FROM participants p
+                               WHERE p.account_id = c.account_id AND p.conversation_remote_id = c.remote_id
+                                 AND (p.display_name LIKE ?3 ESCAPE '\\' OR p.handle LIKE ?3 ESCAPE '\\'
+                                      OR p.remote_id LIKE ?3 ESCAPE '\\')))
+             ORDER BY c.pinned DESC, c.last_activity_ms DESC",
+        )?;
+        let summaries = statement
+            .query_map(params![archived, service, pattern, requests], rows::summary_from_row)?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        summaries
+            .into_iter()
+            .map(|summary| {
+                let mut summary = summary?;
+                summary.conversation.participants = self.participants(&summary.conversation.key)?;
+                Ok(summary)
+            })
+            .collect()
+    }
+
+    pub fn set_unread_count(&self, key: &ConversationKey, count: u32) -> Result<()> {
+        self.connection.execute(
+            "UPDATE conversations SET unread_count = ?3 WHERE account_id = ?1 AND remote_id = ?2",
+            params![key.account.to_string(), key.remote_id, count],
+        )?;
+        Ok(())
+    }
+
+    pub fn increment_unread(&self, key: &ConversationKey) -> Result<()> {
+        self.connection.execute(
+            "UPDATE conversations SET unread_count = unread_count + 1 WHERE account_id = ?1 AND remote_id = ?2",
+            params![key.account.to_string(), key.remote_id],
+        )?;
+        Ok(())
+    }
+
+    pub fn set_flags(&self, key: &ConversationKey, pinned: bool, muted: bool, archived: bool) -> Result<()> {
+        self.connection.execute(
+            "UPDATE conversations SET pinned = ?3, muted = ?4, archived = ?5 WHERE account_id = ?1 AND remote_id = ?2",
+            params![key.account.to_string(), key.remote_id, pinned, muted, archived],
+        )?;
+        Ok(())
+    }
+
+    // Messages
+
+    /// Stores a message unless its service id is already known, and moves the conversation's
+    /// activity forward. The conversation must exist.
+    pub fn insert_message(&self, message: &Message) -> Result<InsertOutcome> {
+        let account = message.conversation.account.to_string();
+        if message.remote_id.as_deref() == Some("") {
+            // An empty service id would match every other message without one.
+            return Err(StoreError::Invalid("empty service id"));
+        }
+        if let Some(remote_id) = &message.remote_id {
+            let known: Option<String> = self
+                .connection
+                .query_row(
+                    "SELECT id FROM messages WHERE account_id = ?1 AND remote_id = ?2",
+                    params![account, remote_id],
+                    |row| row.get(0),
+                )
+                .optional()?;
+            if let Some(id) = known {
+                return Ok(InsertOutcome::AlreadyKnown(MessageId(id)));
+            }
+        }
+        let (body_kind, body_text) = rows::body_to_row(&message.body);
+        let (state, reason) = rows::state_to_row(&message.state);
+        let preview = message.body.preview();
+        let sender = match &message.sender {
+            Sender::Me => None,
+            Sender::Participant(id) => Some(id.as_str()),
+        };
+        self.connection.execute(
+            "INSERT INTO messages
+                (id, account_id, conversation_remote_id, remote_id, sender_remote_id, sent_at_ms,
+                 body_kind, body_text, preview, preview_kind, state, state_reason, reply_to_remote_id)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)",
+            params![
+                message.id.as_str(),
+                account,
+                message.conversation.remote_id,
+                message.remote_id,
+                sender,
+                message.sent_at_ms,
+                body_kind,
+                body_text,
+                preview.text,
+                preview.kind.code(),
+                state,
+                reason,
+                message.reply_to
+            ],
+        )?;
+        self.insert_attachments(&message.id, &message.body)?;
+        self.replace_reactions(&message.id, &message.reactions)?;
+        self.connection.execute(
+            "UPDATE conversations SET last_activity_ms = max(last_activity_ms, ?3)
+             WHERE account_id = ?1 AND remote_id = ?2",
+            params![account, message.conversation.remote_id, message.sent_at_ms],
+        )?;
+        Ok(InsertOutcome::Inserted)
+    }
+
+    /// Replaces the content, reply and reactions of a stored message with what the service now
+    /// says, when they differ. Returns whether anything changed.
+    pub fn refresh_message(&self, id: &MessageId, from_service: &Message) -> Result<bool> {
+        let Some(current) = self.message(id)? else {
+            return Ok(false);
+        };
+        let mut changed = false;
+        if current.body != from_service.body || current.reply_to != from_service.reply_to {
+            let body = &from_service.body;
+            let (body_kind, body_text) = rows::body_to_row(body);
+            let preview = body.preview();
+            self.connection.execute(
+                "UPDATE messages SET body_kind = ?2, body_text = ?3, preview = ?4, preview_kind = ?5, reply_to_remote_id = ?6
+                 WHERE id = ?1",
+                params![id.as_str(), body_kind, body_text, preview.text, preview.kind.code(), from_service.reply_to],
+            )?;
+            self.connection.execute("DELETE FROM attachments WHERE message_id = ?1", [id.as_str()])?;
+            self.insert_attachments(id, body)?;
+            changed = true;
+        }
+        if current.reactions != from_service.reactions {
+            self.replace_reactions(id, &from_service.reactions)?;
+            changed = true;
+        }
+        Ok(changed)
+    }
+
+    /// Sets or, with `None`, removes one person's reaction to the message with this service
+    /// id. Returns the conversation when the message is stored.
+    pub fn set_reaction(
+        &self,
+        account: &AccountId,
+        message_remote_id: &str,
+        sender: &Sender,
+        emoji: Option<&str>,
+    ) -> Result<Option<ConversationKey>> {
+        let Some(message) = self.message_by_remote_id(account, message_remote_id)? else {
+            return Ok(None);
+        };
+        let sender = rows::reaction_sender_to_row(sender);
+        match emoji {
+            Some(emoji) => self.connection.execute(
+                "INSERT INTO reactions (message_id, sender_remote_id, emoji) VALUES (?1, ?2, ?3)
+                 ON CONFLICT (message_id, sender_remote_id) DO UPDATE SET emoji = excluded.emoji",
+                params![message.id.as_str(), sender, emoji],
+            )?,
+            None => self.connection.execute(
+                "DELETE FROM reactions WHERE message_id = ?1 AND sender_remote_id = ?2",
+                params![message.id.as_str(), sender],
+            )?,
+        };
+        Ok(Some(message.conversation))
+    }
+
+    fn replace_reactions(&self, id: &MessageId, reactions: &[messenfeur_model::Reaction]) -> Result<()> {
+        self.connection.execute("DELETE FROM reactions WHERE message_id = ?1", [id.as_str()])?;
+        let mut insert = self.connection.prepare_cached(
+            "INSERT OR REPLACE INTO reactions (message_id, sender_remote_id, emoji) VALUES (?1, ?2, ?3)",
+        )?;
+        for reaction in reactions {
+            insert.execute(params![id.as_str(), rows::reaction_sender_to_row(&reaction.sender), reaction.emoji])?;
+        }
+        Ok(())
+    }
+
+    fn insert_attachments(&self, id: &MessageId, body: &MessageBody) -> Result<()> {
+        let MessageBody::Media { attachments, .. } = body else {
+            return Ok(());
+        };
+        let mut insert = self.connection.prepare_cached(
+            "INSERT INTO attachments
+                (message_id, position, mime_type, file_name, size_bytes, width, height, duration_ms,
+                 local_uri, remote_ref, preview_ref, kind)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)",
+        )?;
+        for (position, attachment) in attachments.iter().enumerate() {
+            insert.execute(params![
+                id.as_str(),
+                position as i64,
+                attachment.mime_type,
+                attachment.file_name,
+                attachment.size_bytes.map(|size| size as i64),
+                attachment.width,
+                attachment.height,
+                attachment.duration_ms.map(|duration| duration as i64),
+                attachment.local_uri,
+                attachment.remote_ref,
+                attachment.preview_ref,
+                attachment.kind.code()
+            ])?;
+        }
+        Ok(())
+    }
+
+    pub fn message(&self, id: &MessageId) -> Result<Option<Message>> {
+        let message = self
+            .connection
+            .query_row(
+                &format!("{} WHERE id = ?1", rows::MESSAGE_SELECT),
+                [id.as_str()],
+                rows::message_from_row,
+            )
+            .optional()?
+            .transpose()?;
+        match message {
+            Some(message) => Ok(Some(self.with_attachments(message)?)),
+            None => Ok(None),
+        }
+    }
+
+    pub fn message_by_remote_id(&self, account: &AccountId, remote_id: &str) -> Result<Option<Message>> {
+        let id: Option<String> = self
+            .connection
+            .query_row(
+                "SELECT id FROM messages WHERE account_id = ?1 AND remote_id = ?2",
+                params![account.to_string(), remote_id],
+                |row| row.get(0),
+            )
+            .optional()?;
+        match id {
+            Some(id) => self.message(&MessageId(id)),
+            None => Ok(None),
+        }
+    }
+
+    /// Messages of a conversation carrying attachments of these kinds, newest first: the
+    /// shared media and links of the conversation's details.
+    pub fn messages_with(&self, key: &ConversationKey, kinds: &[ContentKind], limit: u32) -> Result<Vec<Message>> {
+        let codes: Vec<&str> = kinds.iter().map(|kind| kind.code()).collect();
+        let placeholders = (0..codes.len()).map(|i| format!("?{}", i + 4)).collect::<Vec<_>>().join(", ");
+        let sql = format!(
+            "{} WHERE account_id = ?1 AND conversation_remote_id = ?2 AND id IN
+                (SELECT message_id FROM attachments WHERE kind IN ({placeholders}))
+             ORDER BY sent_at_ms DESC, id DESC LIMIT ?3",
+            rows::MESSAGE_SELECT
+        );
+        let mut values: Vec<Box<dyn rusqlite::ToSql>> =
+            vec![Box::new(key.account.to_string()), Box::new(key.remote_id.clone()), Box::new(limit)];
+        values.extend(codes.into_iter().map(|code| Box::new(code) as Box<dyn rusqlite::ToSql>));
+        let mut statement = self.connection.prepare(&sql)?;
+        let messages = statement
+            .query_map(rusqlite::params_from_iter(values.iter().map(|value| value.as_ref())), rows::message_from_row)?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        messages.into_iter().map(|message| self.with_attachments(message?)).collect()
+    }
+
+    /// A page of the conversation, newest first. Pass the oldest message of the previous page
+    /// as `before` to continue.
+    pub fn messages(&self, key: &ConversationKey, before: Option<&MessageId>, limit: u32) -> Result<Vec<Message>> {
+        let anchor: Option<(i64, String)> = match before {
+            Some(id) => self
+                .connection
+                .query_row("SELECT sent_at_ms, id FROM messages WHERE id = ?1", [id.as_str()], |row| {
+                    Ok((row.get(0)?, row.get(1)?))
+                })
+                .optional()?,
+            None => None,
+        };
+        let (anchor_time, anchor_id) = match anchor {
+            Some((time, id)) => (Some(time), Some(id)),
+            None => (None, None),
+        };
+        let mut statement = self.connection.prepare_cached(&format!(
+            "{} WHERE account_id = ?1 AND conversation_remote_id = ?2
+               AND (?3 IS NULL OR sent_at_ms < ?3 OR (sent_at_ms = ?3 AND id < ?4))
+             ORDER BY sent_at_ms DESC, id DESC LIMIT ?5",
+            rows::MESSAGE_SELECT
+        ))?;
+        let messages = statement
+            .query_map(
+                params![key.account.to_string(), key.remote_id, anchor_time, anchor_id, limit],
+                rows::message_from_row,
+            )?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        messages.into_iter().map(|message| self.with_attachments(message?)).collect()
+    }
+
+    fn with_attachments(&self, mut message: Message) -> Result<Message> {
+        let mut reactions = self.connection.prepare_cached(
+            "SELECT sender_remote_id, emoji FROM reactions WHERE message_id = ?1 ORDER BY rowid",
+        )?;
+        message.reactions = reactions
+            .query_map([message.id.as_str()], rows::reaction_from_row)?
+            .collect::<rusqlite::Result<_>>()?;
+        if let messenfeur_model::MessageBody::Media { attachments, .. } = &mut message.body {
+            let mut statement = self.connection.prepare_cached(
+                "SELECT mime_type, file_name, size_bytes, width, height, duration_ms, local_uri, remote_ref, preview_ref, kind
+                 FROM attachments WHERE message_id = ?1 ORDER BY position",
+            )?;
+            *attachments = statement
+                .query_map([message.id.as_str()], rows::attachment_from_row)?
+                .collect::<rusqlite::Result<_>>()?;
+        }
+        Ok(message)
+    }
+
+    /// Moves an outgoing message forward. A state that would move it backwards is ignored,
+    /// except a failure while it was still on its way. Returns whether the state changed.
+    pub fn update_message_state(&self, id: &MessageId, state: &MessageState) -> Result<bool> {
+        let Some(current) = self.message(id)? else {
+            return Err(StoreError::NotFound(id.0.clone()));
+        };
+        let allowed = match (&current.state, state) {
+            (MessageState::Received, _) => false,
+            (
+                MessageState::Queued | MessageState::Sending | MessageState::Uncertain,
+                MessageState::Failed { .. },
+            ) => true,
+            // Retrying a failed message.
+            (MessageState::Failed { .. }, MessageState::Queued) => true,
+            (current, next) => next.rank() > current.rank(),
+        };
+        if allowed {
+            let (code, reason) = rows::state_to_row(state);
+            self.connection.execute(
+                "UPDATE messages SET state = ?2, state_reason = ?3 WHERE id = ?1",
+                params![id.as_str(), code, reason],
+            )?;
+        }
+        Ok(allowed)
+    }
+
+    /// Records the id the service gave an outgoing message. If a synchronization already
+    /// imported the same service message as a separate row, that copy is removed: the local
+    /// message, with its id and state, is the one kept.
+    pub fn set_remote_id(&self, id: &MessageId, remote_id: &str) -> Result<()> {
+        let account: Option<String> = self
+            .connection
+            .query_row("SELECT account_id FROM messages WHERE id = ?1", [id.as_str()], |row| row.get(0))
+            .optional()?;
+        let Some(account) = account else {
+            return Err(StoreError::NotFound(id.0.clone()));
+        };
+        let duplicate: Option<String> = self
+            .connection
+            .query_row(
+                "SELECT id FROM messages WHERE account_id = ?1 AND remote_id = ?2 AND id != ?3",
+                params![account, remote_id, id.as_str()],
+                |row| row.get(0),
+            )
+            .optional()?;
+        if let Some(duplicate) = duplicate {
+            self.delete_message(&MessageId(duplicate))?;
+        }
+        self.connection.execute(
+            "UPDATE messages SET remote_id = ?2 WHERE id = ?1",
+            params![id.as_str(), remote_id],
+        )?;
+        Ok(())
+    }
+
+    /// Replaces the time of a message with the one the service assigned.
+    pub fn set_sent_at(&self, id: &MessageId, sent_at_ms: i64) -> Result<()> {
+        self.connection.execute("UPDATE messages SET sent_at_ms = ?2 WHERE id = ?1", params![id.as_str(), sent_at_ms])?;
+        self.connection.execute(
+            "UPDATE conversations SET last_activity_ms = max(last_activity_ms, ?2)
+             WHERE (account_id, remote_id) = (SELECT account_id, conversation_remote_id FROM messages WHERE id = ?1)",
+            params![id.as_str(), sent_at_ms],
+        )?;
+        Ok(())
+    }
+
+    /// Outgoing messages that were not settled when the app stopped.
+    pub fn pending_outgoing(&self) -> Result<Vec<Message>> {
+        let mut statement = self.connection.prepare_cached(&format!(
+            "{} WHERE sender_remote_id IS NULL AND state IN ('queued', 'sending', 'uncertain')
+             ORDER BY sent_at_ms, id",
+            rows::MESSAGE_SELECT
+        ))?;
+        let messages = statement.query_map([], rows::message_from_row)?.collect::<rusqlite::Result<Vec<_>>>()?;
+        messages.into_iter().map(|message| self.with_attachments(message?)).collect()
+    }
+
+    pub fn delete_message(&self, id: &MessageId) -> Result<()> {
+        self.connection.execute("DELETE FROM attachments WHERE message_id = ?1", [id.as_str()])?;
+        self.connection.execute("DELETE FROM messages WHERE id = ?1", [id.as_str()])?;
+        Ok(())
+    }
+
+    // Secrets
+
+    /// Replaces the secret state of an account (a session, keys). Encrypted with the rest of
+    /// the database; never logged.
+    pub fn set_secret(&self, account: &AccountId, value: &[u8], now_ms: i64) -> Result<()> {
+        self.connection.execute(
+            "INSERT INTO account_secrets (account_id, value, updated_at_ms) VALUES (?1, ?2, ?3)
+             ON CONFLICT (account_id) DO UPDATE SET value = excluded.value, updated_at_ms = excluded.updated_at_ms",
+            params![account.to_string(), value, now_ms],
+        )?;
+        Ok(())
+    }
+
+    pub fn secret(&self, account: &AccountId) -> Result<Option<Vec<u8>>> {
+        Ok(self
+            .connection
+            .query_row("SELECT value FROM account_secrets WHERE account_id = ?1", [account.to_string()], |row| row.get(0))
+            .optional()?)
+    }
+
+    pub fn delete_secret(&self, account: &AccountId) -> Result<()> {
+        self.connection.execute("DELETE FROM account_secrets WHERE account_id = ?1", [account.to_string()])?;
+        Ok(())
+    }
+
+    // Service-side changes
+
+    /// Removes a conversation and its messages from this device.
+    pub fn delete_conversation(&self, key: &ConversationKey) -> Result<()> {
+        let account = key.account.to_string();
+        self.connection.execute(
+            "DELETE FROM attachments WHERE message_id IN
+                (SELECT id FROM messages WHERE account_id = ?1 AND conversation_remote_id = ?2)",
+            params![account, key.remote_id],
+        )?;
+        self.connection.execute(
+            "DELETE FROM messages WHERE account_id = ?1 AND conversation_remote_id = ?2",
+            params![account, key.remote_id],
+        )?;
+        self.connection.execute(
+            "DELETE FROM participants WHERE account_id = ?1 AND conversation_remote_id = ?2",
+            params![account, key.remote_id],
+        )?;
+        self.connection.execute(
+            "DELETE FROM conversations WHERE account_id = ?1 AND remote_id = ?2",
+            params![account, key.remote_id],
+        )?;
+        Ok(())
+    }
+
+    pub fn set_title(&self, key: &ConversationKey, title: Option<&str>) -> Result<()> {
+        self.connection.execute(
+            "UPDATE conversations SET title = ?3 WHERE account_id = ?1 AND remote_id = ?2",
+            params![key.account.to_string(), key.remote_id, title],
+        )?;
+        Ok(())
+    }
+
+    /// Replaces the text of a message the service reports as edited.
+    pub fn edit_text(&self, account: &AccountId, remote_id: &str, text: &str) -> Result<Option<ConversationKey>> {
+        let Some(message) = self.message_by_remote_id(account, remote_id)? else {
+            return Ok(None);
+        };
+        let body = MessageBody::Text { text: text.to_owned() };
+        self.connection.execute(
+            "UPDATE messages SET body_kind = 'text', body_text = ?2, preview = ?3, preview_kind = 'text' WHERE id = ?1",
+            params![message.id.as_str(), text, body.preview().text],
+        )?;
+        Ok(Some(message.conversation))
+    }
+
+    pub fn delete_by_remote_id(&self, account: &AccountId, remote_id: &str) -> Result<Option<ConversationKey>> {
+        let Some(message) = self.message_by_remote_id(account, remote_id)? else {
+            return Ok(None);
+        };
+        self.delete_message(&message.id)?;
+        Ok(Some(message.conversation))
+    }
+
+    /// The other side read the conversation up to `timestamp_ms`: the account's own messages
+    /// sent until then become read.
+    pub fn mark_outgoing_read_until(&self, key: &ConversationKey, timestamp_ms: i64) -> Result<usize> {
+        Ok(self.connection.execute(
+            "UPDATE messages SET state = 'read', state_reason = NULL
+             WHERE account_id = ?1 AND conversation_remote_id = ?2 AND sender_remote_id IS NULL
+               AND sent_at_ms <= ?3 AND state IN ('sent', 'delivered')",
+            params![key.account.to_string(), key.remote_id, timestamp_ms],
+        )?)
+    }
+
+    // Synchronization cursors
+
+    pub fn cursor(&self, account: &AccountId, stream: &str) -> Result<Option<(u64, i64)>> {
+        Ok(self
+            .connection
+            .query_row(
+                "SELECT generation, sequence FROM sync_cursors WHERE account_id = ?1 AND stream = ?2",
+                params![account.to_string(), stream],
+                |row| Ok((row.get::<_, i64>(0)? as u64, row.get(1)?)),
+            )
+            .optional()?)
+    }
+
+    pub fn set_cursor(&self, account: &AccountId, stream: &str, generation: u64, sequence: i64, now_ms: i64) -> Result<()> {
+        self.connection.execute(
+            "INSERT INTO sync_cursors (account_id, stream, generation, sequence, updated_at_ms)
+             VALUES (?1, ?2, ?3, ?4, ?5)
+             ON CONFLICT (account_id, stream) DO UPDATE SET
+                generation = excluded.generation, sequence = excluded.sequence, updated_at_ms = excluded.updated_at_ms",
+            params![account.to_string(), stream, generation as i64, sequence, now_ms],
+        )?;
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests;

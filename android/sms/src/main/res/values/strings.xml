@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="sms_account_name">SMS</string>
+    <string name="sms_not_default">Messenfeur is not the default SMS app</string>
+    <string name="sms_send_needs_default">Make Messenfeur the default SMS app to send SMS</string>
+    <string name="sms_send_group_unsupported">Group messages need MMS, which Messenfeur cannot send yet</string>
+    <string name="sms_send_mms_unsupported">Messenfeur cannot send MMS yet</string>
+    <string name="sms_send_refused">The SMS could not be stored</string>
+    <string name="sms_send_failed">The SMS could not be sent</string>
+    <string name="sms_error_no_service">No mobile network</string>
+    <string name="sms_error_radio_off">Airplane mode or mobile network off</string>
+    <string name="sms_error_refused">The network refused the SMS</string>
+    <string name="sms_error_code">The SMS could not be sent (error %1$d)</string>
+    <string name="sms_not_sent">Not sent</string>
+</resources>

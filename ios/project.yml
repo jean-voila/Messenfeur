@@ -1,0 +1,52 @@
+# Xcode project definition. Generate the project with `xcodegen` from this folder
+# (scripts/ios.sh does it); the .xcodeproj itself is not versioned.
+name: Messenfeur
+options:
+  bundleIdPrefix: fr.messenfeur
+  deploymentTarget:
+    iOS: "26.0"
+  developmentLanguage: en
+  createIntermediateGroups: true
+packages:
+  MessenfeurCore:
+    path: MessenfeurCore
+settings:
+  base:
+    SWIFT_VERSION: "6.0"
+    MARKETING_VERSION: "0.1.0"
+    CURRENT_PROJECT_VERSION: "1"
+    ENABLE_USER_SCRIPT_SANDBOXING: YES
+    LOCALIZATION_PREFERS_STRING_CATALOGS: YES
+    SWIFT_EMIT_LOC_STRINGS: YES
+    DEAD_CODE_STRIPPING: YES
+    # The Rust core is built for Apple silicon simulators only.
+    EXCLUDED_ARCHS[sdk=iphonesimulator*]: x86_64
+targets:
+  Messenfeur:
+    type: application
+    platform: iOS
+    sources:
+      - path: Messenfeur
+    dependencies:
+      - package: MessenfeurCore
+    info:
+      path: Messenfeur/Info.plist
+      properties:
+        CFBundleDisplayName: Messenfeur
+        CFBundleLocalizations: [en, fr]
+        UILaunchScreen:
+          UIColorName: LaunchBackground
+        UIApplicationSceneManifest:
+          UIApplicationSupportsMultipleScenes: true
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
+        UISupportedInterfaceOrientations~ipad: [UIInterfaceOrientationPortrait, UIInterfaceOrientationPortraitUpsideDown, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
+        ITSAppUsesNonExemptEncryption: false
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: fr.messenfeur
+        PRODUCT_NAME: Messenfeur
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
+        TARGETED_DEVICE_FAMILY: "1,2"
+        CODE_SIGN_STYLE: Automatic
+        OTHER_LDFLAGS: ["-lc++"]

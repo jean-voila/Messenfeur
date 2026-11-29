@@ -1,0 +1,129 @@
+package fr.messenfeur.designsystem
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Group
+import androidx.compose.material.icons.rounded.Sms
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialShapes
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.toShape
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.layout.ContentScale
+import coil3.compose.AsyncImage
+
+/** Small round mark naming a service, drawn on avatars and next to conversation titles. */
+@Composable
+fun ServiceBadge(service: ServiceStyle, modifier: Modifier = Modifier, size: Dp = 18.dp) {
+    val colors = LocalServiceColors.current
+    Box(
+        modifier = modifier
+            .size(size)
+            .clip(CircleShape)
+            .background(colors.of(service))
+            .clearAndSetSemantics { },
+        contentAlignment = Alignment.Center,
+    ) {
+        val glyphModifier = Modifier.size(size * 0.58f)
+        when (val glyph = service.glyph) {
+            null -> Icon(Icons.Rounded.Sms, contentDescription = null, tint = colors.onBadge, modifier = glyphModifier)
+            else -> Icon(painterResource(glyph), contentDescription = null, tint = colors.onBadge, modifier = glyphModifier)
+        }
+    }
+}
+
+/**
+ * Profile picture, or initials on a tinted shape while it loads or when there is none. Direct
+ * conversations are circles; groups use the Material 3 Expressive cookie shape, so both read
+ * differently at a glance. The service badge sits on the lower edge.
+ */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+fun ConversationAvatar(
+    name: String,
+    service: ServiceStyle?,
+    isGroup: Boolean,
+    modifier: Modifier = Modifier,
+    imageUrl: String? = null,
+    size: Dp = 52.dp,
+) {
+    val (container, content) = avatarColors(name)
+    val shape = if (isGroup) MaterialShapes.Cookie9Sided.toShape() else CircleShape
+    Box(modifier = modifier.size(size)) {
+        Box(
+            modifier = Modifier
+                .matchParentSize()
+                .clip(shape)
+                .background(container),
+            contentAlignment = Alignment.Center,
+        ) {
+            val initials = initialsOf(name)
+            if (isGroup && initials.isEmpty()) {
+                Icon(Icons.Rounded.Group, contentDescription = null, tint = content, modifier = Modifier.size(size * 0.5f))
+            } else {
+                Text(
+                    text = initials,
+                    color = content,
+                    fontFamily = RoundedSans,
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = (size.value * 0.38f).sp,
+                )
+            }
+            if (imageUrl != null) {
+                AsyncImage(
+                    model = imageUrl,
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.matchParentSize(),
+                )
+            }
+        }
+        if (service != null) {
+            ServiceBadge(
+                service = service,
+                size = size * 0.38f,
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .offset(x = 2.dp, y = 2.dp)
+                    .border(2.dp, MaterialTheme.colorScheme.surface, CircleShape)
+                    .padding(0.dp),
+            )
+        }
+    }
+}
+
+/** Up to two initials, from the first letters of the first two words. */
+fun initialsOf(name: String): String {
+    val words = name.split(' ', '-', '_').filter { word -> word.firstOrNull()?.isLetter() == true }
+    return words.take(2).joinToString("") { it.first().uppercase() }
+}
+
+@Composable
+private fun avatarColors(name: String): Pair<Color, Color> {
+    val scheme = MaterialTheme.colorScheme
+    val palette = listOf(
+        scheme.primaryContainer to scheme.onPrimaryContainer,
+        scheme.secondaryContainer to scheme.onSecondaryContainer,
+        scheme.tertiaryContainer to scheme.onTertiaryContainer,
+        scheme.surfaceContainerHighest to scheme.onSurfaceVariant,
+    )
+    return palette[Math.floorMod(name.hashCode(), palette.size)]
+}

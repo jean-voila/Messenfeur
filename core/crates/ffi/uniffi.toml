@@ -1,0 +1,9 @@
+[bindings.kotlin]
+package_name = "fr.messenfeur.core.ffi"
+cdylib_name = "messenfeur_ffi"
+
+[bindings.swift]
+module_name = "MessenfeurCoreFFI"
+ffi_module_name = "MessenfeurCoreFFIRaw"
+ffi_module_filename = "MessenfeurCoreFFIRaw"
+generate_immutable_records = true

@@ -1,0 +1,335 @@
+use super::*;
+use messenfeur_model::{AccountState, Attachment, ConversationKind, MessageBody, Participant, Reaction, Service};
+
+const KEY: [u8; 32] = [7; 32];
+
+fn account(service: Service, local: &str) -> Account {
+    Account {
+        id: AccountId::new(service, local),
+        service,
+        display_name: format!("{} {local}", service.code()),
+        handle: None,
+        state: AccountState::Active,
+    }
+}
+
+fn conversation(account: &Account, remote_id: &str, name: &str, activity: i64) -> Conversation {
+    Conversation {
+        key: ConversationKey::new(account.id.clone(), remote_id),
+        kind: ConversationKind::Direct,
+        title: None,
+        participants: vec![Participant { remote_id: format!("p-{remote_id}"), display_name: Some(name.into()), handle: None, avatar_ref: Some(format!("https://cdn.example/{remote_id}.jpg")) }],
+        last_activity_ms: activity,
+        unread_count: 0,
+        muted: false,
+        pinned: false,
+        archived: false,
+        request: false,
+    }
+}
+
+fn text(key: &ConversationKey, id: &str, remote: Option<&str>, at: i64, body: &str, state: MessageState) -> Message {
+    Message {
+        id: MessageId(id.into()),
+        conversation: key.clone(),
+        remote_id: remote.map(Into::into),
+        sender: if state == MessageState::Received { Sender::Participant("p".into()) } else { Sender::Me },
+        sent_at_ms: at,
+        body: MessageBody::Text { text: body.into() },
+        state,
+        reply_to: None,
+        reactions: Vec::new(),
+    }
+}
+
+#[test]
+fn file_is_encrypted_and_wrong_key_is_rejected() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("messenfeur.db");
+    {
+        let store = Store::open(&path, &KEY).unwrap();
+        let sms = account(Service::Sms, "default");
+        store.upsert_account(&sms, 1).unwrap();
+        let conv = conversation(&sms, "1", "Alice", 10);
+        store.upsert_conversation(&conv).unwrap();
+        store
+            .insert_message(&text(&conv.key, "m1", Some("sms:1"), 10, "secret rendezvous", MessageState::Received))
+            .unwrap();
+    }
+    let bytes = std::fs::read(&path).unwrap();
+    assert!(!bytes.starts_with(b"SQLite format 3"));
+    let wal = std::fs::read(dir.path().join("messenfeur.db-wal")).unwrap_or_default();
+    for file in [&bytes, &wal] {
+        assert!(!file.windows(17).any(|window| window == b"secret rendezvous"));
+    }
+    assert!(matches!(Store::open(&path, &[8; 32]), Err(StoreError::WrongKey)));
+    let reopened = Store::open(&path, &KEY).unwrap();
+    assert_eq!(reopened.accounts().unwrap().len(), 1);
+}
+
+#[test]
+fn inbox_merges_services_and_filters() {
+    let store = Store::open_in_memory(&KEY).unwrap();
+    let sms = account(Service::Sms, "default");
+    let signal = account(Service::Signal, "+33600000000");
+    store.upsert_account(&sms, 1).unwrap();
+    store.upsert_account(&signal, 2).unwrap();
+    let a = conversation(&sms, "1", "Alice", 100);
+    let mut b = conversation(&signal, "g1", "Bob", 300);
+    b.title = Some("Climbing".into());
+    let mut c = conversation(&sms, "2", "Chloé", 200);
+    c.pinned = true;
+    for conv in [&a, &b, &c] {
+        store.upsert_conversation(conv).unwrap();
+    }
+    store.insert_message(&text(&b.key, "m1", Some("s1"), 300, "On y va ?\nÀ 18 h", MessageState::Received)).unwrap();
+
+    let all = store.inbox(InboxFilter::All, None, false).unwrap();
+    let titles: Vec<String> = all.iter().map(|s| s.conversation.display_title()).collect();
+    assert_eq!(titles, ["Chloé", "Climbing", "Alice"]);
+    assert_eq!(all[1].last_message.as_ref().unwrap().preview.text, "On y va ?");
+    assert!(all[0].last_message.is_none());
+
+    let only_sms = store.inbox(InboxFilter::Only(Service::Sms), None, false).unwrap();
+    assert_eq!(only_sms.len(), 2);
+    let search = store.inbox(InboxFilter::All, Some("chlo"), false).unwrap();
+    assert_eq!(search.len(), 1);
+    let by_title = store.inbox(InboxFilter::All, Some("CLIMB"), false).unwrap();
+    assert_eq!(by_title.len(), 1);
+    let wildcard = store.inbox(InboxFilter::All, Some("%"), false).unwrap();
+    assert!(wildcard.is_empty());
+}
+
+#[test]
+fn duplicates_are_recognized_by_service_id() {
+    let store = Store::open_in_memory(&KEY).unwrap();
+    let sms = account(Service::Sms, "default");
+    store.upsert_account(&sms, 1).unwrap();
+    let conv = conversation(&sms, "1", "Alice", 0);
+    store.upsert_conversation(&conv).unwrap();
+    let first = text(&conv.key, "m1", Some("sms:9"), 10, "hi", MessageState::Received);
+    assert_eq!(store.insert_message(&first).unwrap(), InsertOutcome::Inserted);
+    let again = text(&conv.key, "m2", Some("sms:9"), 10, "hi", MessageState::Received);
+    assert_eq!(store.insert_message(&again).unwrap(), InsertOutcome::AlreadyKnown(MessageId("m1".into())));
+    assert_eq!(store.conversation(&conv.key).unwrap().unwrap().last_activity_ms, 10);
+}
+
+#[test]
+fn pages_go_backwards_in_time() {
+    let store = Store::open_in_memory(&KEY).unwrap();
+    let sms = account(Service::Sms, "default");
+    store.upsert_account(&sms, 1).unwrap();
+    let conv = conversation(&sms, "1", "Alice", 0);
+    store.upsert_conversation(&conv).unwrap();
+    for i in 0..5 {
+        store
+            .insert_message(&text(&conv.key, &format!("m{i}"), None, 100 + i, &format!("{i}"), MessageState::Sent))
+            .unwrap();
+    }
+    // Same timestamp: ordered by id.
+    store.insert_message(&text(&conv.key, "m9", None, 104, "same time", MessageState::Sent)).unwrap();
+    let first = store.messages(&conv.key, None, 3).unwrap();
+    let ids: Vec<&str> = first.iter().map(|m| m.id.as_str()).collect();
+    assert_eq!(ids, ["m9", "m4", "m3"]);
+    let second = store.messages(&conv.key, Some(&first[2].id), 10).unwrap();
+    let ids: Vec<&str> = second.iter().map(|m| m.id.as_str()).collect();
+    assert_eq!(ids, ["m2", "m1", "m0"]);
+}
+
+#[test]
+fn delivery_state_only_moves_forward() {
+    let store = Store::open_in_memory(&KEY).unwrap();
+    let sms = account(Service::Sms, "default");
+    store.upsert_account(&sms, 1).unwrap();
+    let conv = conversation(&sms, "1", "Alice", 0);
+    store.upsert_conversation(&conv).unwrap();
+    let id = MessageId("m1".into());
+    store.insert_message(&text(&conv.key, "m1", None, 1, "hi", MessageState::Queued)).unwrap();
+    assert!(store.update_message_state(&id, &MessageState::Sending).unwrap());
+    assert!(store.update_message_state(&id, &MessageState::Delivered).unwrap());
+    assert!(!store.update_message_state(&id, &MessageState::Sent).unwrap());
+    assert!(!store.update_message_state(&id, &MessageState::Failed { reason: "late".into() }).unwrap());
+    assert_eq!(store.message(&id).unwrap().unwrap().state, MessageState::Delivered);
+    assert!(store.pending_outgoing().unwrap().is_empty());
+}
+
+#[test]
+fn failed_message_can_be_retried() {
+    let store = Store::open_in_memory(&KEY).unwrap();
+    let sms = account(Service::Sms, "default");
+    store.upsert_account(&sms, 1).unwrap();
+    let conv = conversation(&sms, "1", "Alice", 0);
+    store.upsert_conversation(&conv).unwrap();
+    let id = MessageId("m1".into());
+    store.insert_message(&text(&conv.key, "m1", None, 1, "hi", MessageState::Sending)).unwrap();
+    assert!(store.update_message_state(&id, &MessageState::Failed { reason: "No service".into() }).unwrap());
+    assert!(store.update_message_state(&id, &MessageState::Queued).unwrap());
+    assert_eq!(store.pending_outgoing().unwrap().len(), 1);
+}
+
+#[test]
+fn attachments_round_trip_and_account_removal_cascades() {
+    let store = Store::open_in_memory(&KEY).unwrap();
+    let sms = account(Service::Sms, "default");
+    store.upsert_account(&sms, 1).unwrap();
+    let conv = conversation(&sms, "1", "Alice", 0);
+    store.upsert_conversation(&conv).unwrap();
+    let photo = Attachment {
+        kind: messenfeur_model::ContentKind::Photo,
+        mime_type: "image/jpeg".into(),
+        file_name: Some("IMG_1.jpg".into()),
+        size_bytes: Some(1234),
+        width: Some(640),
+        height: Some(480),
+        duration_ms: None,
+        local_uri: Some("content://mms/part/1".into()),
+        remote_ref: None,
+        preview_ref: Some("https://cdn.example/preview.jpg".into()),
+    };
+    let message = Message {
+        id: MessageId("m1".into()),
+        conversation: conv.key.clone(),
+        remote_id: Some("mms:1".into()),
+        sender: Sender::Participant("p".into()),
+        sent_at_ms: 5,
+        body: MessageBody::Media { attachments: vec![photo.clone()], caption: Some("Look".into()) },
+        state: MessageState::Received,
+        reply_to: None,
+        reactions: Vec::new(),
+    };
+    store.insert_message(&message).unwrap();
+    assert_eq!(store.message(&message.id).unwrap().unwrap(), message);
+    let summary = &store.inbox(InboxFilter::All, None, false).unwrap()[0];
+    assert_eq!(summary.last_message.as_ref().unwrap().preview.kind, messenfeur_model::ContentKind::Photo);
+
+    // The service now describes the same message differently: the store follows it.
+    assert!(!store.refresh_message(&message.id, &message).unwrap());
+    let voice = Attachment { kind: messenfeur_model::ContentKind::Voice, mime_type: "audio/mp4".into(), ..photo.clone() };
+    let changed = Message {
+        body: MessageBody::Media { attachments: vec![voice], caption: None },
+        reply_to: Some("mms:0".into()),
+        reactions: vec![Reaction { sender: Sender::Me, emoji: "❤️".into() }],
+        ..message.clone()
+    };
+    assert!(store.refresh_message(&message.id, &changed).unwrap());
+    assert_eq!(store.message(&message.id).unwrap().unwrap(), changed);
+    let voices = store.messages_with(&conv.key, &[messenfeur_model::ContentKind::Voice], 10).unwrap();
+    assert_eq!(voices.len(), 1);
+    assert!(store.messages_with(&conv.key, &[messenfeur_model::ContentKind::Link], 10).unwrap().is_empty());
+    let summary = &store.inbox(InboxFilter::All, None, false).unwrap()[0];
+    assert_eq!(summary.last_message.as_ref().unwrap().preview.kind, messenfeur_model::ContentKind::Voice);
+
+    store.set_cursor(&sms.id, "provider", 1, 42, 9).unwrap();
+    assert_eq!(store.cursor(&sms.id, "provider").unwrap(), Some((1, 42)));
+
+    store.remove_account(&sms.id).unwrap();
+    assert!(store.message(&message.id).unwrap().is_none());
+    assert!(store.inbox(InboxFilter::All, None, false).unwrap().is_empty());
+    assert_eq!(store.cursor(&sms.id, "provider").unwrap(), None);
+}
+
+#[test]
+fn reactions_follow_the_service() {
+    let store = Store::open_in_memory(&KEY).unwrap();
+    let ig = account(Service::Instagram, "1");
+    store.upsert_account(&ig, 1).unwrap();
+    let conv = conversation(&ig, "t", "Alice", 0);
+    store.upsert_conversation(&conv).unwrap();
+    store.insert_message(&text(&conv.key, "m1", Some("mid.1"), 1, "hi", MessageState::Received)).unwrap();
+    let alice = Sender::Participant("2".into());
+    assert_eq!(store.set_reaction(&ig.id, "mid.1", &alice, Some("😂")).unwrap(), Some(conv.key.clone()));
+    store.set_reaction(&ig.id, "mid.1", &Sender::Me, Some("❤️")).unwrap();
+    store.set_reaction(&ig.id, "mid.1", &alice, Some("👍")).unwrap();
+    let reactions = store.message(&MessageId("m1".into())).unwrap().unwrap().reactions;
+    assert_eq!(reactions.len(), 2);
+    assert!(reactions.contains(&Reaction { sender: alice.clone(), emoji: "👍".into() }));
+    store.set_reaction(&ig.id, "mid.1", &Sender::Me, None).unwrap();
+    assert_eq!(store.message(&MessageId("m1".into())).unwrap().unwrap().reactions, vec![Reaction { sender: alice, emoji: "👍".into() }]);
+    assert_eq!(store.set_reaction(&ig.id, "unknown", &Sender::Me, Some("❤️")).unwrap(), None);
+}
+
+#[test]
+fn message_requests_stay_out_of_the_inbox_until_accepted() {
+    let store = Store::open_in_memory(&KEY).unwrap();
+    let ig = account(Service::Instagram, "1");
+    store.upsert_account(&ig, 1).unwrap();
+    let friend = conversation(&ig, "a", "Alice", 2);
+    let stranger = Conversation { request: true, ..conversation(&ig, "b", "Bob", 3) };
+    store.upsert_conversation(&friend).unwrap();
+    store.upsert_conversation(&stranger).unwrap();
+    let titles = |list: Vec<ConversationSummary>| list.into_iter().map(|s| s.conversation.display_title()).collect::<Vec<_>>();
+    assert_eq!(titles(store.inbox(InboxFilter::All, None, false).unwrap()), ["Alice"]);
+    assert_eq!(titles(store.message_requests(InboxFilter::All).unwrap()), ["Bob"]);
+    store.accept_request(&stranger.key).unwrap();
+    assert_eq!(titles(store.inbox(InboxFilter::All, None, false).unwrap()), ["Bob", "Alice"]);
+    assert!(store.message_requests(InboxFilter::All).unwrap().is_empty());
+}
+
+#[test]
+fn an_empty_service_id_is_refused() {
+    let store = Store::open_in_memory(&KEY).unwrap();
+    let sms = account(Service::Sms, "default");
+    store.upsert_account(&sms, 1).unwrap();
+    let conv = conversation(&sms, "1", "Alice", 0);
+    store.upsert_conversation(&conv).unwrap();
+    let message = text(&conv.key, "m1", Some(""), 1, "hi", MessageState::Received);
+    assert!(matches!(store.insert_message(&message), Err(StoreError::Invalid(_))));
+}
+
+#[test]
+fn transaction_rolls_back_on_error() {
+    let mut store = Store::open_in_memory(&KEY).unwrap();
+    let sms = account(Service::Sms, "default");
+    let result: Result<()> = store.transaction(|store| {
+        store.upsert_account(&sms, 1)?;
+        Err(StoreError::NotFound("forced".into()))
+    });
+    assert!(result.is_err());
+    assert!(store.accounts().unwrap().is_empty());
+}
+
+#[test]
+fn linking_a_remote_id_replaces_an_imported_copy() {
+    let store = Store::open_in_memory(&KEY).unwrap();
+    let sms = account(Service::Sms, "default");
+    store.upsert_account(&sms, 1).unwrap();
+    let conv = conversation(&sms, "1", "Alice", 0);
+    store.upsert_conversation(&conv).unwrap();
+    store.insert_message(&text(&conv.key, "local", None, 5, "hi", MessageState::Sending)).unwrap();
+    store.insert_message(&text(&conv.key, "imported", Some("sms:3"), 5, "hi", MessageState::Sent)).unwrap();
+    store.set_remote_id(&MessageId("local".into()), "sms:3").unwrap();
+    let messages = store.messages(&conv.key, None, 10).unwrap();
+    assert_eq!(messages.len(), 1);
+    assert_eq!(messages[0].id.as_str(), "local");
+    assert_eq!(messages[0].remote_id.as_deref(), Some("sms:3"));
+}
+
+#[test]
+fn secrets_edits_and_read_receipts() {
+    let store = Store::open_in_memory(&KEY).unwrap();
+    let ig = account(Service::Instagram, "17840000000000001");
+    store.upsert_account(&ig, 1).unwrap();
+    assert_eq!(store.secret(&ig.id).unwrap(), None);
+    store.set_secret(&ig.id, b"{\"cookies\":{}}", 2).unwrap();
+    store.set_secret(&ig.id, b"{\"cookies\":{\"a\":1}}", 3).unwrap();
+    assert_eq!(store.secret(&ig.id).unwrap().as_deref(), Some(&b"{\"cookies\":{\"a\":1}}"[..]));
+
+    let conv = conversation(&ig, "t1", "Alice", 0);
+    store.upsert_conversation(&conv).unwrap();
+    store.insert_message(&text(&conv.key, "m1", Some("mid.1"), 10, "Salut", MessageState::Received)).unwrap();
+    store.insert_message(&text(&conv.key, "m2", Some("mid.2"), 20, "Coucou", MessageState::Sent)).unwrap();
+    store.insert_message(&text(&conv.key, "m3", Some("mid.3"), 30, "Tu viens ?", MessageState::Sent)).unwrap();
+
+    assert_eq!(store.edit_text(&ig.id, "mid.1", "Salut !").unwrap(), Some(conv.key.clone()));
+    assert_eq!(store.message(&MessageId("m1".into())).unwrap().unwrap().body, MessageBody::Text { text: "Salut !".into() });
+    assert_eq!(store.mark_outgoing_read_until(&conv.key, 25).unwrap(), 1);
+    assert_eq!(store.message(&MessageId("m2".into())).unwrap().unwrap().state, MessageState::Read);
+    assert_eq!(store.message(&MessageId("m3".into())).unwrap().unwrap().state, MessageState::Sent);
+    assert_eq!(store.delete_by_remote_id(&ig.id, "mid.3").unwrap(), Some(conv.key.clone()));
+    assert_eq!(store.delete_by_remote_id(&ig.id, "mid.3").unwrap(), None);
+
+    store.delete_conversation(&conv.key).unwrap();
+    assert!(store.inbox(InboxFilter::All, None, false).unwrap().is_empty());
+    store.remove_account(&ig.id).unwrap();
+    assert_eq!(store.secret(&ig.id).unwrap(), None);
+}

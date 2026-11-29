@@ -1,0 +1,18 @@
+[package]
+name = "messenfeur-store"
+description = "Encrypted local storage (SQLCipher) for accounts, conversations and messages."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+publish = false
+
+[dependencies]
+messenfeur-model.workspace = true
+rusqlite.workspace = true
+thiserror.workspace = true
+zeroize.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

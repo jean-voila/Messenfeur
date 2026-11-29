@@ -1,0 +1,95 @@
+package fr.messenfeur.app.navigation
+
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.lifecycle.viewmodel.navigation3.rememberViewModelStoreNavEntryDecorator
+import androidx.navigation3.runtime.entryProvider
+import androidx.navigation3.runtime.rememberNavBackStack
+import androidx.navigation3.runtime.rememberSaveableStateHolderNavEntryDecorator
+import androidx.navigation3.ui.NavDisplay
+import fr.messenfeur.app.MessenfeurApp
+import fr.messenfeur.app.ui.conversation.ConversationScreen
+import fr.messenfeur.app.ui.compose.NewConversationScreen
+import fr.messenfeur.app.ui.details.ConversationDetailsScreen
+import fr.messenfeur.app.ui.inbox.InboxScreen
+import fr.messenfeur.app.ui.inbox.MessageRequestsScreen
+import fr.messenfeur.app.ui.login.InstagramLoginScreen
+import fr.messenfeur.app.ui.settings.SettingsScreen
+import kotlinx.coroutines.flow.Flow
+
+@Composable
+fun MessenfeurNavigation(app: MessenfeurApp, openRequests: Flow<Conversation>) {
+    val backStack = rememberNavBackStack(Inbox)
+
+    LaunchedEffect(openRequests) {
+        openRequests.collect { destination ->
+            backStack.removeAll { it is Conversation || it is NewConversation }
+            backStack.add(destination)
+        }
+    }
+
+    NavDisplay(
+        backStack = backStack,
+        onBack = { if (backStack.size > 1) backStack.removeAt(backStack.lastIndex) },
+        entryDecorators = listOf(
+            rememberSaveableStateHolderNavEntryDecorator(),
+            rememberViewModelStoreNavEntryDecorator(),
+        ),
+        entryProvider = entryProvider {
+            entry<Inbox> {
+                InboxScreen(
+                    app = app,
+                    onOpen = { reference -> backStack.add(reference.destination()) },
+                    onNewConversation = { backStack.add(NewConversation) },
+                    onSettings = { backStack.add(Settings) },
+                    onInstagramLogin = { backStack.add(InstagramLogin) },
+                    onRequests = { backStack.add(MessageRequests) },
+                )
+            }
+            entry<MessageRequests> {
+                MessageRequestsScreen(
+                    app = app,
+                    onBack = { backStack.removeAt(backStack.lastIndex) },
+                    onOpen = { reference -> backStack.add(reference.destination()) },
+                )
+            }
+            entry<Conversation> { destination ->
+                ConversationScreen(
+                    app = app,
+                    reference = destination.reference,
+                    initialDraft = destination.draft,
+                    onBack = { backStack.removeAt(backStack.lastIndex) },
+                    onDetails = { backStack.add(ConversationDetails(destination.accountId, destination.remoteId)) },
+                )
+            }
+            entry<ConversationDetails> { destination ->
+                ConversationDetailsScreen(
+                    app = app,
+                    reference = destination.reference,
+                    onBack = { backStack.removeAt(backStack.lastIndex) },
+                    onLeft = { backStack.removeAll { it is Conversation || it is ConversationDetails } },
+                )
+            }
+            entry<NewConversation> {
+                NewConversationScreen(
+                    app = app,
+                    onBack = { backStack.removeAt(backStack.lastIndex) },
+                    onOpen = { reference ->
+                        backStack.removeAt(backStack.lastIndex)
+                        backStack.add(reference.destination())
+                    },
+                )
+            }
+            entry<Settings> {
+                SettingsScreen(
+                    app = app,
+                    onBack = { backStack.removeAt(backStack.lastIndex) },
+                    onInstagramLogin = { backStack.add(InstagramLogin) },
+                )
+            }
+            entry<InstagramLogin> {
+                InstagramLoginScreen(app = app, onDone = { backStack.removeAt(backStack.lastIndex) })
+            }
+        },
+    )
+}

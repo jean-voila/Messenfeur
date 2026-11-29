@@ -1,0 +1,213 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name" translatable="false">Messenfeur</string>
+
+    <!-- Services -->
+    <string name="service_instagram" translatable="false">Instagram</string>
+    <string name="service_signal" translatable="false">Signal</string>
+    <string name="service_sms" translatable="false">SMS</string>
+    <string name="service_sms_security">SMS · not encrypted</string>
+    <string name="service_signal_security">Signal · end-to-end encrypted</string>
+    <string name="service_instagram_security" translatable="false">Instagram</string>
+
+    <!-- Inbox -->
+    <string name="inbox_search">Search conversations</string>
+    <string name="inbox_clear_search">Clear search</string>
+    <string name="inbox_settings">Settings</string>
+    <string name="inbox_filter_all">All</string>
+    <string name="inbox_new">New message</string>
+    <string name="inbox_you">You: %1$s</string>
+    <string name="inbox_empty_title">No conversations yet</string>
+    <string name="inbox_empty_body">Connect a messaging service to see your conversations here.</string>
+    <string name="inbox_no_results">No conversation matches “%1$s”</string>
+    <plurals name="inbox_unread">
+        <item quantity="one">%1$d unread message</item>
+        <item quantity="other">%1$d unread messages</item>
+    </plurals>
+    <string name="inbox_pinned">Pinned</string>
+    <string name="inbox_muted">Muted</string>
+    <string name="inbox_failed">Not sent</string>
+
+    <!-- Setup -->
+    <string name="setup_sms_title">Use Messenfeur for SMS</string>
+    <string name="setup_sms_body">Make Messenfeur your default SMS app to read, receive and send your text messages. Android then lets only Messenfeur send SMS; RCS chats of Google Messages stop.</string>
+    <string name="setup_sms_action">Make default SMS app</string>
+    <string name="setup_coming_soon">Signal is coming next.</string>
+    <string name="setup_instagram_title">Connect Instagram</string>
+    <string name="setup_instagram_body">Your direct messages, in the same inbox. Instagram may ask you to confirm it’s you.</string>
+
+    <!-- Conversation -->
+    <string name="conversation_back">Back</string>
+    <string name="conversation_message_hint">%1$s message</string>
+    <string name="conversation_send">Send</string>
+    <string name="conversation_today">Today</string>
+    <string name="conversation_yesterday">Yesterday</string>
+    <string name="conversation_state_queued">Waiting</string>
+    <string name="conversation_state_sending">Sending…</string>
+    <string name="conversation_state_uncertain">Not confirmed yet</string>
+    <string name="conversation_state_sent">Sent</string>
+    <string name="conversation_state_delivered">Delivered</string>
+    <string name="conversation_state_read">Read</string>
+    <string name="conversation_state_failed">Not sent · Tap to retry</string>
+    <string name="conversation_copy">Copy text</string>
+    <string name="conversation_copied">Copied</string>
+    <string name="conversation_retry">Retry</string>
+    <string name="conversation_delete_local">Delete from this device</string>
+    <string name="conversation_unsupported">Messenfeur cannot show this message yet</string>
+    <string name="content_photo">Photo</string>
+    <string name="content_video">Video</string>
+    <string name="content_voice">Voice message</string>
+    <string name="content_audio">Audio</string>
+    <string name="content_gif">GIF</string>
+    <string name="content_sticker">Sticker</string>
+    <string name="content_link">Shared content</string>
+    <string name="content_file">Attachment</string>
+    <string name="content_ephemeral_photo">Ephemeral photo</string>
+    <string name="content_ephemeral_video">Ephemeral video</string>
+    <string name="content_other">Message</string>
+    <string name="conversation_ephemeral_hint">Open it in Instagram, which tells the sender it was seen.</string>
+    <string name="conversation_play">Play</string>
+    <string name="conversation_pause">Pause</string>
+    <string name="conversation_media_close">Close</string>
+    <string name="conversation_media_failed">This media could not be loaded</string>
+    <string name="conversation_reply">Reply</string>
+    <string name="conversation_replying_to">Replying to %1$s</string>
+    <string name="conversation_reply_cancel">Cancel reply</string>
+    <string name="conversation_you">You</string>
+    <string name="conversation_reply_missing">Original message not loaded</string>
+    <string name="conversation_edit">Edit</string>
+    <string name="conversation_editing">Editing message</string>
+    <string name="conversation_edit_cancel">Cancel editing</string>
+    <string name="conversation_unsend">Unsend</string>
+    <string name="conversation_unsend_title">Unsend this message?</string>
+    <string name="conversation_unsend_body">It will be removed for everyone in the conversation.</string>
+    <string name="conversation_cancel">Cancel</string>
+    <string name="conversation_react">React with %1$s</string>
+    <string name="conversation_reactions">Reactions: %1$s</string>
+    <string name="conversation_record">Record a voice message</string>
+    <string name="conversation_recording">Recording %1$s</string>
+    <string name="conversation_recording_cancel">Discard the recording</string>
+    <string name="conversation_recording_send">Send the voice message</string>
+    <string name="conversation_microphone_needed">Messenfeur needs the microphone to record voice messages.</string>
+    <string name="conversation_media_too_large">This file is too large to send</string>
+    <string name="conversation_media_unreadable">This file could not be read</string>
+    <string name="conversation_action_failed">It did not work: %1$s</string>
+    <string name="conversation_rename">Rename the group</string>
+    <string name="conversation_rename_hint">Group name</string>
+    <string name="conversation_save">Save</string>
+    <string name="conversation_camera">Camera</string>
+    <string name="conversation_gallery">Photos and videos</string>
+    <string name="conversation_gallery_send">Send (%1$d)</string>
+    <string name="capture_send">Send</string>
+    <string name="capture_view_once">View once</string>
+    <string name="capture_allow_replay">Allow replay</string>
+    <string name="capture_keep">Keep in chat</string>
+    <string name="capture_ephemeral_unavailable">Messenfeur cannot send view once or replayable media yet. This photo will stay in the chat.</string>
+    <string name="conversation_pin">Pin</string>
+    <string name="conversation_unpin">Unpin</string>
+    <string name="conversation_mute">Mute</string>
+    <string name="conversation_unmute">Unmute</string>
+    <string name="conversation_archive">Archive</string>
+    <string name="conversation_unarchive">Unarchive</string>
+
+    <!-- New conversation -->
+    <string name="compose_title">New message</string>
+    <string name="compose_search">Name or phone number</string>
+    <string name="compose_send_to">Send to %1$s</string>
+    <string name="compose_contacts_permission">Allow access to contacts to find people by name.</string>
+    <string name="compose_first_message">First message to @%1$s</string>
+    <string name="compose_allow">Allow</string>
+    <string name="compose_needs_sms">New conversations are SMS for now. Make Messenfeur your default SMS app first.</string>
+    <string name="compose_new_group">New group</string>
+    <string name="compose_create_group">Create the group</string>
+    <string name="compose_group_hint">Choose at least two people</string>
+    <string name="compose_remove_person">Remove %1$s</string>
+    <string name="requests_title">Message requests</string>
+    <string name="requests_empty">No message requests</string>
+    <string name="requests_explanation">People you don’t follow can ask to message you. They won’t know you saw their request until you accept it.</string>
+    <string name="conversation_request_title">%1$s wants to send you a message</string>
+    <string name="conversation_request_body">They won’t know you saw it until you accept.</string>
+    <string name="conversation_request_accept">Accept</string>
+    <string name="conversation_request_delete">Delete</string>
+    <string name="details_profile">Profile</string>
+    <string name="details_mute">Mute</string>
+    <string name="details_unmute">Unmute</string>
+    <string name="details_options">Options</string>
+    <string name="details_add">Add</string>
+    <string name="details_people">People</string>
+    <string name="details_media">Media</string>
+    <string name="details_links">Links</string>
+    <string name="details_media_empty">Photos and videos shared in this conversation appear here.</string>
+    <string name="details_links_empty">Posts, reels and links shared in this conversation appear here.</string>
+    <string name="details_leave">Leave the group</string>
+    <string name="details_leave_title">Leave this group?</string>
+    <string name="details_leave_body">You will no longer receive its messages.</string>
+    <string name="details_block">Block</string>
+    <string name="details_block_title">Block %1$s?</string>
+    <string name="details_block_body">They won’t be able to message you or find your profile on Instagram.</string>
+    <string name="details_remove">Remove from the group</string>
+    <string name="details_add_people">Add people</string>
+    <string name="details_add_confirm">Add (%1$d)</string>
+
+    <!-- Settings -->
+    <string name="settings_title">Settings</string>
+    <string name="settings_accounts">Accounts</string>
+    <string name="settings_sms_default">Default SMS app</string>
+    <string name="settings_sms_not_default">Not the default SMS app</string>
+    <string name="settings_coming_soon">Coming soon</string>
+    <string name="settings_appearance">Appearance</string>
+    <string name="settings_colors">Colors</string>
+    <string name="settings_colors_brand">Citron</string>
+    <string name="settings_colors_wallpaper">Wallpaper</string>
+    <string name="settings_privacy">Privacy</string>
+    <string name="settings_encrypted_storage">Messages stored on this phone are encrypted, with a key kept in the Android Keystore. Nothing is backed up to the cloud and there is no Messenfeur server.</string>
+    <string name="settings_reset">Delete local data</string>
+    <string name="settings_reset_body">Deletes Messenfeur’s copy of your conversations and its key. Messages stay with each service, and SMS stay on the phone.</string>
+    <string name="settings_reset_confirm">Delete</string>
+    <string name="settings_cancel">Cancel</string>
+    <string name="settings_about">About</string>
+    <string name="settings_version">Version %1$s</string>
+    <string name="settings_license">Free software under the GNU Affero General Public License v3.0</string>
+    <string name="settings_source">Source code</string>
+
+    <!-- Sign-in -->
+    <string name="login_instagram_title" translatable="false">Instagram</string>
+    <string name="login_instagram_credentials">Sign in with your Instagram account. Instagram may ask you to confirm it’s you.</string>
+    <string name="login_field_username">Username, email or phone number</string>
+    <string name="login_field_password">Password</string>
+    <string name="login_show_password">Show password</string>
+    <string name="login_hide_password">Hide password</string>
+    <string name="login_error_network">Instagram could not be reached. Check the connection and try again.</string>
+    <string name="login_error_service">Instagram could not complete the sign-in.</string>
+    <string name="login_continue">Continue</string>
+    <string name="login_waiting">Waiting for your confirmation…</string>
+    <string name="login_unsupported_step">Instagram asks for a step Messenfeur cannot show. Finish it in the Instagram app or on instagram.com, then try again.</string>
+    <string name="login_instagram_privacy">Messenfeur signs in the way Instagram’s Android app does. Your password goes encrypted to Instagram and is never stored; the session stays encrypted on this phone. Instagram does not allow third-party apps: your account may be asked to confirm its identity, or be restricted.</string>
+    <string name="settings_sign_in">Sign in</string>
+    <string name="settings_sign_out">Sign out</string>
+    <string name="settings_sign_out_title">Sign out of %1$s?</string>
+    <string name="settings_sign_out_body">The session ends on Instagram and Messenfeur deletes its copy of the conversations from this phone.</string>
+    <string name="settings_not_signed_in">Not signed in</string>
+    <string name="settings_needs_attention">Sign in again</string>
+
+    <!-- Errors -->
+    <string name="error_database_title">Your local data cannot be opened</string>
+    <string name="error_database_body">The key that protects Messenfeur’s database is no longer available on this phone. Delete the local data to start again: your SMS stay on the phone and other messages stay with their services.</string>
+
+    <string name="connection_channel">Connection</string>
+    <string name="connection_channel_description">Keeps Messenfeur connected to receive messages while it’s closed</string>
+    <string name="connection_notification">Messenfeur is connected</string>
+    <string name="settings_background">Background connection</string>
+    <string name="settings_background_body">Allow Messenfeur to stay connected when the battery saver would cut it off. Without it, Instagram messages can arrive late.</string>
+    <string name="settings_background_allow">Allow</string>
+    <!-- Notifications -->
+    <string name="notification_channel_messages">Messages</string>
+    <string name="notification_channel_messages_description">New messages from every service</string>
+    <string name="notification_reply">Reply</string>
+    <string name="notification_mark_read">Mark as read</string>
+    <string name="notification_me">You</string>
+    <plurals name="details_people_count">
+        <item quantity="one">%d person</item>
+        <item quantity="other">%d people</item>
+    </plurals>
+</resources>
