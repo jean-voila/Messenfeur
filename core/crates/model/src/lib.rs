@@ -114,6 +114,13 @@ impl Conversation {
         let names: Vec<&str> = self.participants.iter().map(Participant::label).collect();
         if names.is_empty() { String::new() } else { names.join(", ") }
     }
+
+    /// The account's conversation with itself: Signal's Note to Self.
+    pub fn is_note_to_self(&self) -> bool {
+        self.key.account.service() == Service::Signal
+            && self.kind == ConversationKind::Direct
+            && self.key.remote_id == self.key.account.local()
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

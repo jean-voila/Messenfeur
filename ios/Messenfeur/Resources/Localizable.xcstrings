@@ -364,6 +364,16 @@
         }
       }
     },
+    "Note to Self": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Note à soi"
+          }
+        }
+      }
+    },
     "OK": {
       "localizations": {
         "fr": {

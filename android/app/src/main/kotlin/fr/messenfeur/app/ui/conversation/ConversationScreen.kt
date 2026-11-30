@@ -1,5 +1,6 @@
 package fr.messenfeur.app.ui.conversation
 
+import fr.messenfeur.app.ui.common.shownTitle
 import android.Manifest
 import android.content.ClipData
 import android.content.pm.PackageManager
@@ -337,7 +338,7 @@ fun ConversationScreen(
                                     size = 40.dp,
                                 )
                                 Column(Modifier.padding(start = 10.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                    Text(conversation.title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    Text(conversation.shownTitle, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                                         ServiceBadge(viewModel.service.style, size = 15.dp)
                                         val typingNames = typing.map { id -> conversation.participants.firstOrNull { it.remoteId == id }?.let { it.displayName ?: it.handle } ?: "" }

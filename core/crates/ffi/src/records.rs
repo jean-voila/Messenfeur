@@ -229,6 +229,8 @@ pub struct ConversationSummaryRecord {
     pub archived: bool,
     /// A message request, listed apart until accepted.
     pub request: bool,
+    /// The account's conversation with itself: the apps call it Note to Self, in their language.
+    pub note_to_self: bool,
     /// Text of the last message (first line, or caption). Empty for media without a caption:
     /// the apps name `last_message_kind` instead.
     pub last_message_preview: Option<String>,
@@ -241,6 +243,7 @@ impl From<ConversationSummary> for ConversationSummaryRecord {
     fn from(summary: ConversationSummary) -> Self {
         let conversation = summary.conversation;
         let title = conversation.display_title();
+        let note_to_self = conversation.is_note_to_self();
         let last = summary.last_message;
         ConversationSummaryRecord {
             reference: (&conversation.key).into(),
@@ -254,6 +257,7 @@ impl From<ConversationSummary> for ConversationSummaryRecord {
             pinned: conversation.pinned,
             archived: conversation.archived,
             request: conversation.request,
+            note_to_self,
             last_message_from_me: matches!(last.as_ref().map(|m| &m.sender), Some(model::Sender::Me)),
             last_message_state: last.as_ref().map(|m| m.state.clone().into()),
             last_message_kind: last.as_ref().map(|m| m.preview.kind.into()),

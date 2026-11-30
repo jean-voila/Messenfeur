@@ -73,6 +73,7 @@
     <string name="conversation_reply_cancel">Cancel reply</string>
     <string name="conversation_you">You</string>
     <string name="conversation_reply_missing">Original message not loaded</string>
+    <string name="conversation_note_to_self">Note to Self</string>
     <string name="conversation_edit">Edit</string>
     <string name="conversation_editing">Editing message</string>
     <string name="conversation_edit_cancel">Cancel editing</string>

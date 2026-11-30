@@ -1,5 +1,6 @@
 package fr.messenfeur.app.ui.inbox
 
+import fr.messenfeur.app.ui.common.shownTitle
 import android.Manifest
 import android.content.pm.PackageManager
 import android.os.Build
@@ -278,7 +279,7 @@ fun InboxScreen(
     if (selectedConversation != null) {
         ModalBottomSheet(onDismissRequest = { actionsFor = null }) {
             Text(
-                selectedConversation.title,
+                selectedConversation.shownTitle,
                 style = MaterialTheme.typography.titleLarge,
                 modifier = Modifier.padding(horizontal = 24.dp, vertical = 12.dp),
             )
@@ -407,7 +408,7 @@ internal fun ConversationRow(
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
-                        conversation.title,
+                        conversation.shownTitle,
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = if (unread) FontWeight.Bold else FontWeight.SemiBold,
                         maxLines = 1,

@@ -138,7 +138,7 @@ private struct ConversationRow: View {
             )
             VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: 4) {
-                    Text(conversation.title)
+                    Text(conversation.shownTitle)
                         .font(.headline)
                         .fontWeight(unread ? .bold : .semibold)
                         .lineLimit(1)

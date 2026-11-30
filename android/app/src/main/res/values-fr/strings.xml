@@ -64,6 +64,7 @@
     <string name="conversation_reply_cancel">Annuler la réponse</string>
     <string name="conversation_you">Vous</string>
     <string name="conversation_reply_missing">Message d’origine non chargé</string>
+    <string name="conversation_note_to_self">Note à soi</string>
     <string name="conversation_edit">Modifier</string>
     <string name="conversation_editing">Modification du message</string>
     <string name="conversation_edit_cancel">Annuler la modification</string>

@@ -1,5 +1,6 @@
 package fr.messenfeur.app.ui.details
 
+import fr.messenfeur.app.ui.common.shownTitle
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.widget.Toast
@@ -245,7 +246,7 @@ fun ConversationDetailsScreen(
                                         .semantics { contentDescription = photoLabel },
                                 )
                                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                    Text(current.title, style = MaterialTheme.typography.headlineSmall)
+                                    Text(current.shownTitle, style = MaterialTheme.typography.headlineSmall)
                                     val subtitle = when {
                                         group -> pluralStringResource(R.plurals.details_people_count, current.participants.size + 1, current.participants.size + 1)
                                         else -> person?.handle ?: stringResource(current.service.labelRes)

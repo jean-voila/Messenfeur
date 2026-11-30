@@ -296,6 +296,24 @@ mod signal_events {
         assert_eq!(conversations, vec![ALICE.to_string()]);
     }
 
+    #[test]
+    fn the_accounts_own_conversation_is_note_to_self() {
+        let (core, account, _) = signal_core();
+        signal::apply_for_test(
+            &core,
+            &account,
+            vec![
+                Update::Message { message: incoming(&account, ME, 1000, "Groceries"), group: None, expires_in_secs: 0 },
+                Update::Message { message: incoming(&account, ALICE, 2000, "Hi"), group: None, expires_in_secs: 0 },
+            ],
+        )
+        .unwrap();
+        let own = core.conversation(ConversationRef { account_id: account.to_string(), remote_id: ME.into() }).unwrap().unwrap();
+        assert!(own.note_to_self);
+        let other = core.conversation(ConversationRef { account_id: account.to_string(), remote_id: ALICE.into() }).unwrap().unwrap();
+        assert!(!other.note_to_self);
+    }
+
     fn incoming(account: &AccountId, author: &str, at: i64, text: &str) -> Message {
         let remote = format!("{author}:{at}");
         Message {

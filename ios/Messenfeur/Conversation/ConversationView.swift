@@ -51,12 +51,12 @@ struct ConversationView: View {
         .defaultScrollAnchor(.bottom)
         .scrollDismissesKeyboard(.interactively)
         .safeAreaInset(edge: .bottom) { composer }
-        .navigationTitle(conversation?.title ?? "")
+        .navigationTitle(conversation?.shownTitle ?? "")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .principal) {
                 VStack(spacing: 1) {
-                    Text(conversation?.title ?? "").font(.headline).lineLimit(1)
+                    Text(conversation?.shownTitle ?? "").font(.headline).lineLimit(1)
                     Label {
                         Text(service.securityLabel)
                     } icon: {

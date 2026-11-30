@@ -37,3 +37,10 @@ extension ContentKind {
         }
     }
 }
+
+extension ConversationSummaryRecord {
+    /// The conversation's name as shown: the account's conversation with itself is Note to Self.
+    var shownTitle: String {
+        noteToSelf ? String(localized: "Note to Self") : title
+    }
+}

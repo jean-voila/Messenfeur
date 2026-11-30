@@ -2,6 +2,9 @@ package fr.messenfeur.app.ui.common
 
 import android.content.Context
 import androidx.annotation.StringRes
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.ReadOnlyComposable
+import androidx.compose.ui.res.stringResource
 import fr.messenfeur.app.R
 import fr.messenfeur.core.ffi.ContentKind
 import fr.messenfeur.core.ffi.ConversationKind
@@ -88,3 +91,10 @@ fun MessageContent.previewText(context: Context): String = when (this) {
 /** Services whose messages the core sends itself, with replies, reactions and media. */
 val ServiceKind.sendsThroughCore: Boolean
     get() = this == ServiceKind.INSTAGRAM || this == ServiceKind.SIGNAL
+
+/**
+ * The conversation's name as shown: the account's conversation with itself is Note to Self.
+ * Avatars keep [ConversationSummaryRecord.title], the account's own name and initials.
+ */
+val ConversationSummaryRecord.shownTitle: String
+    @Composable @ReadOnlyComposable get() = if (noteToSelf) stringResource(R.string.conversation_note_to_self) else title
