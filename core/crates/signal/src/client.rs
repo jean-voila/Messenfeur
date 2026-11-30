@@ -639,7 +639,7 @@ fn start_receiving(state: &Shared) {
     });
 }
 
-/// Hands updates to the core, after describing the conversations it does not know yet.
+/// Hands updates to the core, then the descriptions of the conversations it did not know.
 async fn deliver_updates(state: &Shared, updates: Vec<Update>, live: bool) {
     if updates.is_empty() {
         return;
@@ -655,13 +655,14 @@ async fn deliver_updates(state: &Shared, updates: Vec<Update>, live: bool) {
             threads.push(remote_id);
         }
     }
+    // The messages first: they create the conversations their descriptions then complete.
+    emit(state, Event::Updates { updates, live });
     if !threads.is_empty() {
         let infos = describe_now(state, &threads, true).await;
         if !infos.is_empty() {
             emit(state, Event::Conversations(infos));
         }
     }
-    emit(state, Event::Updates { updates, live });
 }
 
 fn describe(state: &Shared, threads: Vec<String>, fetch: bool) {
