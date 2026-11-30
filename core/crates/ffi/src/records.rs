@@ -329,6 +329,9 @@ pub struct AttachmentRecord {
     pub local_uri: Option<String>,
     pub remote_ref: Option<String>,
     pub preview_ref: Option<String>,
+    /// Levels of a voice message, from 0 to 255, once the device has measured them.
+    #[uniffi(default = None)]
+    pub waveform: Option<Vec<u8>>,
 }
 
 impl From<model::Attachment> for AttachmentRecord {
@@ -344,6 +347,7 @@ impl From<model::Attachment> for AttachmentRecord {
             local_uri: a.local_uri,
             remote_ref: a.remote_ref,
             preview_ref: a.preview_ref,
+            waveform: None,
         }
     }
 }

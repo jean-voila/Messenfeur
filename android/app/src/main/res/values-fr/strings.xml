@@ -134,7 +134,7 @@
     <string name="settings_coming_soon">Bientôt</string>
     <string name="settings_appearance">Apparence</string>
     <string name="settings_colors">Couleurs</string>
-    <string name="settings_colors_brand">Nuit</string>
+    <string name="settings_colors_brand">Citron</string>
     <string name="settings_colors_wallpaper">Fond d’écran</string>
     <string name="settings_privacy">Confidentialité</string>
     <string name="settings_encrypted_storage">Les messages enregistrés sur ce téléphone sont chiffrés, avec une clé conservée dans le Keystore d’Android. Rien n’est sauvegardé dans le cloud et il n’y a pas de serveur Messenfeur.</string>

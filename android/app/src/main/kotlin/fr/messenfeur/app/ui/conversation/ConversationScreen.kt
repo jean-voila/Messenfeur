@@ -735,7 +735,12 @@ private fun MessageBubble(
                             is MessageContent.Media -> {
                                 inBubble.forEach { attachment ->
                                     when (attachment.kind) {
-                                        ContentKind.VOICE, ContentKind.AUDIO -> VoiceAttachment(attachment, container)
+                                        ContentKind.VOICE, ContentKind.AUDIO -> VoiceAttachment(
+                                            attachment,
+                                            container,
+                                            messageId = message.id,
+                                            position = body.attachments.indexOf(attachment),
+                                        )
                                         ContentKind.LINK -> {
                                             val share = remember(attachment.remoteRef, onOpenShare != null) {
                                                 if (onOpenShare != null) attachment.remoteRef?.let(::instagramShareLink) else null

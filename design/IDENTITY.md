@@ -36,11 +36,11 @@ shapes, and an acid lime that appears once.
 
 | Token | Dark | Light | Use |
 | --- | --- | --- | --- |
-| `background` | `#05061C` | `#F6F6FF` | Page, artboard and app background |
+| `background` | `#05061C` | `#F6F6FF` | Page and artboard background |
 | `surface` | `#0D0F33` | `#FFFFFF` | Cards, panels, list rows |
 | `raised` | `#1A1D4A` | `#E3E4F6` | Raised elements, phone frames |
 | `primary` (acid blue) | `#8C96FF` | `#3437E0` | Brand color, main buttons, labels on visuals |
-| `primary-strong` (ultramarine) | `#2B2FD6` | `#2B2FD6` | Logo's back bubble, the account's own message bubbles, filled shapes |
+| `primary-strong` (ultramarine) | `#2B2FD6` | `#2B2FD6` | Logo's back bubble, filled shapes |
 | `primary-bright` | `#C3C8FF` | `#DFE1FF` | Highlights, the logo's front bubble |
 | `container` | `#14177A` | `#DFE1FF` | Large background shapes (top of their gradient) |
 | `deep` | `#080A3A` | `#10137A` | Bottom of shape gradients, icon background |
@@ -50,9 +50,11 @@ shapes, and an acid lime that appears once.
 | `outline` | `#2C3170` | `#C5C7E3` | Hairlines, borders |
 | `bezel` | `#474C86` | `#75789C` | Phone frame border on visuals |
 
-The full Material 3 schemes are in
-`android/designsystem/src/main/kotlin/fr/messenfeur/designsystem/Color.kt` (`NuitDark`,
-`NuitLight`); iOS uses the `Nuit`, `AccentColor`, `BubbleMine` and `LaunchBackground` assets.
+Nuit is the palette of the identity, not of the app: the logo, the launcher and store icons, the
+banner, the mockups' frames and backgrounds, the story, the carousel and the website. The app's
+interface keeps its own colors (`android/designsystem/src/main/kotlin/fr/messenfeur/designsystem/Color.kt`,
+the iOS asset catalog) and the person's choice of Material You colors; screenshots show the app
+as it is.
 
 Rules:
 
@@ -62,8 +64,8 @@ Rules:
   `primary-bright` → `primary`), running from the top left, never inside cards.
 - Services keep their own colors on their badges (Signal blue, Instagram gradient, SMS teal):
   they name the service, they are not the brand.
-- With "Wallpaper" colors, Android's Material You replaces the palette in the app; visuals always
-  use Nuit.
+- Nuit never recolors the app's interface: visuals frame real screenshots of the app's own
+  colors.
 
 ## Logo
 

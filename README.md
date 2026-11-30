@@ -65,7 +65,7 @@ The phone frames are illustrations. Editable artwork is in [`design/`](design/).
   posts and reels, mute, block. A persistent request limiter keeps traffic close to the
   official app's.
 - **SMS/MMS.** Default SMS app role, sending and receiving, delivery reports, contact names.
-- **Appearance.** Light and dark themes, the Nuit palette or your wallpaper's colors (Material
+- **Appearance.** Light and dark themes, the app's own palette or your wallpaper's colors (Material
   You), a choice of typeface and weight.
 - **Background.** On Android, a foreground service keeps the services connected when the app is
   closed, since there is no server to wake it up.

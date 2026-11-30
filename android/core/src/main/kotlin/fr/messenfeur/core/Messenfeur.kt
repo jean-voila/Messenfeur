@@ -199,6 +199,10 @@ class Messenfeur private constructor(private val core: MessenfeurCore) {
     /** The bytes of an encrypted attachment or picture, in memory only. Blocks on the network. */
     fun loadMediaBlocking(reference: String): ByteArray = core.loadMedia(reference)
 
+    /** Records the levels measured for the voice message at [position] of a message. */
+    suspend fun setWaveform(messageId: String, position: Int, levels: ByteArray) =
+        io { core.setWaveform(messageId, position.toUInt(), levels) }
+
     suspend fun setTyping(reference: ConversationRef, typing: Boolean) = io { core.setTyping(reference, typing) }
 
     /** Seconds after which new messages disappear, 0 when they stay. */

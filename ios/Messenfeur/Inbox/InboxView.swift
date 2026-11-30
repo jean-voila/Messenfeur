@@ -59,7 +59,7 @@ struct InboxView: View {
                     } label: {
                         Label(conversation.pinned ? "Unpin" : "Pin", systemImage: conversation.pinned ? "pin.slash.fill" : "pin.fill")
                     }
-                    .tint(Color("Nuit"))
+                    .tint(Color("Citron"))
                 }
                 .swipeActions(edge: .trailing) {
                     Button {
@@ -164,7 +164,7 @@ private struct ConversationRow: View {
                             .foregroundStyle(Color("OnBubbleMine"))
                             .padding(.horizontal, 7)
                             .padding(.vertical, 2)
-                            .background(Capsule().fill(Color("Nuit")))
+                            .background(Capsule().fill(Color("Citron")))
                             .accessibilityLabel(Text("\(Int(conversation.unreadCount)) unread"))
                     }
                 }

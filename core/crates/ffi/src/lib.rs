@@ -213,6 +213,13 @@ impl MessenfeurCore {
             store.messages(&key, before.as_ref(), limit.clamp(1, 500))?.into_iter().map(Into::into).collect();
         for record in &mut records {
             record.expires_at_ms = store.expires_at(&MessageId(record.id.clone()))?;
+            if let MessageContent::Media { attachments, .. } = &mut record.content {
+                for (position, levels) in store.waveforms(&MessageId(record.id.clone()))? {
+                    if let Some(attachment) = attachments.get_mut(position as usize) {
+                        attachment.waveform = Some(levels);
+                    }
+                }
+            }
             if let Some(reply) = &mut record.reply_to {
                 if let Some(answered) = store.message_by_remote_id(&key.account, &reply.remote_id)? {
                     let preview = answered.body.preview();
@@ -308,6 +315,14 @@ impl MessenfeurCore {
             let mut inserted = 0;
             for incoming in messages {
                 let state: MessageState = incoming.state.into();
+                let waveforms: Vec<(u32, Vec<u8>)> = match &incoming.content {
+                    MessageContent::Media { attachments, .. } => attachments
+                        .iter()
+                        .enumerate()
+                        .filter_map(|(position, attachment)| attachment.waveform.clone().map(|levels| (position as u32, levels)))
+                        .collect(),
+                    _ => Vec::new(),
+                };
                 let message = Message {
                     id: MessageId(uuid::Uuid::new_v4().to_string()),
                     conversation: key.clone(),
@@ -326,17 +341,37 @@ impl MessenfeurCore {
                         })
                         .collect(),
                 };
-                match store.insert_message(&message)? {
-                    InsertOutcome::Inserted => inserted += 1,
+                let id = match store.insert_message(&message)? {
+                    InsertOutcome::Inserted => {
+                        inserted += 1;
+                        message.id.clone()
+                    }
                     InsertOutcome::AlreadyKnown(id) => {
                         store.update_message_state(&id, &state)?;
+                        id
                     }
+                };
+                for (position, levels) in &waveforms {
+                    store.set_waveform(&id, *position, levels)?;
                 }
             }
             Ok(inserted)
         })?;
         self.notify(&[CoreChange::Inbox, CoreChange::Conversation { reference }]);
         Ok(inserted)
+    }
+
+    /// Records the waveform the app measured for the voice message at `position` of a message.
+    pub fn set_waveform(&self, message_id: String, position: u32, levels: Vec<u8>) -> CoreResult<()> {
+        let id = MessageId(message_id);
+        let store = self.store();
+        let Some(message) = store.message(&id)? else {
+            return Err(CoreError::NotFound { detail: format!("message {}", id.0) });
+        };
+        store.set_waveform(&id, position, &levels)?;
+        drop(store);
+        self.notify(&[CoreChange::Conversation { reference: (&message.conversation).into() }]);
+        Ok(())
     }
 
     // Sending
@@ -370,7 +405,8 @@ impl MessenfeurCore {
             preview_ref: None,
         };
         let body = MessageBody::Media { attachments: vec![attachment], caption: None };
-        match key_service(&reference)? {
+        let levels = waveform_levels(&media.waveform);
+        let mut record = match key_service(&reference)? {
             Service::Instagram => {
                 let pending = Arc::new(instagram::PendingMedia { data: media.data, waveform: media.waveform });
                 self.send_with(reference, body, reply_to, |core, id| {
@@ -384,7 +420,17 @@ impl MessenfeurCore {
                 })
             }
             Service::Sms => Err(CoreError::InvalidArgument { detail: "this service cannot send media from Messenfeur yet".into() }),
+        }?;
+        // The recording's own levels are the waveform of the sent voice message.
+        if let Some(levels) = levels {
+            self.store().set_waveform(&MessageId(record.id.clone()), 0, &levels)?;
+            if let MessageContent::Media { attachments, .. } = &mut record.content {
+                if let Some(first) = attachments.first_mut() {
+                    first.waveform = Some(levels);
+                }
+            }
         }
+        Ok(record)
     }
 
     /// Reports what happened to a message handed to a [`PlatformTransport`].
@@ -623,3 +669,27 @@ impl MessenfeurCore {
 
 #[cfg(test)]
 mod tests;
+
+/// Number of bars in a stored waveform.
+pub const WAVEFORM_BARS: usize = 48;
+
+/// The recorder's levels (0 to 1, about ten a second) as a stored waveform: [`WAVEFORM_BARS`]
+/// levels from 0 to 255, the loudest bar at full height. `None` without levels.
+pub(crate) fn waveform_levels(samples: &[f32]) -> Option<Vec<u8>> {
+    if samples.is_empty() {
+        return None;
+    }
+    let bars: Vec<f32> = (0..WAVEFORM_BARS)
+        .map(|bar| {
+            let start = bar * samples.len() / WAVEFORM_BARS;
+            let end = ((bar + 1) * samples.len() / WAVEFORM_BARS).max(start + 1).min(samples.len());
+            let slice = &samples[start.min(samples.len() - 1)..end];
+            slice.iter().copied().fold(0.0, f32::max)
+        })
+        .collect();
+    let loudest = bars.iter().copied().fold(0.0, f32::max);
+    if loudest <= 0.0 {
+        return Some(vec![0; WAVEFORM_BARS]);
+    }
+    Some(bars.iter().map(|level| ((level / loudest).clamp(0.0, 1.0) * 255.0).round() as u8).collect())
+}

@@ -1,9 +1,9 @@
 package fr.messenfeur.designsystem
 
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Typography
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.ReadOnlyComposable
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
@@ -67,8 +67,37 @@ private fun variableFamily(choice: TypefaceChoice, offset: Int, roundness: Float
     },
 )
 
-/** The text of a message bubble, from a typography (the app's, or one being previewed). */
-fun Typography.bubbleText(): TextStyle = bodyLarge.copy(fontSize = 17.5.sp, lineHeight = 24.sp)
+/**
+ * The text of message bubbles and of the composer, in every conversation: Inter, a contemporary
+ * grotesque drawn for screens, whatever typeface the rest of the interface uses. Its optical size
+ * follows the text size and the weight follows the person's choice in Settings.
+ */
+fun bubbleTextStyle(weight: Int): TextStyle {
+    val offset = weight.coerceIn(300, 700) - 400
+    val family = FontFamily(
+        roleWeights.map { role ->
+            Font(
+                resId = R.font.inter,
+                weight = FontWeight(role),
+                variationSettings = FontVariation.Settings(
+                    FontVariation.weight((role + offset).coerceIn(100, 900)),
+                    FontVariation.Setting("opsz", BUBBLE_SIZE),
+                ),
+            )
+        },
+    )
+    return TextStyle(
+        fontFamily = family,
+        fontWeight = FontWeight.Normal,
+        fontSize = BUBBLE_SIZE.sp,
+        lineHeight = 22.sp,
+        letterSpacing = (-0.15).sp,
+    )
+}
+
+private const val BUBBLE_SIZE = 16.5f
+
+val LocalBubbleTextStyle = staticCompositionLocalOf { bubbleTextStyle(400) }
 
 val BubbleTextStyle: TextStyle
-    @Composable @ReadOnlyComposable get() = MaterialTheme.typography.bubbleText()
+    @Composable @ReadOnlyComposable get() = LocalBubbleTextStyle.current

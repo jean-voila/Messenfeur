@@ -389,3 +389,13 @@ mod signal_events {
         assert!(expires > now_ms() + 25_000 && expires <= now_ms() + 30_000);
     }
 }
+
+#[test]
+fn recorder_levels_become_a_waveform() {
+    assert_eq!(crate::waveform_levels(&[]), None);
+    let levels = crate::waveform_levels(&[0.1, 0.5, 0.25]).unwrap();
+    assert_eq!(levels.len(), crate::WAVEFORM_BARS);
+    assert_eq!(*levels.iter().max().unwrap(), 255);
+    let long: Vec<f32> = (0..300).map(|i| (i % 10) as f32 / 10.0).collect();
+    assert_eq!(crate::waveform_levels(&long).unwrap().len(), crate::WAVEFORM_BARS);
+}

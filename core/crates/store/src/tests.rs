@@ -428,3 +428,20 @@ fn disappearing_messages_count_down_from_reading_or_sending() {
     store.set_disappearing(&chat.key, 0).unwrap();
     assert_eq!(store.disappearing(&chat.key).unwrap(), 0);
 }
+
+#[test]
+fn waveforms_survive_updates_and_go_with_their_message() {
+    let store = Store::open_in_memory(&KEY).unwrap();
+    let signal = account(Service::Signal, "me");
+    store.upsert_account(&signal, 1).unwrap();
+    let chat = conversation(&signal, "alice", "Alice", 10);
+    store.upsert_conversation(&chat).unwrap();
+    store.insert_message(&text(&chat.key, "voice", Some("a:1"), 100, "", MessageState::Received)).unwrap();
+    let id = MessageId("voice".into());
+    assert!(store.waveforms(&id).unwrap().is_empty());
+    store.set_waveform(&id, 0, &[1, 2, 3]).unwrap();
+    store.set_waveform(&id, 0, &[4, 5]).unwrap();
+    assert_eq!(store.waveforms(&id).unwrap(), vec![(0, vec![4, 5])]);
+    store.delete_message(&id).unwrap();
+    assert!(store.waveforms(&id).unwrap().is_empty());
+}

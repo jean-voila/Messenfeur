@@ -5,6 +5,5 @@
         <item name="android:statusBarColor">@android:color/transparent</item>
         <item name="android:navigationBarColor">@android:color/transparent</item>
     </style>
-    <!-- Nuit background (design/IDENTITY.md): the app opens on the night blue. -->
-    <color name="launch_background">#05061C</color>
+    <color name="launch_background">#13140B</color>
 </resources>

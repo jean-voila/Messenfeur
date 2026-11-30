@@ -55,7 +55,12 @@ import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
-import androidx.compose.material3.LinearWavyProgressIndicator
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.Canvas
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Size
+import fr.messenfeur.app.media.Waveforms
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -201,8 +206,19 @@ private object VoiceSpeed {
  */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-internal fun VoiceAttachment(attachment: AttachmentRecord, bubbleColor: Color) {
+internal fun VoiceAttachment(attachment: AttachmentRecord, bubbleColor: Color, messageId: String? = null, position: Int = 0) {
     val context = LocalContext.current
+    // The waveform the core has, or the one measured here once the audio is reachable; it is
+    // then stored in the core for next time.
+    var levels by remember(attachment.waveform) { mutableStateOf(attachment.waveform) }
+    LaunchedEffect(attachment.source, levels == null) {
+        if (levels != null) return@LaunchedEffect
+        val source = attachment.source ?: return@LaunchedEffect
+        val app = context.applicationContext as fr.messenfeur.app.MessenfeurApp
+        val measured = Waveforms.measure(context, source, app.readyMessenfeur()) ?: return@LaunchedEffect
+        levels = measured
+        if (messageId != null) runCatching { app.readyMessenfeur()?.setWaveform(messageId, position, measured) }
+    }
     var player by remember { mutableStateOf<ExoPlayer?>(null) }
     var playing by remember { mutableStateOf(false) }
     var progress by remember { mutableFloatStateOf(0f) }
@@ -298,7 +314,7 @@ internal fun VoiceAttachment(attachment: AttachmentRecord, bubbleColor: Color) {
                 contentAlignment = Alignment.CenterStart,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(28.dp)
+                    .height(32.dp)
                     .semantics {
                         contentDescription = seekLabel
                         progressBarRangeInfo = ProgressBarRangeInfo(shown, 0f..1f)
@@ -321,19 +337,19 @@ internal fun VoiceAttachment(attachment: AttachmentRecord, bubbleColor: Color) {
                         )
                     },
             ) {
-                LinearWavyProgressIndicator(
-                    progress = { shown },
+                VoiceWaveform(
+                    levels = levels,
+                    progress = shown,
                     color = accent,
-                    trackColor = accent.copy(alpha = 0.3f),
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.fillMaxWidth().height(28.dp),
                 )
-                if (scrub != null || (shown > 0f && !playing)) {
-                    // Where playback will resume, or where the finger is.
+                if (scrub != null) {
+                    // Where the finger is.
                     BoxWithConstraints(Modifier.fillMaxWidth()) {
                         Box(
                             Modifier
-                                .padding(start = (maxWidth - 12.dp) * shown)
-                                .size(12.dp)
+                                .padding(start = (maxWidth - 3.dp) * shown)
+                                .size(width = 3.dp, height = 28.dp)
                                 .background(accent, CircleShape),
                         )
                     }
@@ -376,6 +392,38 @@ internal fun VoiceAttachment(attachment: AttachmentRecord, bubbleColor: Color) {
                     }
                 }
             }
+        }
+    }
+}
+
+/**
+ * The waveform of a voice message as rounded bars, the part already played in full color. Until
+ * the levels are known the bars lie flat; they rise into place once measured.
+ */
+@Composable
+internal fun VoiceWaveform(levels: ByteArray?, progress: Float, color: Color, modifier: Modifier = Modifier) {
+    val rise = remember { Animatable(if (levels != null) 1f else 0f) }
+    val riseSpec = MaterialTheme.motionScheme.slowSpatialSpec<Float>()
+    LaunchedEffect(levels != null) {
+        if (levels != null) rise.animateTo(1f, riseSpec) else rise.snapTo(0f)
+    }
+    val played by animateFloatAsState(progress, MaterialTheme.motionScheme.fastEffectsSpec(), label = "Played")
+    Canvas(modifier) {
+        val count = levels?.size?.takeIf { it > 0 } ?: Waveforms.BARS
+        val gap = 2.dp.toPx()
+        val bar = ((size.width - gap * (count - 1)) / count).coerceAtLeast(1f)
+        val minimum = bar
+        for (index in 0 until count) {
+            val level = levels?.let { (it[index].toInt() and 0xFF) / 255f } ?: 0f
+            val height = minimum + (size.height - minimum) * level * rise.value
+            val x = index * (bar + gap)
+            val done = (index + 0.5f) / count <= played
+            drawRoundRect(
+                color = if (done) color else color.copy(alpha = 0.35f),
+                topLeft = Offset(x, (size.height - height) / 2),
+                size = Size(bar, height),
+                cornerRadius = CornerRadius(bar / 2, bar / 2),
+            )
         }
     }
 }

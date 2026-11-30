@@ -16,7 +16,7 @@ use zeroize::Zeroizing;
 
 pub use rows::{ConversationSummary, LastMessage};
 
-const SCHEMA_VERSION: i64 = 7;
+const SCHEMA_VERSION: i64 = 8;
 
 #[derive(Debug, thiserror::Error)]
 pub enum StoreError {
@@ -83,7 +83,7 @@ impl Store {
         if version > SCHEMA_VERSION {
             return Err(StoreError::NewerSchema(version));
         }
-        let migrations: [(i64, &str); 7] = [
+        let migrations: [(i64, &str); 8] = [
             (1, include_str!("schema.sql")),
             (2, include_str!("schema_v2.sql")),
             (3, include_str!("schema_v3.sql")),
@@ -91,6 +91,7 @@ impl Store {
             (5, include_str!("schema_v5.sql")),
             (6, include_str!("schema_v6.sql")),
             (7, include_str!("schema_v7.sql")),
+            (8, include_str!("schema_v8.sql")),
         ];
         for (target, sql) in migrations {
             if version < target {
@@ -799,6 +800,25 @@ impl Store {
     }
 
     /// When the message disappears, if its countdown runs.
+    /// Stores the waveform of the attachment at `position` of a message.
+    pub fn set_waveform(&self, id: &MessageId, position: u32, levels: &[u8]) -> Result<()> {
+        self.connection.execute(
+            "INSERT INTO waveforms (message_id, position, levels) VALUES (?1, ?2, ?3)
+             ON CONFLICT (message_id, position) DO UPDATE SET levels = excluded.levels",
+            params![id.as_str(), position, levels],
+        )?;
+        Ok(())
+    }
+
+    /// The waveforms known for a message's attachments, by position.
+    pub fn waveforms(&self, id: &MessageId) -> Result<Vec<(u32, Vec<u8>)>> {
+        let mut statement = self
+            .connection
+            .prepare_cached("SELECT position, levels FROM waveforms WHERE message_id = ?1 ORDER BY position")?;
+        let rows = statement.query_map([id.as_str()], |row| Ok((row.get(0)?, row.get(1)?)))?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
     pub fn expires_at(&self, id: &MessageId) -> Result<Option<i64>> {
         Ok(self
             .connection

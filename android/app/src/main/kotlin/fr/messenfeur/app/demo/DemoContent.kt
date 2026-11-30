@@ -62,7 +62,19 @@ object DemoContent {
         localUri = null,
         remoteRef = null,
         previewRef = null,
+        waveform = speech(),
     )
+
+    /** Levels shaped like a short spoken sentence: syllables in phrases, with pauses. */
+    private fun speech(): ByteArray {
+        val random = java.util.Random(14)
+        return ByteArray(48) { bar ->
+            val phrase = kotlin.math.sin(bar / 47.0 * Math.PI * 3.2).let { it * it }
+            val pause = if (bar in 15..16 || bar in 31..32) 0.15 else 1.0
+            val syllable = 0.55 + 0.45 * random.nextDouble()
+            (40 + 215 * phrase * pause * syllable).toInt().coerceIn(18, 255).toByte()
+        }
+    }
 
     private class Line(
         val id: String,
