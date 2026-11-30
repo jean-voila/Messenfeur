@@ -2,8 +2,11 @@ package fr.messenfeur.app.ui.common
 
 import android.content.Context
 import androidx.annotation.StringRes
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.StickyNote2
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.ReadOnlyComposable
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
 import fr.messenfeur.app.R
 import fr.messenfeur.core.ffi.ContentKind
@@ -50,9 +53,9 @@ val ConversationRef.service: ServiceKind?
 
 fun ParticipantRecord.label(): String = displayName ?: handle ?: remoteId
 
-/** The other person's picture in a direct conversation. Groups draw their own mark. */
+/** The other person's picture in a direct conversation. Groups and Note to Self draw their own mark. */
 val ConversationSummaryRecord.avatarUrl: String?
-    get() = if (kind == ConversationKind.DIRECT) participants.singleOrNull()?.avatarUrl else null
+    get() = if (kind == ConversationKind.DIRECT && !noteToSelf) participants.singleOrNull()?.avatarUrl else null
 
 @get:StringRes
 val ContentKind.labelRes: Int
@@ -92,9 +95,10 @@ fun MessageContent.previewText(context: Context): String = when (this) {
 val ServiceKind.sendsThroughCore: Boolean
     get() = this == ServiceKind.INSTAGRAM || this == ServiceKind.SIGNAL
 
-/**
- * The conversation's name as shown: the account's conversation with itself is Note to Self.
- * Avatars keep [ConversationSummaryRecord.title], the account's own name and initials.
- */
+/** The conversation's name as shown: the account's conversation with itself is Note to Self. */
+/** Signal's Note to Self shows a note instead of the account's photo or initials. */
+val ConversationSummaryRecord.avatarIcon: ImageVector?
+    get() = if (noteToSelf) Icons.Rounded.StickyNote2 else null
+
 val ConversationSummaryRecord.shownTitle: String
     @Composable @ReadOnlyComposable get() = if (noteToSelf) stringResource(R.string.conversation_note_to_self) else title

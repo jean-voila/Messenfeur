@@ -77,6 +77,8 @@ struct ConversationAvatar: View {
     let service: ServiceKind?
     let isGroup: Bool
     var size: CGFloat = 52
+    /// An SF Symbol drawn instead of the initials, like the note of Signal's Note to Self.
+    var symbol: String? = nil
 
     var body: some View {
         let shape = isGroup ? AnyShape(RoundedRectangle(cornerRadius: size * 0.32, style: .continuous)) : AnyShape(Circle())
@@ -84,7 +86,11 @@ struct ConversationAvatar: View {
             .fill(tint.gradient)
             .frame(width: size, height: size)
             .overlay {
-                if initials.isEmpty {
+                if let symbol {
+                    Image(systemName: symbol)
+                        .font(.system(size: size * 0.38))
+                        .foregroundStyle(.white)
+                } else if initials.isEmpty {
                     Image(systemName: isGroup ? "person.2.fill" : "person.fill")
                         .font(.system(size: size * 0.38))
                         .foregroundStyle(.white)

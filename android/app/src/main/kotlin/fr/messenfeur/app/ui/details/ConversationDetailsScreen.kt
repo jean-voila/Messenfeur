@@ -1,5 +1,6 @@
 package fr.messenfeur.app.ui.details
 
+import fr.messenfeur.app.ui.common.avatarIcon
 import fr.messenfeur.app.ui.common.shownTitle
 import android.content.ActivityNotFoundException
 import android.content.Intent
@@ -238,6 +239,7 @@ fun ConversationDetailsScreen(
                                     service = current.service.style,
                                     isGroup = group,
                                     imageUrl = current.avatarUrl,
+                                    icon = current.avatarIcon,
                                     size = 58.dp,
                                     badgeOutline = colors.surfaceContainerHigh,
                                     modifier = if (profilePhoto == null) Modifier else Modifier

@@ -1,5 +1,6 @@
 package fr.messenfeur.app.ui.inbox
 
+import fr.messenfeur.app.ui.common.avatarIcon
 import fr.messenfeur.app.ui.common.shownTitle
 import android.Manifest
 import android.content.pm.PackageManager
@@ -400,6 +401,7 @@ internal fun ConversationRow(
                 service = conversation.service.style,
                 isGroup = conversation.kind == ConversationKind.GROUP,
                 imageUrl = conversation.avatarUrl,
+                icon = conversation.avatarIcon,
                 size = 48.dp,
                 badgeOutline = container,
                 modifier = Modifier.semantics { contentDescription = service },

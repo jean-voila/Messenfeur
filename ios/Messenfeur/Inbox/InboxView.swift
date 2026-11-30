@@ -134,7 +134,8 @@ private struct ConversationRow: View {
             ConversationAvatar(
                 name: conversation.title,
                 service: showService ? conversation.service : nil,
-                isGroup: conversation.kind == .group
+                isGroup: conversation.kind == .group,
+                symbol: conversation.noteToSelf ? "note.text" : nil
             )
             VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: 4) {

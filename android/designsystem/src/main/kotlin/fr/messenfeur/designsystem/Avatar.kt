@@ -1,5 +1,6 @@
 package fr.messenfeur.designsystem
 
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
@@ -64,6 +65,8 @@ fun ConversationAvatar(
     imageUrl: String? = null,
     size: Dp = 52.dp,
     badgeOutline: Color = MaterialTheme.colorScheme.surface,
+    /** Drawn instead of the initials, like the note of Signal's Note to Self. */
+    icon: ImageVector? = null,
 ) {
     val (container, content) = avatarColors(name)
     val shape = if (isGroup) MaterialShapes.Cookie9Sided.toShape() else CircleShape
@@ -76,7 +79,9 @@ fun ConversationAvatar(
             contentAlignment = Alignment.Center,
         ) {
             val initials = initialsOf(name)
-            if (isGroup && initials.isEmpty()) {
+            if (icon != null) {
+                Icon(icon, contentDescription = null, tint = content, modifier = Modifier.size(size * 0.5f))
+            } else if (isGroup && initials.isEmpty()) {
                 Icon(Icons.Rounded.Group, contentDescription = null, tint = content, modifier = Modifier.size(size * 0.5f))
             } else {
                 Text(

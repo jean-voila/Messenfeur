@@ -1,5 +1,6 @@
 package fr.messenfeur.app.ui.conversation
 
+import fr.messenfeur.app.ui.common.avatarIcon
 import fr.messenfeur.app.ui.common.shownTitle
 import android.Manifest
 import android.content.ClipData
@@ -335,6 +336,7 @@ fun ConversationScreen(
                                     service = null,
                                     isGroup = conversation.kind == ConversationKind.GROUP,
                                     imageUrl = conversation.avatarUrl,
+                                    icon = conversation.avatarIcon,
                                     size = 40.dp,
                                 )
                                 Column(Modifier.padding(start = 10.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
