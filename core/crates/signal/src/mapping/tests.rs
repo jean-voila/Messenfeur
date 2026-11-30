@@ -120,6 +120,14 @@ fn deletions_for_the_account_on_other_devices() {
 }
 
 #[test]
+fn the_phone_asking_for_a_storage_sync_is_recognised() {
+    let latest = sync_message::FetchLatest { r#type: Some(sync_message::fetch_latest::Type::StorageManifest as i32) };
+    let sync = SyncMessage { content: Some(sync_message::Content::FetchLatest(latest)), ..Default::default() };
+    assert!(crate::mapping::is_storage_sync(&content(ME, ContentBody::SynchronizeMessage(sync.clone())), &local()));
+    assert!(!crate::mapping::is_storage_sync(&content(ALICE, ContentBody::SynchronizeMessage(sync)), &local()));
+}
+
+#[test]
 fn reads_on_other_devices_name_the_messages() {
     let sync = SyncMessage { read: vec![sync_message::Read { sender_aci: Some(ALICE.into()), timestamp: Some(9), ..Default::default() }], ..Default::default() };
     assert_eq!(

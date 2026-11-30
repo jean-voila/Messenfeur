@@ -323,6 +323,8 @@ struct State {
     restart: Option<future_oneshot::Sender<()>>,
     /// Conversations described during this session.
     described: HashSet<String>,
+    /// Whether the profiles of the described conversations were fetched in this session.
+    profiles_checked: bool,
     /// Master keys by group identifier.
     groups: HashMap<GroupId, [u8; 32]>,
     /// Profiles fetched during this session (one attempt each).
@@ -347,6 +349,7 @@ async fn run(store: SqliteStore, mut commands: mpsc::UnboundedReceiver<Command>,
         receiving: false,
         restart: None,
         described: HashSet::new(),
+        profiles_checked: false,
         groups: HashMap::new(),
         fetched_profiles: HashSet::new(),
         history_key: None,
@@ -464,8 +467,9 @@ fn handle(state: &Shared, command: Command) {
                 let mut state = state.borrow_mut();
                 state.account = Some(account);
             }
-            describe(state, known, false);
+            describe(state, known.clone(), false);
             start_receiving(state);
+            sync_contacts_if_missing(state, known);
             let history_key = state.borrow_mut().history_key.take();
             if let Some(key) = history_key {
                 fetch_history(state, key);
@@ -911,6 +915,39 @@ fn now_ms() -> u64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|elapsed| elapsed.as_millis() as u64).unwrap_or_default()
 }
 
+/// A linked device learns its contacts (names, profile keys, hence pictures) from the storage
+/// service, right after linking. When the store has none, that sync did not complete: it runs
+/// now, and the stored conversations are described again.
+fn sync_contacts_if_missing(state: &Shared, threads: Vec<String>) {
+    let shared = Rc::clone(state);
+    tokio::task::spawn_local(async move {
+        let store = shared.borrow().store.clone();
+        let known = store.contacts().await.map(|contacts| contacts.count()).unwrap_or_default();
+        if known > 0 {
+            return;
+        }
+        let Some(manager) = shared.borrow().manager.clone() else { return };
+        tracing::info!("no contacts stored; syncing from the storage service");
+        match tokio::time::timeout(Duration::from_secs(120), Box::pin(manager.sync_from_storage_service())).await {
+            Ok(Ok(())) => {}
+            Ok(Err(error)) => {
+                tracing::warn!(%error, "storage service sync failed");
+                return;
+            }
+            Err(_) => {
+                tracing::warn!("storage service sync did not finish in time");
+                return;
+            }
+        }
+        let contacts = store.contacts().await.map(|contacts| contacts.count()).unwrap_or_default();
+        tracing::info!(contacts, "synced from the storage service");
+        let infos = describe_now(&shared, &threads, true).await;
+        if !infos.is_empty() {
+            emit(&shared, Event::Conversations(infos));
+        }
+    });
+}
+
 fn start_receiving(state: &Shared) {
     if state.borrow().receiving || state.borrow().manager.is_none() {
         return;
@@ -938,8 +975,23 @@ fn start_receiving(state: &Shared) {
                                 synced = true;
                                 deliver_updates(&shared, std::mem::take(&mut backlog), false).await;
                                 emit(&shared, Event::Synced);
+                                // Profiles not stored yet (names, pictures) are fetched once the
+                                // stream is up: a profile request on a websocket the stream then
+                                // replaces would never be answered.
+                                if !shared.borrow().profiles_checked {
+                                    shared.borrow_mut().profiles_checked = true;
+                                    let threads: Vec<String> = shared.borrow().described.iter().cloned().collect();
+                                    describe(&shared, threads, true);
+                                }
                             }
                             Received::Content(content) => {
+                                // presage has just synced from the storage service: contacts
+                                // (names, profile keys) may be new, so the conversations are
+                                // described again.
+                                if crate::mapping::is_storage_sync(&content, &local) {
+                                    let threads: Vec<String> = shared.borrow().described.iter().cloned().collect();
+                                    describe(&shared, threads, true);
+                                }
                                 let updates = updates_from_content(&local, &content);
                                 if synced {
                                     deliver_updates(&shared, updates, true).await;
@@ -1092,14 +1144,35 @@ async fn person(state: &Shared, uuid: Uuid, fetch: bool) -> Person {
         None => None,
     };
     if profile.is_none() && fetch {
-        if let (Some(key), Some(mut manager)) = (profile_key, state.borrow().manager.clone()) {
+        // The manager is cloned out first: a `state.borrow()` in the condition would live through
+        // the block, and the `borrow_mut` below would panic and end the description silently.
+        let manager = state.borrow().manager.clone();
+        if let (Some(key), Some(mut manager)) = (profile_key, manager) {
             if state.borrow_mut().fetched_profiles.insert(uuid) {
-                profile = manager.retrieve_profile_by_uuid(uuid, key).await.ok();
+                profile = match tokio::time::timeout(Duration::from_secs(20), manager.retrieve_profile_by_uuid(uuid, key)).await {
+                    Ok(result) => result.ok(),
+                    Err(_) => {
+                        tracing::warn!("a profile did not answer in time");
+                        // Tried again in a later session.
+                        state.borrow_mut().fetched_profiles.remove(&uuid);
+                        None
+                    }
+                };
             }
         }
     }
     let contact_name = contact.as_ref().map(|contact| contact.name.trim().to_owned()).filter(|name| !name.is_empty());
     let profile_name = profile.as_ref().and_then(|profile| profile.name.as_ref()).map(|name| name.to_string().trim().to_owned()).filter(|name| !name.is_empty());
+    // What is known of the person, without names or numbers.
+    tracing::info!(
+        contact = contact.is_some(),
+        contact_name = contact_name.is_some(),
+        profile_key = profile_key.is_some(),
+        profile = profile.is_some(),
+        profile_name = profile_name.is_some(),
+        fetch,
+        "describing a person"
+    );
     Person {
         aci: uuid.to_string(),
         name: contact_name.or(profile_name),

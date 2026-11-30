@@ -18,6 +18,11 @@
   keeps answering to the ids of its revisions (reactions, deletions), and sent photos are
   fetched again from Signal after a restart instead of relying on the picker's temporary
   address.
+- Signal: a conversation whose person's profile had to be fetched showed the raw Signal id,
+  without a name or picture (the description task panicked on a state borrow). Profiles are
+  fetched once the message stream is up and are bounded in time, contacts are synced from the
+  storage service when none are stored, and conversations are described again when the phone
+  asks for a storage service sync.
 
 - Signal: link Messenfeur as a new device of a Signal account (QR code, shareable to another
   screen) or register a number as primary; texts, media, voice, stickers and view-once media

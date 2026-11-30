@@ -447,6 +447,17 @@ fn body_of(data: &DataMessage) -> Option<MessageBody> {
     None
 }
 
+/// Whether this is the account's phone asking its devices to fetch the storage service again,
+/// which presage does before handing the content over.
+pub fn is_storage_sync(content: &Content, local: &Local) -> bool {
+    let Some(author) = aci_string(&content.metadata.sender) else { return false };
+    matches!(
+        &content.body,
+        ContentBody::SynchronizeMessage(SyncMessage { content: Some(sync_message::Content::FetchLatest(latest)), .. })
+            if author == local.aci && latest.r#type() == sync_message::fetch_latest::Type::StorageManifest
+    )
+}
+
 /// Messages and conversations another device of the account deleted for itself (in Note to
 /// Self, the only deletion Signal offers). Attachment deletions are left: the message stays.
 fn deleted_elsewhere(local: &Local, delete: &sync_message::DeleteForMe) -> Vec<Update> {
