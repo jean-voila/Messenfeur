@@ -10,8 +10,9 @@ use messenfeur_model::{
 };
 use presage::libsignal_service::content::{Content, ContentBody};
 use presage::libsignal_service::proto::{
-    AttachmentPointer, CallMessage, DataMessage, EditMessage, ReceiptMessage, SyncMessage, TypingMessage,
-    attachment_pointer, data_message, receipt_message, sync_message, typing_message,
+    AddressableMessage, AttachmentPointer, CallMessage, ConversationIdentifier, DataMessage, EditMessage, ReceiptMessage,
+    SyncMessage, TypingMessage, addressable_message, attachment_pointer, conversation_identifier, data_message,
+    receipt_message, sync_message, typing_message,
 };
 use presage::libsignal_service::protocol::ServiceId;
 
@@ -31,7 +32,12 @@ pub enum Update {
     /// A message deleted for everyone by its author.
     Deleted { conversation: ConversationKey, target: String },
     /// New text for a message, from its author.
-    Edited { conversation: ConversationKey, target: String, text: String },
+    /// `revision` is the new version's own id, by which Signal names the message from then on.
+    Edited { conversation: ConversationKey, target: String, text: String, revision: Option<String> },
+    /// Another device of the account deleted these messages for itself (remote ids).
+    DeletedElsewhere { targets: Vec<String> },
+    /// Another device of the account deleted this whole conversation for itself.
+    ConversationDeletedElsewhere { conversation: ConversationKey },
     /// A recipient received, read or viewed the account's messages (remote ids).
     Receipt { from: String, read: bool, targets: Vec<String> },
     /// Another device of the account read these messages (remote ids).
@@ -236,6 +242,7 @@ fn from_edit(local: &Local, thread: &Thread, author: &str, edit: &EditMessage) -
         conversation: local.key(thread.remote_id()),
         target: MessageKey::new(author.to_owned(), target).remote_id(),
         text,
+        revision: data.timestamp.map(|at| MessageKey::new(author.to_owned(), at).remote_id()),
     }]
 }
 
@@ -259,6 +266,7 @@ fn from_sync(local: &Local, sync: &SyncMessage) -> Vec<Update> {
         }
     }
     match &sync.content {
+        Some(sync_message::Content::DeleteForMe(delete)) => updates.extend(deleted_elsewhere(local, delete)),
         Some(sync_message::Content::CallEvent(event)) => updates.extend(call_event(local, event)),
         Some(sync_message::Content::MessageRequestResponse(response)) => {
             let thread = match (&response.group_id, response.thread_aci_binary.as_deref().and_then(uuid_from_bytes)) {
@@ -437,6 +445,50 @@ fn body_of(data: &DataMessage) -> Option<MessageBody> {
         return Some(MessageBody::Unsupported { description: String::new() });
     }
     None
+}
+
+/// Messages and conversations another device of the account deleted for itself (in Note to
+/// Self, the only deletion Signal offers). Attachment deletions are left: the message stays.
+fn deleted_elsewhere(local: &Local, delete: &sync_message::DeleteForMe) -> Vec<Update> {
+    let message_id = |message: &AddressableMessage| -> Option<String> {
+        use addressable_message::Author;
+        let author = match message.author.as_ref()? {
+            Author::AuthorServiceIdBinary(bytes) => uuid_from_bytes(bytes)?,
+            Author::AuthorServiceId(id) => normalize_aci(id)?,
+            Author::AuthorE164(_) => return None,
+        };
+        Some(MessageKey::new(author, message.sent_timestamp?).remote_id())
+    };
+    let mut updates = Vec::new();
+    let targets: Vec<String> = delete.message_deletes.iter().flat_map(|deletes| deletes.messages.iter()).filter_map(message_id).collect();
+    if !targets.is_empty() {
+        updates.push(Update::DeletedElsewhere { targets });
+    }
+    let conversations = delete
+        .conversation_deletes
+        .iter()
+        .filter_map(|conversation| conversation.conversation.as_ref())
+        .chain(delete.local_only_conversation_deletes.iter().filter_map(|conversation| conversation.conversation.as_ref()));
+    for conversation in conversations {
+        if let Some(thread) = conversation_thread(conversation) {
+            updates.push(Update::ConversationDeletedElsewhere { conversation: local.key(thread) });
+        }
+    }
+    updates
+}
+
+fn conversation_thread(conversation: &ConversationIdentifier) -> Option<String> {
+    use conversation_identifier::Identifier;
+    match conversation.identifier.as_ref()? {
+        Identifier::ThreadServiceIdBinary(bytes) => uuid_from_bytes(bytes),
+        Identifier::ThreadServiceId(id) => normalize_aci(id),
+        Identifier::ThreadGroupId(group) if group.len() == 32 => {
+            let mut id = [0u8; 32];
+            id.copy_from_slice(group);
+            Some(thread_remote_id(Some(&GroupId(id)), ""))
+        }
+        _ => None,
+    }
 }
 
 /// A call another device of the account took part in.

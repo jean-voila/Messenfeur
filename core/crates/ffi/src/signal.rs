@@ -524,7 +524,12 @@ impl MessenfeurCore {
 
     pub(crate) fn edit_signal(&self, message: &Message, text: &str) -> CoreResult<()> {
         let (target, client) = self.sent_signal_message(message)?;
-        client.edit(message.conversation.remote_id.clone(), target.sent_at, text.to_owned(), now_ms() as u64).map_err(signal_error)
+        let revision = now_ms() as u64;
+        client.edit(message.conversation.remote_id.clone(), target.sent_at, text.to_owned(), revision).map_err(signal_error)?;
+        // From now on Signal names the message by this revision (reactions, deletions).
+        let alias = messenfeur_signal::MessageKey::new(target.author.clone(), revision).remote_id();
+        self.store().add_remote_alias(&message.conversation.account, &alias, &message.id)?;
+        Ok(())
     }
 
     /// Sends read receipts for the conversation's unread messages and starts their countdown
@@ -624,8 +629,9 @@ impl MessenfeurCore {
             {
                 let store = core.store();
                 match &result {
-                    Ok(()) => {
+                    Ok(references) => {
                         lock(&core.signal.pending_media).remove(&message.id);
+                        let _ = store.set_uploaded_attachments(&message.id, references);
                         let _ = store.update_message_state(&message.id, &MessageState::Sent);
                         let seconds = store.disappearing(&message.conversation).unwrap_or_default();
                         let _ = store.set_expiration(&message.id, seconds, Some(now_ms()));
@@ -805,10 +811,26 @@ impl MessenfeurCore {
                         touched.push(key);
                     }
                 }
-                Update::Edited { target, text, .. } => {
-                    if let Some(key) = self.store().edit_text(account, &target, &text)? {
+                Update::Edited { target, text, revision, .. } => {
+                    let store = self.store();
+                    if let Some(key) = store.edit_text(account, &target, &text)? {
+                        if let (Some(revision), Some(message)) = (revision, store.message_by_remote_id(account, &target)?) {
+                            store.add_remote_alias(account, &revision, &message.id)?;
+                        }
                         touched.push(key);
                     }
+                }
+                Update::DeletedElsewhere { targets } => {
+                    let store = self.store();
+                    for target in targets {
+                        if let Some(key) = store.delete_by_remote_id(account, &target)? {
+                            touched.push(key);
+                        }
+                    }
+                }
+                Update::ConversationDeletedElsewhere { conversation } => {
+                    self.store().delete_conversation(&conversation)?;
+                    changes.push(CoreChange::Conversation { reference: (&conversation).into() });
                 }
                 Update::Receipt { read, targets, .. } => {
                     let state = if read { MessageState::Read } else { MessageState::Delivered };

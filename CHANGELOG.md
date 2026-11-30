@@ -13,6 +13,11 @@
   running), shows a new code when Signal ends an unscanned one, and its errors name Signal, not
   Instagram. Connecting a linked account no longer waits forever on the database, which froze
   the end of the link and every start with a Signal account.
+- Signal: the account's own conversation is Note to Self, with a note for avatar and no call
+  buttons. Deletions made for the account on its other devices apply here, an edited message
+  keeps answering to the ids of its revisions (reactions, deletions), and sent photos are
+  fetched again from Signal after a restart instead of relying on the picker's temporary
+  address.
 
 - Signal: link Messenfeur as a new device of a Signal account (QR code, shareable to another
   screen) or register a number as primary; texts, media, voice, stickers and view-once media

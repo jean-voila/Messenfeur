@@ -362,8 +362,9 @@ fun ConversationScreen(
                         }
                     },
                     actions = {
+                        // Nobody to call in Note to Self.
                         val canCall = startCall != null && viewModel.service == ServiceKind.SIGNAL &&
-                            conversation?.kind == ConversationKind.DIRECT && conversation.request != true
+                            conversation?.kind == ConversationKind.DIRECT && conversation.request != true && !conversation.noteToSelf
                         if (canCall && startCall != null) {
                             IconButton(onClick = { startCall(false) }) {
                                 Icon(Icons.Rounded.Call, stringResource(R.string.call_start_voice))

@@ -100,6 +100,26 @@ fn sync_messages_from_others_are_ignored() {
 }
 
 #[test]
+fn deletions_for_the_account_on_other_devices() {
+    use presage::libsignal_service::proto::{AddressableMessage, ConversationIdentifier, addressable_message, conversation_identifier};
+    let note = |at| AddressableMessage { author: Some(addressable_message::Author::AuthorServiceId(ME.into())), sent_timestamp: Some(at) };
+    let thread = ConversationIdentifier { identifier: Some(conversation_identifier::Identifier::ThreadServiceId(ALICE.into())) };
+    let delete = sync_message::DeleteForMe {
+        message_deletes: vec![sync_message::delete_for_me::MessageDeletes { conversation: None, messages: vec![note(5), note(6)] }],
+        conversation_deletes: vec![sync_message::delete_for_me::ConversationDelete { conversation: Some(thread), ..Default::default() }],
+        ..Default::default()
+    };
+    let sync = SyncMessage { content: Some(sync_message::Content::DeleteForMe(delete)), ..Default::default() };
+    assert_eq!(
+        updates_from_content(&local(), &content(ME, ContentBody::SynchronizeMessage(sync))),
+        vec![
+            Update::DeletedElsewhere { targets: vec![format!("{ME}:5"), format!("{ME}:6")] },
+            Update::ConversationDeletedElsewhere { conversation: ConversationKey::new(local().account, ALICE) },
+        ]
+    );
+}
+
+#[test]
 fn reads_on_other_devices_name_the_messages() {
     let sync = SyncMessage { read: vec![sync_message::Read { sender_aci: Some(ALICE.into()), timestamp: Some(9), ..Default::default() }], ..Default::default() };
     assert_eq!(
@@ -148,7 +168,12 @@ fn quotes_reactions_deletions_and_edits_point_to_their_targets() {
     let edit = EditMessage { target_sent_timestamp: Some(20), data_message: Some(text("Agreed, see you", 22)) };
     assert_eq!(
         updates_from_content(&local(), &content(ALICE, ContentBody::EditMessage(edit))),
-        vec![Update::Edited { conversation: ConversationKey::new(local().account, ALICE), target: format!("{ALICE}:20"), text: "Agreed, see you".into() }]
+        vec![Update::Edited {
+            conversation: ConversationKey::new(local().account, ALICE),
+            target: format!("{ALICE}:20"),
+            text: "Agreed, see you".into(),
+            revision: Some(format!("{ALICE}:22")),
+        }]
     );
 }
 

@@ -16,7 +16,7 @@ use zeroize::Zeroizing;
 
 pub use rows::{ConversationSummary, LastMessage};
 
-const SCHEMA_VERSION: i64 = 10;
+const SCHEMA_VERSION: i64 = 11;
 
 #[derive(Debug, thiserror::Error)]
 pub enum StoreError {
@@ -83,7 +83,7 @@ impl Store {
         if version > SCHEMA_VERSION {
             return Err(StoreError::NewerSchema(version));
         }
-        let migrations: [(i64, &str); 10] = [
+        let migrations: [(i64, &str); 11] = [
             (1, include_str!("schema.sql")),
             (2, include_str!("schema_v2.sql")),
             (3, include_str!("schema_v3.sql")),
@@ -94,6 +94,7 @@ impl Store {
             (8, include_str!("schema_v8.sql")),
             (9, include_str!("schema_v9.sql")),
             (10, include_str!("schema_v10.sql")),
+            (11, include_str!("schema_v11.sql")),
         ];
         for (target, sql) in migrations {
             if version < target {
@@ -548,7 +549,9 @@ impl Store {
         let id: Option<String> = self
             .connection
             .query_row(
-                "SELECT id FROM messages WHERE account_id = ?1 AND remote_id = ?2",
+                "SELECT id FROM messages WHERE account_id = ?1 AND remote_id = ?2
+                 UNION ALL SELECT message_id FROM message_aliases WHERE account_id = ?1 AND remote_id = ?2
+                 LIMIT 1",
                 params![account.to_string(), remote_id],
                 |row| row.get(0),
             )
@@ -981,6 +984,30 @@ impl Store {
     }
 
     /// Replaces the text of a message the service reports as edited.
+    /// Records where a sent message's attachments were uploaded, in order. A picker's
+    /// `content://` address is dropped then: its grant ends with the process, while the
+    /// uploaded copy can be fetched again. The app's own files keep their path.
+    pub fn set_uploaded_attachments(&self, id: &MessageId, references: &[String]) -> Result<()> {
+        for (position, reference) in references.iter().enumerate() {
+            self.connection.execute(
+                "UPDATE attachments SET remote_ref = ?3,
+                     local_uri = CASE WHEN local_uri LIKE 'content://%' THEN NULL ELSE local_uri END
+                 WHERE message_id = ?1 AND position = ?2",
+                params![id.as_str(), position as i64, reference],
+            )?;
+        }
+        Ok(())
+    }
+
+    /// Records another id the service gives a stored message (an edited message's revision).
+    pub fn add_remote_alias(&self, account: &AccountId, alias: &str, id: &MessageId) -> Result<()> {
+        self.connection.execute(
+            "INSERT OR REPLACE INTO message_aliases (account_id, remote_id, message_id) VALUES (?1, ?2, ?3)",
+            params![account.to_string(), alias, id.as_str()],
+        )?;
+        Ok(())
+    }
+
     pub fn edit_text(&self, account: &AccountId, remote_id: &str, text: &str) -> Result<Option<ConversationKey>> {
         let Some(message) = self.message_by_remote_id(account, remote_id)? else {
             return Ok(None);

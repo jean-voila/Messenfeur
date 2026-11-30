@@ -58,7 +58,7 @@ enum Command {
     Connect { account: AccountId, known: Vec<String> },
     Reconnect,
     Describe(Vec<String>),
-    Send { thread: String, outgoing: Outgoing, timestamp: u64, reply: Reply<()> },
+    Send { thread: String, outgoing: Outgoing, timestamp: u64, reply: Reply<Vec<String>> },
     React { thread: String, target: MessageKey, emoji: String, remove: bool, reply: Reply<()> },
     Delete { thread: String, sent_at: u64, reply: Reply<()> },
     Edit { thread: String, sent_at: u64, text: String, timestamp: u64, reply: Reply<()> },
@@ -186,7 +186,9 @@ impl SignalClient {
         self.tell(Command::Describe(threads));
     }
 
-    pub fn send(&self, thread: String, outgoing: Outgoing, timestamp: u64) -> Result<(), SignalError> {
+    /// Sends a message. Returns the references of its uploaded attachments, in order, by which
+    /// they can be fetched again like received ones.
+    pub fn send(&self, thread: String, outgoing: Outgoing, timestamp: u64) -> Result<Vec<String>, SignalError> {
         let timeout = if outgoing.attachments.is_empty() { COMMAND_TIMEOUT } else { TRANSFER_TIMEOUT };
         self.ask(timeout, |reply| Command::Send { thread, outgoing, timestamp, reply })
     }
@@ -1172,7 +1174,7 @@ async fn send_data(state: &Shared, thread: &str, mut message: DataMessage, times
     deliver(state, target, ContentBody::DataMessage(message), timestamp).await
 }
 
-async fn send(state: &Shared, thread: &str, outgoing: Outgoing, timestamp: u64) -> Result<(), SignalError> {
+async fn send(state: &Shared, thread: &str, outgoing: Outgoing, timestamp: u64) -> Result<Vec<String>, SignalError> {
     let manager = manager_of(state)?;
     let mut attachments = Vec::new();
     if !outgoing.attachments.is_empty() {
@@ -1213,6 +1215,7 @@ async fn send(state: &Shared, thread: &str, outgoing: Outgoing, timestamp: u64) 
         r#type: Some(data_message::quote::Type::Normal as i32),
         ..Default::default()
     });
+    let references = attachments.iter().map(crate::ids::attachment_ref).collect();
     let message = DataMessage {
         body: outgoing.text.filter(|text| !text.is_empty()),
         attachments,
@@ -1220,7 +1223,8 @@ async fn send(state: &Shared, thread: &str, outgoing: Outgoing, timestamp: u64) 
         is_view_once: Some(outgoing.view_once).filter(|once| *once),
         ..Default::default()
     };
-    send_data(state, thread, message, timestamp).await
+    send_data(state, thread, message, timestamp).await?;
+    Ok(references)
 }
 
 async fn answer_request(state: &Shared, thread: &str, answer: RequestAnswer) -> Result<(), SignalError> {

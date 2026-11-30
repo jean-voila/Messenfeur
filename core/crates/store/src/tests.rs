@@ -168,6 +168,35 @@ fn failed_message_can_be_retried() {
 }
 
 #[test]
+fn sent_attachments_keep_their_upload_and_drop_the_pickers_address() {
+    let store = Store::open_in_memory(&KEY).unwrap();
+    let signal = account(Service::Signal, "me");
+    store.upsert_account(&signal, 1).unwrap();
+    let conv = conversation(&signal, "alice", "Alice", 0);
+    store.upsert_conversation(&conv).unwrap();
+    let picked = Attachment {
+        kind: messenfeur_model::ContentKind::Photo,
+        mime_type: "image/png".into(),
+        file_name: None,
+        size_bytes: Some(10),
+        width: None,
+        height: None,
+        duration_ms: None,
+        local_uri: Some("content://media/picker/0/1".into()),
+        remote_ref: None,
+        preview_ref: None,
+    };
+    let recorded = Attachment { kind: messenfeur_model::ContentKind::Voice, local_uri: Some("file:///data/voice.m4a".into()), ..picked.clone() };
+    let mut message = text(&conv.key, "sent", None, 5, "", MessageState::Sending);
+    message.body = MessageBody::Media { attachments: vec![picked, recorded], caption: None };
+    store.insert_message(&message).unwrap();
+    store.set_uploaded_attachments(&message.id, &["ref-0".into(), "ref-1".into()]).unwrap();
+    let MessageBody::Media { attachments, .. } = store.message(&message.id).unwrap().unwrap().body else { panic!("media") };
+    assert_eq!((attachments[0].local_uri.as_deref(), attachments[0].remote_ref.as_deref()), (None, Some("ref-0")));
+    assert_eq!((attachments[1].local_uri.as_deref(), attachments[1].remote_ref.as_deref()), (Some("file:///data/voice.m4a"), Some("ref-1")));
+}
+
+#[test]
 fn attachments_round_trip_and_account_removal_cascades() {
     let store = Store::open_in_memory(&KEY).unwrap();
     let sms = account(Service::Sms, "default");

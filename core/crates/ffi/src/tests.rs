@@ -387,17 +387,31 @@ mod signal_events {
                 Update::Receipt { from: ALICE.into(), read: true, targets: vec![target.clone()] },
                 Update::Receipt { from: ALICE.into(), read: false, targets: vec![target.clone()] },
                 Update::Reaction { conversation: ConversationKey::new(account.clone(), ALICE), target: target.clone(), sender: Sender::Participant(ALICE.into()), emoji: Some("❤️".into()) },
-                Update::Edited { conversation: ConversationKey::new(account.clone(), ALICE), target: target.clone(), text: "Sent, then edited".into() },
+                Update::Edited {
+                    conversation: ConversationKey::new(account.clone(), ALICE),
+                    target: target.clone(),
+                    text: "Sent, then edited".into(),
+                    revision: Some(format!("{ME}:777")),
+                },
+                // Signal names the edited message by its revision from then on.
+                Update::Reaction {
+                    conversation: ConversationKey::new(account.clone(), ALICE),
+                    target: format!("{ME}:777"),
+                    sender: Sender::Me,
+                    emoji: Some("👍".into()),
+                },
             ],
         )
         .unwrap();
         let messages = core.messages(reference.clone(), None, 10).unwrap();
         assert_eq!(messages.len(), 1);
         assert_eq!(messages[0].state, DeliveryState::Read, "a late delivery receipt does not hide the read one");
-        assert_eq!(messages[0].reactions.len(), 1);
+        assert_eq!(messages[0].reactions.len(), 2);
         assert!(matches!(&messages[0].content, MessageContent::Text { text } if text == "Sent, then edited"));
 
-        signal::apply_for_test(&core, &account, vec![Update::Deleted { conversation: ConversationKey::new(account.clone(), ALICE), target }]).unwrap();
+        // Deleted on the account's phone, by its latest revision.
+        let _ = target;
+        signal::apply_for_test(&core, &account, vec![Update::DeletedElsewhere { targets: vec![format!("{ME}:777")] }]).unwrap();
         assert!(core.messages(reference, None, 10).unwrap().is_empty());
     }
 
