@@ -38,6 +38,10 @@ pub enum SignalError {
     NotFound(String),
     #[error("cancelled")]
     Cancelled,
+    /// The link code was not scanned before Signal closed its link connection: a new code is
+    /// needed.
+    #[error("the link code expired")]
+    LinkExpired,
     #[error("{0}")]
     Other(String),
 }
@@ -48,6 +52,11 @@ impl SignalError {
         use presage::libsignal_service::prelude::ServiceError;
         match error {
             Error::CaptchaRequired => SignalError::CaptchaRequired,
+            // The link connection ended before a scan: Signal closes it after a few minutes.
+            Error::NoProvisioningMessageReceived
+            | Error::ProvisioningError(presage::libsignal_service::provisioning::ProvisioningError::MissingMessage) => {
+                SignalError::LinkExpired
+            }
             Error::NotYetRegisteredError | Error::RelinkNecessary => SignalError::Auth(error.to_string()),
             Error::ServiceError(ServiceError::Unauthorized) => SignalError::Auth("Signal no longer accepts this device".into()),
             Error::ServiceError(ref service) if matches!(service, ServiceError::WsError(_) | ServiceError::Timeout { .. }) => {
@@ -203,4 +212,18 @@ pub enum HistoryProgress {
     /// The person chose to link without it, or asked to link again.
     Skipped,
     Failed(String),
+}
+
+#[cfg(test)]
+mod error_tests {
+    use super::SignalError;
+    use presage::libsignal_service::provisioning::ProvisioningError;
+
+    #[test]
+    fn an_unscanned_link_reads_as_expired() {
+        let ended = presage::Error::<std::io::Error>::ProvisioningError(ProvisioningError::MissingMessage);
+        assert!(matches!(SignalError::from_presage(ended), SignalError::LinkExpired));
+        let never = presage::Error::<std::io::Error>::NoProvisioningMessageReceived;
+        assert!(matches!(SignalError::from_presage(never), SignalError::LinkExpired));
+    }
 }

@@ -28,6 +28,8 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 
 /** Process-wide objects. The core opens lazily: SMS broadcasts can start the process too. */
@@ -52,6 +54,13 @@ class MessenfeurApp : Application(), SmsHost, SingletonImageLoader.Factory {
 
     /** Where the transfer of a newly linked Signal device's message history stands. */
     val signalHistory = MutableStateFlow<fr.messenfeur.core.ffi.HistoryStateRecord?>(null)
+
+    /**
+     * A Signal link is waiting for the phone. The person leaves Messenfeur to scan the code, and
+     * Android freezes a cached app within seconds, which drops the link's connection: the
+     * connection service keeps the process running meanwhile.
+     */
+    val signalLinking = MutableStateFlow(false)
 
     /** The conversation on screen, whose new messages need no notification. */
     @Volatile
@@ -120,13 +129,13 @@ class MessenfeurApp : Application(), SmsHost, SingletonImageLoader.Factory {
     /** Notifies new messages of services whose transport lives in the core (Instagram). */
     private fun watchIncoming(messenfeur: Messenfeur) {
         scope.launch {
-            // The connection service runs while an account needs a permanent connection.
-            messenfeur.accounts.collect { accounts ->
-                ConnectionService.update(
-                    this@MessenfeurApp,
-                    accounts.any { it.service == ServiceKind.INSTAGRAM || it.service == ServiceKind.SIGNAL },
-                )
+            // The connection service runs while an account needs a permanent connection, and
+            // while a Signal link waits for the phone.
+            combine(messenfeur.accounts, signalLinking) { accounts, linking ->
+                linking || accounts.any { it.service == ServiceKind.INSTAGRAM || it.service == ServiceKind.SIGNAL }
             }
+                .distinctUntilChanged()
+                .collect { needed -> ConnectionService.update(this@MessenfeurApp, needed) }
         }
         scope.launch {
             messenfeur.changes.collect { change ->

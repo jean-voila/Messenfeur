@@ -46,6 +46,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -84,12 +85,22 @@ private const val CAPTCHA_URL = "https://signalcaptchas.org/registration/generat
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun SignalLoginScreen(app: MessenfeurApp, onDone: () -> Unit) {
-    val messages = LoginMessages(stringResource(R.string.login_error_network), stringResource(R.string.login_error_service))
+    val messages = LoginMessages(
+        stringResource(R.string.signal_error_network),
+        stringResource(R.string.signal_error_service),
+        stringResource(R.string.signal_error_link_expired),
+    )
     val deviceName = stringResource(R.string.signal_device_name, Build.MODEL)
     val viewModel = viewModel { SignalLoginViewModel(app.messenfeur, deviceName, messages) }
     val state by viewModel.state.collectAsStateWithLifecycle()
 
     LaunchedEffect(state.account) { if (state.account != null) onDone() }
+    // While the code waits to be scanned, Messenfeur must keep running in the background.
+    val waiting = state.step == SignalStep.Preparing || state.step is SignalStep.Scan
+    DisposableEffect(waiting) {
+        app.signalLinking.value = waiting
+        onDispose { app.signalLinking.value = false }
+    }
     val leave = {
         viewModel.cancel()
         onDone()
@@ -123,7 +134,7 @@ fun SignalLoginScreen(app: MessenfeurApp, onDone: () -> Unit) {
                     SignalStep.Preparing -> StepCard {
                         LoadingIndicator(Modifier.align(Alignment.CenterHorizontally).padding(24.dp))
                     }
-                    is SignalStep.Scan -> ScanStep(step.url)
+                    is SignalStep.Scan -> ScanStep(step.url, step.renewed)
                     SignalStep.Phone -> PhoneStep(state.busy, viewModel::requestCode)
                     is SignalStep.Code -> CodeStep(step.phoneNumber, state.busy, viewModel::confirm)
                     is SignalStep.Captcha -> Unit
@@ -172,21 +183,31 @@ private fun ChooseMethod(onLink: () -> Unit, onRegister: () -> Unit) {
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-private fun ScanStep(url: String) {
+private fun ScanStep(url: String, renewed: Boolean) {
     val context = LocalContext.current
     val code = remember(url) { qrCode(url, 720) }
     StepCard {
         Text(stringResource(R.string.signal_link_scan), style = MaterialTheme.typography.bodyLarge)
-        Image(
-            bitmap = code.asImageBitmap(),
-            contentDescription = stringResource(R.string.signal_link_qr_description),
-            filterQuality = FilterQuality.None,
-            modifier = Modifier
-                .fillMaxWidth()
-                .aspectRatio(1f)
-                .background(Color.White, MaterialTheme.shapes.large)
-                .padding(16.dp),
-        )
+        // A new code replaces an expired one with a crossfade.
+        androidx.compose.animation.Crossfade(targetState = code, animationSpec = MaterialTheme.motionScheme.defaultEffectsSpec(), label = "link code") { shown ->
+            Image(
+                bitmap = shown.asImageBitmap(),
+                contentDescription = stringResource(R.string.signal_link_qr_description),
+                filterQuality = FilterQuality.None,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .aspectRatio(1f)
+                    .background(Color.White, MaterialTheme.shapes.large)
+                    .padding(16.dp),
+            )
+        }
+        androidx.compose.animation.AnimatedVisibility(visible = renewed) {
+            Text(
+                stringResource(R.string.signal_link_renewed),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.primary,
+            )
+        }
         Text(stringResource(R.string.signal_link_same_phone), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         FilledTonalButton(
             onClick = { shareCode(context, code) },

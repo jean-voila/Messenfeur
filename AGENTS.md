@@ -85,6 +85,11 @@ ADB, including `input text`. Since then:
   refuses a `sgnl://linkdevice` address opened from another app: it asks to rescan the code with
   its camera. Do not work around it (no injected camera image, no automation of the scanner).
   Share the code to another screen and let the maintainer scan it with the phone.
+- While the link code waits, Messenfeur runs its connection service: the code is shown on another
+  screen and scanned with the phone, so Messenfeur is in the background, and Android freezes a
+  cached app within seconds, which closed the link's connection on 2026-11-30 (the scan reached
+  Signal, the device never appeared). Signal also ends an unscanned link after about 90 seconds;
+  the app then shows a new code, which must be shared again.
 - Do not register the maintainer's number as primary: it would sign out the Signal app on that
   phone. Registration needs a separate test number and the maintainer at hand (captcha, code).
 - Message only the account's own "Note to Self" for live tests, unless the maintainer names a

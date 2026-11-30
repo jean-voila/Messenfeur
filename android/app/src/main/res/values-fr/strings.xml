@@ -154,6 +154,9 @@
     <string name="login_hide_password">Masquer le mot de passe</string>
     <string name="login_error_network">Impossible de joindre Instagram. Vérifiez la connexion et réessayez.</string>
     <string name="login_error_service">Instagram n’a pas pu terminer la connexion.</string>
+    <string name="signal_error_network">Impossible de joindre Signal. Vérifiez la connexion et réessayez.</string>
+    <string name="signal_error_service">Signal n’a pas pu terminer cette étape.</string>
+    <string name="signal_error_link_expired">Aucun code n’a été scanné à temps. Relancez la liaison.</string>
     <string name="login_continue">Continuer</string>
     <string name="login_waiting">En attente de votre confirmation…</string>
     <string name="login_unsupported_step">Instagram demande une étape que Messenfeur ne sait pas afficher. Terminez-la dans l’app Instagram ou sur instagram.com, puis réessayez.</string>
@@ -262,6 +265,7 @@
     <string name="signal_link_scan">Dans Signal sur votre téléphone, ouvrez Paramètres, puis Appareils liés, puis Lier un nouvel appareil, et scannez ce code.</string>
     <string name="signal_link_qr_description">Code pour lier Messenfeur à Signal</string>
     <string name="signal_link_share">Partager le code</string>
+    <string name="signal_link_renewed">Signal a mis fin au code précédent avant qu’il soit scanné : voici un nouveau code. Partagez-le à nouveau si vous l’affichez sur un autre écran.</string>
     <string name="signal_link_same_phone">Signal est sur ce même téléphone ? Son appareil photo doit scanner le code : partagez-le vers un autre écran, comme un ordinateur, et scannez-le là.</string>
     <string name="signal_link_waiting">En attente de la confirmation de Signal…</string>
     <string name="signal_phone_label">Numéro de téléphone, avec l’indicatif du pays</string>

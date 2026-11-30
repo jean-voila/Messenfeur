@@ -28,7 +28,8 @@ data class LoginUiState(
  * core): fields to fill, or something to wait for, such as an approval on another device.
  */
 /** Texts the view model needs, resolved by the screen in the interface language. */
-data class LoginMessages(val network: String, val service: String)
+/** Error texts of a sign-in screen; [linkExpired] is Signal's, when no code was scanned in time. */
+data class LoginMessages(val network: String, val service: String, val linkExpired: String = service)
 
 class InstagramLoginViewModel(private val messenfeur: Messenfeur, private val messages: LoginMessages) : ViewModel() {
 

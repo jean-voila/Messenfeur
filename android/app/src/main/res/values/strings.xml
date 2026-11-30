@@ -167,6 +167,9 @@
     <string name="login_hide_password">Hide password</string>
     <string name="login_error_network">Instagram could not be reached. Check the connection and try again.</string>
     <string name="login_error_service">Instagram could not complete the sign-in.</string>
+    <string name="signal_error_network">Signal could not be reached. Check the connection and try again.</string>
+    <string name="signal_error_service">Signal could not complete this step.</string>
+    <string name="signal_error_link_expired">No code was scanned in time. Start the link again.</string>
     <string name="login_continue">Continue</string>
     <string name="login_waiting">Waiting for your confirmation…</string>
     <string name="login_unsupported_step">Instagram asks for a step Messenfeur cannot show. Finish it in the Instagram app or on instagram.com, then try again.</string>
@@ -276,6 +279,7 @@
     <string name="signal_link_scan">In Signal on your phone, open Settings, then Linked devices, then Link a new device, and scan this code.</string>
     <string name="signal_link_qr_description">Code to link Messenfeur to Signal</string>
     <string name="signal_link_share">Share the code</string>
+    <string name="signal_link_renewed">Signal ended the previous code before it was scanned: this is a new one. Share it again if you show it on another screen.</string>
     <string name="signal_link_same_phone">Signal on this same phone? Its camera has to scan the code: share it to another screen, such as a computer, and scan it there.</string>
     <string name="signal_link_waiting">Waiting for Signal to confirm…</string>
     <string name="signal_phone_label">Phone number, with country code</string>

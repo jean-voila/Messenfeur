@@ -1,5 +1,6 @@
 package fr.messenfeur.app.ui.login
 
+import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import fr.messenfeur.core.Messenfeur
@@ -20,8 +21,11 @@ sealed interface SignalStep {
     /** Waiting for Signal to hand out the link address. */
     data object Preparing : SignalStep
 
-    /** The address to scan, or to open in Signal on this phone; waiting for the confirmation. */
-    data class Scan(val url: String) : SignalStep
+    /**
+     * The address to scan, or to open in Signal on this phone; waiting for the confirmation.
+     * [renewed] when it replaces a code that expired unscanned (a shared copy no longer works).
+     */
+    data class Scan(val url: String, val renewed: Boolean = false) : SignalStep
 
     data object Phone : SignalStep
 
@@ -57,13 +61,24 @@ class SignalLoginViewModel(
         linking?.cancel()
         mutableState.update { it.copy(step = SignalStep.Preparing, busy = true, error = null) }
         linking = viewModelScope.launch {
-            try {
-                val url = messenfeur.signalLinkBegin(deviceName)
-                mutableState.update { it.copy(step = SignalStep.Scan(url), busy = false) }
-                val account = messenfeur.signalLinkFinish()
-                mutableState.update { it.copy(account = account) }
-            } catch (error: CoreException) {
-                mutableState.update { it.copy(step = SignalStep.Choose, busy = false, error = describe(error)) }
+            // Signal closes an unscanned link after a while; a new code then replaces it, as in
+            // Signal Desktop.
+            repeat(MAX_CODES) { attempt ->
+                try {
+                    val url = messenfeur.signalLinkBegin(deviceName)
+                    mutableState.update { it.copy(step = SignalStep.Scan(url, renewed = attempt > 0), busy = false) }
+                    val account = messenfeur.signalLinkFinish()
+                    mutableState.update { it.copy(account = account) }
+                    return@launch
+                } catch (error: CoreException) {
+                    val expired = error is CoreException.Login && error.detail == LINK_EXPIRED
+                    if (!expired || attempt == MAX_CODES - 1) {
+                        val message = if (expired) messages.linkExpired else describe(error)
+                        mutableState.update { it.copy(step = SignalStep.Choose, busy = false, error = message) }
+                        return@launch
+                    }
+                    Log.i("Messenfeur", "Signal link code expired unscanned; showing a new one")
+                }
             }
         }
     }
@@ -128,6 +143,14 @@ class SignalLoginViewModel(
     }
 
     fun cancel() = cancelLink()
+
+    private companion object {
+        /** The core's detail for a link code that expired unscanned. */
+        const val LINK_EXPIRED = "link_expired"
+
+        /** Codes shown in a row before giving up (Signal keeps each one for minutes). */
+        const val MAX_CODES = 10
+    }
 
     private fun describe(error: CoreException): String = when (error) {
         is CoreException.Login -> error.detail

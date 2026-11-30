@@ -9,6 +9,9 @@
 - Voice messages show their waveform. The app uses a deeper Nuit blue. Message text follows the
   typeface chosen in Settings, a step bolder (Google Sans Flex rounded by default). The launcher
   icon shows the logo again. Messenfeur shows no stories.
+- Signal linking survives leaving Messenfeur to scan the code (the connection service keeps it
+  running), shows a new code when Signal ends an unscanned one, and its errors name Signal, not
+  Instagram.
 
 - Signal: link Messenfeur as a new device of a Signal account (QR code, shareable to another
   screen) or register a number as primary; texts, media, voice, stickers and view-once media

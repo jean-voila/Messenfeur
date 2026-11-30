@@ -63,12 +63,17 @@ fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(|poison| poison.into_inner())
 }
 
+/// The detail of a [`CoreError::Login`] telling that the link code expired before it was scanned.
+pub const LINK_EXPIRED: &str = "link_expired";
+
 pub(crate) fn signal_error(error: SignalError) -> CoreError {
     match error {
         SignalError::Network(detail) => CoreError::Network { detail },
         SignalError::InvalidArgument(detail) => CoreError::InvalidArgument { detail },
         SignalError::NotFound(detail) => CoreError::NotFound { detail },
         SignalError::Auth(detail) => CoreError::Login { detail },
+        // The app shows a new code.
+        SignalError::LinkExpired => CoreError::Login { detail: LINK_EXPIRED.into() },
         other => CoreError::Service { detail: other.to_string() },
     }
 }
