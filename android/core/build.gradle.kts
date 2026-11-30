@@ -26,6 +26,7 @@ val buildRustCore = tasks.register<Exec>("buildRustCore") {
     inputs.file(rustCore.file("Cargo.toml"))
     inputs.file(rustCore.file("Cargo.lock")).optional()
     inputs.dir(rustCore.dir("crates"))
+    inputs.dir(rustCore.dir("vendor"))
     inputs.dir(rustCore.dir("instagram-go"))
     inputs.file(rootProject.layout.projectDirectory.file("../scripts/core-android.sh"))
     outputs.dir(generated)

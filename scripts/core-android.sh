@@ -11,8 +11,17 @@ kotlin_out="$2"
 export PATH="${CARGO_HOME:-$HOME/.cargo}/bin:$PATH"
 [[ -d /Volumes/DEV/toolchains/go/bin ]] && export PATH="/Volumes/DEV/toolchains/go/bin:$PATH"
 
+# BoringSSL (libsignal-net, for Signal's phone number discovery) generates its bindings with
+# clang, which needs the API level in the target triple. bindgen reads the variable named with
+# the exact triple before the one cargo-ndk sets (underscores), so the sysroot goes in it too.
+sysroot="$(echo "$ANDROID_NDK_HOME"/toolchains/llvm/prebuilt/*/sysroot)"
+bindgen_args=()
+for triple in aarch64-linux-android x86_64-linux-android; do
+    bindgen_args+=("BINDGEN_EXTRA_CLANG_ARGS_$triple=--target=${triple}29 --sysroot=$sysroot -isystem $sysroot/usr/include/$triple")
+done
+
 cd "$root/core"
-cargo ndk -t arm64-v8a -t x86_64 --platform 29 -o "$jni_out" build --release -p messenfeur-ffi
+env "${bindgen_args[@]}" cargo ndk -t arm64-v8a -t x86_64 --platform 29 -o "$jni_out" build --release -p messenfeur-ffi
 # The Instagram library is a shared object of its own on Android (Go has no static archives
 # there); ship it next to the core.
 for pair in arm64-v8a:aarch64-linux-android x86_64:x86_64-linux-android; do

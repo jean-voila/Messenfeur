@@ -10,8 +10,11 @@ publish = false
 
 [dependencies]
 messenfeur-model.workspace = true
-presage = { git = "https://github.com/whisperfish/presage", rev = "529da9b18d96e3b7880bf66db45fa460d546dde3" }
-presage-store-sqlite = { git = "https://github.com/whisperfish/presage", rev = "529da9b18d96e3b7880bf66db45fa460d546dde3" }
+# presage and its store, vendored from whisperfish/presage at 529da9b18d96e3b7880bf66db45fa460d546dde3
+# with Messenfeur's additions (vendor/README.md). `cdsi` brings libsignal-net for phone number
+# discovery.
+presage = { path = "../../vendor/presage", features = ["cdsi"] }
+presage-store-sqlite = { path = "../../vendor/presage-store-sqlite", default-features = false, features = ["bundled-sqlcipher"] }
 tokio = { version = "1.48", features = ["rt", "sync", "time", "macros"] }
 futures = "0.3"
 serde.workspace = true

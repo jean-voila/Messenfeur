@@ -11,6 +11,7 @@ publish = false
 [dependencies]
 messenfeur-model.workspace = true
 rusqlite.workspace = true
+libsqlite3-sys.workspace = true
 thiserror.workspace = true
 zeroize.workspace = true
 

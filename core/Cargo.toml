@@ -8,6 +8,8 @@ members = [
     "crates/signal",
     "crates/ffi",
     "uniffi-bindgen",
+    "vendor/presage",
+    "vendor/presage-store-sqlite",
 ]
 
 [workspace.package]
@@ -22,7 +24,10 @@ messenfeur-model = { path = "crates/model" }
 messenfeur-store = { path = "crates/store" }
 messenfeur-instagram = { path = "crates/instagram" }
 messenfeur-signal = { path = "crates/signal" }
-rusqlite = { version = "0.38", features = ["bundled-sqlcipher-vendored-openssl"] }
+# SQLCipher with a pure Rust crypto provider: libsignal-net brings BoringSSL, whose symbols
+# would clash with a vendored OpenSSL. The database format is the same.
+rusqlite = { version = "0.38", features = ["bundled-sqlcipher"] }
+libsqlite3-sys = { version = "0.36.0", features = ["bundled-sqlcipher-custom-crypto"] }
 thiserror = "2"
 uniffi = "0.33"
 uuid = { version = "1", features = ["v4"] }
@@ -39,6 +44,7 @@ strip = "debuginfo"
 panic = "unwind"
 
 # presage's SQLCipher store (sqlx) and Messenfeur's store (rusqlite) must link the same
-# SQLCipher: both use whisperfish's libsqlite3-sys, as presage does.
+# SQLCipher: both use whisperfish's libsqlite3-sys (sqlcipher-custom-crypto branch, 2a42b33),
+# vendored with a fix for platforms where C's char is unsigned (vendor/README.md).
 [patch.crates-io]
-libsqlite3-sys = { version = "0.36.0", git = "https://github.com/whisperfish/rusqlite", rev = "2a42b3354c9194700d08aa070f70a131a470e7dc" }
+libsqlite3-sys = { path = "vendor/libsqlite3-sys" }
