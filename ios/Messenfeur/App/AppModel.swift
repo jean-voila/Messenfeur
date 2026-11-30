@@ -63,6 +63,9 @@ final class AppModel {
                 case .incoming:
                     // Local notifications on iOS come with background refresh, not yet built.
                     break
+                case .typing:
+                    // Typing indicators are shown on Android; the iOS conversation does not draw them yet.
+                    break
                 }
             }
         }
