@@ -742,7 +742,7 @@ private fun MessageBubble(
                 customActions = listOf(CustomAccessibilityAction(replyLabel) { onReply(); true })
             },
         ) {
-            message.replyTo?.let { reply -> ReplyQuote(reply, nameOf, onJumpToQuote, mine) }
+            message.replyTo?.let { reply -> ReplyQuote(reply, nameOf, onJumpToQuote) }
             val body = message.content
             val alone = (body as? MessageContent.Media)?.attachments?.filter { it.standsAlone }.orEmpty()
             alone.forEachIndexed { index, attachment ->

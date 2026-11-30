@@ -284,16 +284,6 @@
         }
       }
     },
-    "Instagram story": {
-      "localizations": {
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Story Instagram"
-          }
-        }
-      }
-    },
     "It will be removed for everyone in the conversation.": {
       "localizations": {
         "fr": {

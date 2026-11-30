@@ -134,7 +134,7 @@
     <string name="settings_coming_soon">Bientôt</string>
     <string name="settings_appearance">Apparence</string>
     <string name="settings_colors">Couleurs</string>
-    <string name="settings_colors_brand">Citron</string>
+    <string name="settings_colors_brand">Nuit</string>
     <string name="settings_colors_wallpaper">Fond d’écran</string>
     <string name="settings_privacy">Confidentialité</string>
     <string name="settings_encrypted_storage">Les messages enregistrés sur ce téléphone sont chiffrés, avec une clé conservée dans le Keystore d’Android. Rien n’est sauvegardé dans le cloud et il n’y a pas de serveur Messenfeur.</string>
@@ -224,7 +224,6 @@
     <string name="instagram_share_generic">Partage Instagram</string>
     <string name="instagram_share_post">Publication Instagram</string>
     <string name="instagram_share_reel">Reel Instagram</string>
-    <string name="instagram_share_story">Story Instagram</string>
     <string name="instagram_share_unavailable">Ce partage n’est plus disponible ou votre compte n’y a pas accès.</string>
     <string name="instagram_share_position">%1$d / %2$d</string>
     <string name="instagram_share_caption">Description</string>
@@ -308,8 +307,6 @@
     <string name="content_poll">Sondage</string>
     <string name="content_call">Appel</string>
     <string name="content_payment">Paiement</string>
-    <string name="conversation_reply_story">A répondu à une story</string>
-    <string name="conversation_reply_your_story">A répondu à votre story</string>
     <!-- Sondages -->
     <string name="poll_label">Sondage</string>
     <string name="poll_choose_one">Un seul choix</string>
@@ -386,26 +383,6 @@
     <!-- Demandes -->
     <string name="conversation_request_block">Bloquer</string>
     <string name="conversation_request_signal_body">Cette personne ne saura pas que vous avez vu sa demande tant que vous ne l’acceptez pas. Accepter lui montre votre nom et votre photo de profil.</string>
-    <!-- Stories -->
-    <string name="stories_title">Stories</string>
-    <string name="stories_open">Stories</string>
-    <string name="stories_empty">Aucune story ces dernières 24 heures</string>
-    <string name="stories_mine">Ma story</string>
-    <string name="stories_add">Ajouter à ma story</string>
-    <string name="stories_add_text">Texte</string>
-    <string name="stories_add_photo">Photo</string>
-    <string name="stories_text_hint">Écrivez quelque chose</string>
-    <string name="stories_post">Partager</string>
-    <string name="stories_posting">Partage de votre story…</string>
-    <string name="stories_posted">Partagée avec vos contacts Signal</string>
-    <string name="stories_reply_hint">Répondre à %s</string>
-    <string name="stories_replied">Réponse envoyée</string>
-    <string name="stories_no_replies">Les réponses sont désactivées pour cette story</string>
-    <string name="stories_unseen">Nouveau</string>
-    <string name="stories_in_group">Dans %s</string>
-    <string name="stories_close">Fermer</string>
-    <string name="stories_audience">Votre story est visible 24 heures par vos contacts Signal.</string>
-    <string name="stories_color">Couleur du fond</string>
     <!-- Nouveau message : Signal -->
     <string name="new_signal_find_hint">Numéro de téléphone ou nom d’utilisateur</string>
     <string name="new_signal_find">Chercher sur Signal</string>

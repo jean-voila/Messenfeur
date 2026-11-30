@@ -39,8 +39,8 @@ The phone frames are illustrations. Editable artwork is in [`design/`](design/).
 - **Everything a conversation needs.** Replies, reactions, editing and deleting for everyone,
   photos, videos, GIFs, voice messages with their waveform and playback speed, typing
   indicators, read receipts and disappearing messages, wherever the service offers them.
-- **Signal calls, polls and stories.** One-to-one voice and video calls with Signal's own
-  calling engine, polls, stories, groups you create and manage, and message requests.
+- **Signal calls, polls and groups.** One-to-one voice and video calls with Signal's own
+  calling engine, polls, groups you create and manage, and message requests.
 - **Private by design.** Messages and keys stay on the phone, in an encrypted database whose key
   is held by the Android Keystore or the iOS Keychain. Pictures from encrypted services are
   decrypted in memory and never written to disk.
@@ -66,19 +66,18 @@ The phone frames are illustrations. Editable artwork is in [`design/`](design/).
 - **Signal calls.** One-to-one voice and video calls through RingRTC, Signal's calling engine:
   over the lock screen when they ring, speaker, mute, camera switch, and every call in the
   conversation and on your other devices.
-- **Signal groups, polls, stories and requests.** Create groups, rename them, describe them,
-  change their picture and timer, add and remove people, choose admins, accept invitations,
-  leave. Polls with one or several answers. Stories from your contacts, with replies, and your
-  own text or photo stories. Message requests from people you don't know, to accept, delete or
-  block. Find people by phone number, privately through Signal's contact discovery, or by
+- **Signal groups, polls and requests.** Create groups, rename them, describe them, change
+  their picture and timer, add and remove people, choose admins, accept invitations, leave.
+  Polls with one or several answers. Message requests from people you don't know, to accept,
+  delete or block. Find people by phone number, privately through Signal's contact discovery, or by
   username. Payment notes and requests are shown; the amounts stay in Signal's wallet.
 - **Instagram.** Sign-in the way Instagram's Android app does it, with Instagram's own second
   factors and checks; groups (create, rename, add and remove people, leave), stickers, shared
   posts and reels, mute, block. A persistent request limiter keeps traffic close to the
   official app's.
 - **SMS/MMS.** Default SMS app role, sending and receiving, delivery reports, contact names.
-- **Appearance.** Light and dark themes, the app's own palette or your wallpaper's colors (Material
-  You), a choice of typeface and weight.
+- **Appearance.** Light and dark themes, the night-blue Nuit palette or your wallpaper's colors
+  (Material You), a choice of typeface and weight for the interface and the messages.
 - **Background.** On Android, a foreground service keeps the services connected when the app is
   closed, since there is no server to wake it up.
 
@@ -92,9 +91,8 @@ The phone frames are illustrations. Editable artwork is in [`design/`](design/).
 | Instagram direct messages | No | Yes | Yes |
 | SMS and MMS | No | No | Yes, on Android |
 | All of them in one inbox | No | No | Yes |
-| Feed, reels, Instagram stories, ads | No | Yes | No |
+| Stories, feed, reels, ads | Stories | Yes | No |
 | Voice and video calls | Yes | Yes | One-to-one Signal calls |
-| Stories | Yes | Yes | Signal stories |
 | A server between you and the service | No | No | No |
 
 ## Install
@@ -113,9 +111,9 @@ Messenfeur is in early development. What is verified, and how:
 
 | Area | Evidence |
 | --- | --- |
-| Shared core | Rust unit tests: storage, outgoing states, sequenced streams, Signal and Instagram mapping, disappearing messages, polls, stories, calls, requests, the history archive reader |
+| Shared core | Rust unit tests: storage, outgoing states, sequenced streams, Signal and Instagram mapping, disappearing messages, polls, calls, requests, the history archive reader |
 | Instagram | Real exchanges on a Pixel: text both ways, groups, replies, reactions, edits, unsend, photos, notifications |
-| Signal | Offline tests of the protocol mapping and of the core's handling; linking reaches Signal's provisioning service and shows its code on a Pixel. Messages, calls, groups, polls, stories, discovery and the history transfer are implemented and still have to be exercised with a linked account. Registration as a primary device is implemented and untested. |
+| Signal | Offline tests of the protocol mapping and of the core's handling; linking reaches Signal's provisioning service and shows its code on a Pixel. Messages, calls, groups, polls, discovery and the history transfer are implemented and still have to be exercised with a linked account. Registration as a primary device is implemented and untested. |
 | SMS | Interface checks; a live SMS test waits for a separate test phone |
 | iOS | Builds; the Signal interface is not on iOS yet |
 
@@ -188,5 +186,6 @@ Messenfeur stands on [libsignal](https://github.com/signalapp/libsignal) by Sign
 [mautrix-meta](https://github.com/mautrix/meta) by mautrix,
 [RingRTC](https://github.com/signalapp/ringrtc) by Signal, and
 [Molly](https://molly.im), whose behavior it follows for Signal. Typefaces:
-[Google Sans Flex](https://fonts.google.com/specimen/Google+Sans+Flex) for the interface and
-[Inter](https://rsms.me/inter/) for messages.
+[Google Sans Flex](https://fonts.google.com/specimen/Google+Sans+Flex),
+[Bricolage Grotesque](https://fonts.google.com/specimen/Bricolage+Grotesque) and
+[Outfit](https://fonts.google.com/specimen/Outfit).

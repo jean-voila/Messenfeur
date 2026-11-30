@@ -271,46 +271,6 @@ impl<S: Store> Manager<S, Registered> {
         Ok(())
     }
 
-    /// Sends a story to each of `recipients` (a person's own story goes to their
-    /// connections). Stories are always sealed sender.
-    pub async fn send_story(
-        &mut self,
-        recipients: &[Aci],
-        story: StoryMessage,
-        timestamp: u64,
-    ) -> Result<usize, Error<S::Error>> {
-        let mut sender = self.new_message_sender().await?;
-        let certificate = self.sender_certificate().await?;
-        let mut delivered = 0;
-        for aci in recipients {
-            let recipient = ServiceId::Aci(*aci);
-            // Stories need no access key: the certificate seals the sender.
-            let access = UnidentifiedAccess { key: vec![0; 16], certificate: certificate.clone() };
-            match sender.send_story(&recipient, &access, ContentBody::StoryMessage(story.clone()), timestamp).await {
-                Ok(_) => delivered += 1,
-                Err(error) => warn!(%error, "story not delivered to one recipient"),
-            }
-        }
-        // The account's other devices show the story too.
-        let sent = sync_message::Sent {
-            timestamp: Some(timestamp),
-            story_message: Some(story),
-            story_message_recipients: recipients
-                .iter()
-                .map(|aci| sync_message::sent::StoryMessageRecipient {
-                    destination_service_id: Some(aci.service_id_string()),
-                    distribution_list_ids: vec![MY_STORY_DISTRIBUTION_ID.to_owned()],
-                    is_allowed_to_reply: Some(true),
-                    ..Default::default()
-                })
-                .collect(),
-            ..Default::default()
-        };
-        let sync = SyncMessage { content: Some(SyncContent::Sent(sent)), ..SyncMessage::with_padding(&mut rng()) };
-        sender.send_sync_message(sync).await?;
-        Ok(delivered)
-    }
-
     /// Asks whether the primary device uploaded the message history for this newly linked
     /// device, waiting up to `timeout_secs` on the server.
     pub async fn transfer_archive(&self, timeout_secs: u32) -> Result<TransferArchive, Error<S::Error>> {
@@ -351,6 +311,3 @@ impl<S: Store> Manager<S, Registered> {
         Ok(response.bytes().await.map_err(ServiceError::from)?.to_vec())
     }
 }
-
-/// The distribution list Signal calls "My Story".
-pub const MY_STORY_DISTRIBUTION_ID: &str = "00000000-0000-0000-0000-000000000000";

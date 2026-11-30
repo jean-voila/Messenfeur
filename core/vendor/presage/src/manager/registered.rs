@@ -76,7 +76,7 @@ use libsignal_service::StorageService;
 
 // Messenfeur: groups, identity keys, stories and the transfer archive.
 mod messenfeur;
-pub use messenfeur::{GroupEdit, TransferArchive, MY_STORY_DISTRIBUTION_ID};
+pub use messenfeur::{GroupEdit, TransferArchive};
 
 // Signal-Android refetches profiles that are older than a day.
 const PROFILE_MAX_AGE: TimeDelta = TimeDelta::days(1);

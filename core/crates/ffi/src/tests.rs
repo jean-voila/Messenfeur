@@ -264,7 +264,7 @@ fn an_ended_session_and_flags_from_another_device_do_not_lock_the_store() {
 
 mod signal_events {
     use super::*;
-    use messenfeur_model::{AccountId, ConversationKey, Message, MessageBody, MessageId, MessageState, Sender, Service};
+    use messenfeur_model::{AccountId, ConversationKey, Message, MessageBody, MessageId, MessageState, Sender};
     use messenfeur_signal::{ConversationInfo, Person, Update};
 
     const ME: &str = "11111111-1111-4111-8111-111111111111";
@@ -442,24 +442,37 @@ mod signal_events {
     }
 
     #[test]
-    fn stories_and_calls_from_other_devices() {
-        use messenfeur_model::{Story, StoryContent, TextStyle};
+    fn view_once_and_calls_from_other_devices() {
+        use messenfeur_model::{Attachment, ContentKind, EphemeralView};
         let (core, account, _) = signal_core();
-        let story = Story {
-            account: account.clone(),
-            remote_id: format!("{ALICE}:{}", now_ms() - 1000),
-            author: Sender::Participant(ALICE.into()),
-            sent_at_ms: now_ms() - 1000,
-            group: None,
-            content: StoryContent::Text { text: "Sunrise".into(), foreground: None, background: vec![0xFF2244AA], angle: 0, style: TextStyle::Regular },
-            allows_replies: true,
-            viewed: false,
+        // A view-once photo opened on the phone can no longer be opened here.
+        let remote_id = format!("{ALICE}:900");
+        let photo = Attachment {
+            kind: ContentKind::Photo,
+            mime_type: "image/jpeg".into(),
+            file_name: None,
+            size_bytes: Some(10),
+            width: None,
+            height: None,
+            duration_ms: None,
+            local_uri: None,
+            remote_ref: Some("cdn".into()),
+            preview_ref: None,
         };
-        let changes = signal::apply_for_test(&core, &account, vec![Update::Story(story.clone())]).unwrap();
-        assert!(changes.contains(&CoreChange::Stories));
-        assert_eq!(core.stories().unwrap().len(), 1);
-        signal::apply_for_test(&core, &account, vec![Update::ViewedElsewhere { targets: vec![story.remote_id.clone()] }]).unwrap();
-        assert!(core.stories().unwrap()[0].viewed);
+        let message = Message {
+            id: MessageId(format!("signal:{remote_id}")),
+            conversation: ConversationKey::new(account.clone(), ALICE),
+            remote_id: Some(remote_id.clone()),
+            sender: Sender::Participant(ALICE.into()),
+            sent_at_ms: 900,
+            body: MessageBody::Ephemeral { video: false, view: EphemeralView::Once, media: Some(photo), views: 0 },
+            state: MessageState::Received,
+            reply_to: None,
+            reactions: Vec::new(),
+        };
+        signal::apply_for_test(&core, &account, vec![Update::Message { message: message.clone(), group: None, expires_in_secs: 0 }]).unwrap();
+        signal::apply_for_test(&core, &account, vec![Update::ViewedElsewhere { targets: vec![remote_id] }]).unwrap();
+        assert!(!core.store().message(&message.id).unwrap().unwrap().body.can_open_ephemeral());
 
         // A call missed on every device shows in the conversation and counts as unread.
         let conversation = ConversationKey::new(account.clone(), ALICE);
@@ -472,7 +485,8 @@ mod signal_events {
         let reference = ConversationRef { account_id: account.to_string(), remote_id: ALICE.into() };
         let messages = core.messages(reference.clone(), None, 10).unwrap();
         assert!(matches!(messages[0].content, MessageContent::Call { video: true, outcome: CallOutcomeRecord::Missed }));
-        assert_eq!(core.conversation(reference).unwrap().unwrap().unread_count, 1);
+        // The call and the view-once photo.
+        assert_eq!(core.conversation(reference).unwrap().unwrap().unread_count, 2);
     }
 
     #[test]

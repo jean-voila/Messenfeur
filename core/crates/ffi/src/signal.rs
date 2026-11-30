@@ -12,7 +12,7 @@ use messenfeur_model::{
 };
 use messenfeur_signal::{
     AccountInfo, ConversationInfo, Event, HistoryProgress, MessageKey, Outgoing, OutgoingAttachment, Person, Quote,
-    RequestAnswer, STORY_PREFIX, SignalClient, SignalError, Update, group_of_remote_id,
+    RequestAnswer, SignalClient, SignalError, Update, group_of_remote_id,
 };
 use messenfeur_store::InsertOutcome;
 use std::collections::HashMap;
@@ -597,9 +597,7 @@ impl MessenfeurCore {
                 return;
             }
         }
-        if let Some(story) = message.reply_to.as_deref().and_then(|reply| reply.strip_prefix(STORY_PREFIX)).and_then(MessageKey::parse) {
-            outgoing.story = Some(story);
-        } else if let Some(reply) = message.reply_to.as_deref().and_then(MessageKey::parse) {
+        if let Some(reply) = message.reply_to.as_deref().and_then(MessageKey::parse) {
             let text = self
                 .store()
                 .message_by_remote_id(&account, &reply.remote_id())
@@ -760,7 +758,6 @@ impl MessenfeurCore {
     /// phone, which neither count as unread nor notify.
     fn apply_signal_updates_from(&self, account: &AccountId, updates: Vec<Update>, history: bool) -> CoreResult<Vec<CoreChange>> {
         let mut changes = vec![CoreChange::Inbox];
-        let mut stories = false;
         let mut touched: Vec<ConversationKey> = Vec::new();
         let mut incoming: Vec<ConversationKey> = Vec::new();
         let mut typing = Vec::new();
@@ -857,14 +854,14 @@ impl MessenfeurCore {
                         }
                     }
                 }
-                Update::Story(story) => {
-                    self.store().upsert_story(&story)?;
-                    stories = true;
-                }
                 Update::ViewedElsewhere { targets } => {
                     let store = self.store();
                     for target in targets {
-                        stories |= store.set_story_viewed(account, &target)?;
+                        if let Some(message) = store.message_by_remote_id(account, &target)? {
+                            if store.close_ephemeral(&message.id)? {
+                                touched.push(message.conversation);
+                            }
+                        }
                     }
                 }
                 Update::CallSignal(signal) => {
@@ -895,9 +892,6 @@ impl MessenfeurCore {
                     }
                 }
             }
-        }
-        if stories {
-            changes.push(CoreChange::Stories);
         }
         touched.dedup();
         for key in &touched {

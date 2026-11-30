@@ -48,7 +48,6 @@ import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.material.icons.rounded.Archive
 import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.WebStories
 import androidx.compose.material.icons.rounded.Unarchive
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
@@ -129,7 +128,6 @@ fun InboxScreen(
     onSignalLogin: () -> Unit = {},
     onRequests: (() -> Unit)? = null,
     onArchive: (() -> Unit)? = null,
-    onStories: (() -> Unit)? = null,
     onBack: (() -> Unit)? = null,
     archived: Boolean = false,
 ) {
@@ -178,18 +176,6 @@ fun InboxScreen(
                     onBack = onBack,
                     scrollBehavior = scrollBehavior,
                     actions = {
-                        if (onStories != null && state.services.contains(ServiceKind.SIGNAL)) {
-                            val stories by app.messenfeur.stories.collectAsStateWithLifecycle(initialValue = emptyList())
-                            IconButton(onClick = onStories) {
-                                androidx.compose.material3.BadgedBox(
-                                    badge = {
-                                        if (stories.any { !it.viewed && it.authorRemoteId != null }) androidx.compose.material3.Badge()
-                                    },
-                                ) {
-                                    Icon(Icons.Rounded.WebStories, stringResource(R.string.stories_open))
-                                }
-                            }
-                        }
                         if (onArchive != null) {
                             IconButton(onClick = onArchive) {
                                 Icon(Icons.Rounded.Archive, stringResource(R.string.inbox_archive))

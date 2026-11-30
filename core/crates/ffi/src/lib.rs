@@ -617,8 +617,6 @@ impl MessenfeurCore {
             }
             // The service knows the answered message by its own id.
             let reply_to = match reply_to {
-                // A story is answered by its own key.
-                Some(story) if story.starts_with(messenfeur_signal::STORY_PREFIX) => Some(story),
                 Some(local) => store.message(&MessageId(local))?.and_then(|answered| answered.remote_id),
                 None => None,
             };

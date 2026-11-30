@@ -22,8 +22,8 @@ private val roleWeights = listOf(400, 500, 600, 700, 800)
 
 fun messenfeurTypography(choice: TypefaceChoice, weight: Int): Typography {
     val offset = weight.coerceIn(300, 700) - 400
-    val text = variableFamily(choice, offset, 0f)
-    val display = if (choice == TypefaceChoice.GoogleSansFlex) variableFamily(choice, offset, 100f) else text
+    val text = variableFamily(choice, offset)
+    val display = if (choice == TypefaceChoice.GoogleSansFlex) variableFamily(choice, offset, roundness = 100f) else text
     fun TextStyle.display(weight: FontWeight) = copy(fontFamily = display, fontWeight = weight)
     fun TextStyle.body() = copy(fontFamily = text)
     return Typography(
@@ -45,15 +45,18 @@ fun messenfeurTypography(choice: TypefaceChoice, weight: Int): Typography {
     )
 }
 
-private fun variableFamily(choice: TypefaceChoice, offset: Int, roundness: Float): FontFamily = FontFamily(
+/**
+ * A variable family of [choice] whose roles are moved by [offset] from their nominal weight.
+ * Google Sans Flex takes a roundness (its ROND axis, 0 to 100); [opticalSize] sets the optical
+ * size of the typefaces that have one, for text drawn at a known size.
+ */
+private fun variableFamily(choice: TypefaceChoice, offset: Int, roundness: Float = 0f, opticalSize: Float? = null): FontFamily = FontFamily(
     roleWeights.map { weight ->
         val maxWeight = if (choice == TypefaceChoice.BricolageGrotesque) 800 else 900
-        val actual = (weight + offset).coerceIn(200, maxWeight)
-        val axis = FontVariation.weight(actual)
-        val settings = if (choice == TypefaceChoice.GoogleSansFlex) {
-            FontVariation.Settings(axis, FontVariation.Setting("ROND", roundness))
-        } else {
-            FontVariation.Settings(axis)
+        val axes = buildList {
+            add(FontVariation.weight((weight + offset).coerceIn(200, maxWeight)))
+            if (choice == TypefaceChoice.GoogleSansFlex) add(FontVariation.Setting("ROND", roundness))
+            if (opticalSize != null && choice != TypefaceChoice.Outfit) add(FontVariation.Setting("opsz", opticalSize))
         }
         Font(
             resId = when (choice) {
@@ -62,42 +65,35 @@ private fun variableFamily(choice: TypefaceChoice, offset: Int, roundness: Float
                 TypefaceChoice.Outfit -> R.font.outfit
             },
             weight = FontWeight(weight),
-            variationSettings = settings,
+            variationSettings = FontVariation.Settings(*axes.toTypedArray()),
         )
     },
 )
 
 /**
- * The text of message bubbles and of the composer, in every conversation: Inter, a contemporary
- * grotesque drawn for screens, whatever typeface the rest of the interface uses. Its optical size
- * follows the text size and the weight follows the person's choice in Settings.
+ * The text of message bubbles and of the composer: the typeface chosen in Settings, a step
+ * bolder than the rest of the interface, at its optical size for 17 sp. Google Sans Flex is fully
+ * rounded there, like the titles.
  */
-fun bubbleTextStyle(weight: Int): TextStyle {
-    val offset = weight.coerceIn(300, 700) - 400
-    val family = FontFamily(
-        roleWeights.map { role ->
-            Font(
-                resId = R.font.inter,
-                weight = FontWeight(role),
-                variationSettings = FontVariation.Settings(
-                    FontVariation.weight((role + offset).coerceIn(100, 900)),
-                    FontVariation.Setting("opsz", BUBBLE_SIZE),
-                ),
-            )
-        },
-    )
-    return TextStyle(
-        fontFamily = family,
-        fontWeight = FontWeight.Normal,
-        fontSize = BUBBLE_SIZE.sp,
-        lineHeight = 22.sp,
-        letterSpacing = (-0.15).sp,
-    )
-}
+fun bubbleTextStyle(choice: TypefaceChoice, weight: Int): TextStyle = TextStyle(
+    fontFamily = variableFamily(
+        choice,
+        offset = weight.coerceIn(300, 700) - 400 + BUBBLE_EXTRA_WEIGHT,
+        roundness = 100f,
+        opticalSize = BUBBLE_SIZE,
+    ),
+    fontWeight = FontWeight.Normal,
+    fontSize = BUBBLE_SIZE.sp,
+    lineHeight = 23.sp,
+    letterSpacing = 0.sp,
+)
 
-private const val BUBBLE_SIZE = 16.5f
+private const val BUBBLE_SIZE = 17f
 
-val LocalBubbleTextStyle = staticCompositionLocalOf { bubbleTextStyle(400) }
+/** How much bolder bubble text is than body text. */
+private const val BUBBLE_EXTRA_WEIGHT = 120
+
+val LocalBubbleTextStyle = staticCompositionLocalOf { bubbleTextStyle(TypefaceChoice.GoogleSansFlex, 400) }
 
 val BubbleTextStyle: TextStyle
     @Composable @ReadOnlyComposable get() = LocalBubbleTextStyle.current

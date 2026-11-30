@@ -5,11 +5,9 @@ import (
 	"errors"
 	"net/http"
 	"net/url"
-	"strconv"
 	"strings"
 	"time"
 
-	"go.mau.fi/mautrix-meta/pkg/instameow"
 	"go.mau.fi/mautrix-meta/pkg/messagix/responses"
 )
 
@@ -17,8 +15,6 @@ type shareTarget struct {
 	Kind          string `json:"kind"`
 	MediaID       string `json:"media_id"`
 	Shortcode     string `json:"shortcode"`
-	StoryOwner    string `json:"story_owner"`
-	ReelID        string `json:"reel_id"`
 	CarouselChild string `json:"carousel_child"`
 	CarouselIndex uint32 `json:"carousel_index"`
 }
@@ -74,58 +70,11 @@ func (c *client) loadShare(ctx context.Context, target shareTarget) (*sharedMedi
 	if err != nil {
 		return nil, err
 	}
-	if target.Kind == "story" {
-		return loadStory(ctx, messaging, target)
-	}
 	response, err := messaging.FetchMedia(ctx, target.MediaID, target.Shortcode)
 	if err != nil || response == nil || len(response.Items) == 0 {
 		return nil, err
 	}
 	return sharedMediaOf(response.Items[0], target.CarouselChild, target.CarouselIndex), nil
-}
-
-func loadStory(ctx context.Context, messaging *instameow.Client, target shareTarget) (*sharedMedia, error) {
-	owner := target.ReelID
-	if owner == "" {
-		if id, err := strconv.ParseUint(target.StoryOwner, 10, 64); err == nil && id > 0 {
-			owner = target.StoryOwner
-		} else {
-			response, err := messaging.SearchUsers(ctx, target.StoryOwner)
-			if err != nil || response == nil {
-				return nil, err
-			}
-			for _, result := range response.Data.Results {
-				if result != nil && strings.EqualFold(result.Username, target.StoryOwner) {
-					owner = result.PK
-					break
-				}
-			}
-		}
-	}
-	if owner == "" {
-		return nil, nil
-	}
-	response, err := messaging.FetchReel(ctx, []string{owner}, target.MediaID)
-	if err != nil || response == nil {
-		return nil, err
-	}
-	reels := response.ReelsMedia
-	if reel, ok := response.Reels[owner]; ok {
-		reels = append(reels, reel)
-	}
-	for _, reel := range reels {
-		for _, item := range reel.Items {
-			if item == nil || item.Pk.String() != target.MediaID {
-				continue
-			}
-			media := sharedMediaOf(&item.Items, "", 0)
-			if media != nil && media.Author == "" && reel.User != nil {
-				media.Author = reel.User.Username
-			}
-			return media, nil
-		}
-	}
-	return nil, nil
 }
 
 func sharedMediaOf(item *responses.Items, childID string, childIndex uint32) *sharedMedia {

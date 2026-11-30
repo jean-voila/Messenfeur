@@ -8,7 +8,6 @@ use url::Url;
 pub enum ShareKind {
     Post,
     Reel,
-    Story,
     Shared,
 }
 
@@ -17,8 +16,6 @@ pub struct ShareTarget {
     pub kind: ShareKind,
     pub media_id: String,
     pub shortcode: String,
-    pub story_owner: String,
-    pub reel_id: String,
     pub carousel_child: String,
     pub carousel_index: u32,
 }
@@ -114,10 +111,7 @@ pub fn parse_share(raw: &str) -> Option<ShareLink> {
             .find(|(key, value)| key == name && decimal(value))
             .map_or_else(String::new, |(_, value)| value.into_owned())
     };
-    let (kind, media_id, shortcode, story_owner) = match path.as_slice() {
-        ["stories", owner, id] if decimal(id) && *owner != "highlights" && username(owner) => {
-            (ShareKind::Story, (*id).to_owned(), "", *owner)
-        }
+    let (kind, media_id, shortcode) = match path.as_slice() {
         ["share", token] => return share_redirect(url.path(), token, ShareKind::Shared),
         ["share", category, token] => {
             return share_redirect(url.path(), token, media_kind(category)?);
@@ -126,13 +120,11 @@ pub fn parse_share(raw: &str) -> Option<ShareLink> {
             media_kind(category)?,
             shortcode_id(code)?.to_string(),
             *code,
-            "",
         ),
         [category, code] if *code != "audio" => (
             media_kind(category)?,
             shortcode_id(code)?.to_string(),
             *code,
-            "",
         ),
         _ => return None,
     };
@@ -140,8 +132,6 @@ pub fn parse_share(raw: &str) -> Option<ShareLink> {
         kind,
         media_id,
         shortcode: shortcode.to_owned(),
-        story_owner: story_owner.to_owned(),
-        reel_id: query("reel_id"),
         carousel_child: query("carousel_share_child_media_id"),
         carousel_index: query("img_index").parse().unwrap_or_default(),
     }))
@@ -215,24 +205,13 @@ mod tests {
     }
 
     #[test]
-    fn story_targets_keep_the_exact_item_and_optional_owner_id() {
-        let Some(ShareLink::Media(story)) =
-            parse_share("https://www.instagram.com/stories/sample.user/123/?reel_id=456")
-        else {
-            panic!("expected a story");
-        };
-        assert_eq!(story.kind, ShareKind::Story);
-        assert_eq!(story.media_id, "123");
-        assert_eq!(story.reel_id, "456");
-        assert_eq!(story.story_owner, "sample.user");
-    }
-
-    #[test]
     fn ignores_profiles_ordinary_links_and_spoofed_hosts() {
         for url in [
             "https://www.instagram.com/sample/",
             "https://www.instagram.com/reels/audio/",
             "https://www.instagram.com/reels/audio/123/",
+            // Stories are not shown in Messenfeur: their links stay plain links.
+            "https://www.instagram.com/stories/sample.user/123/?reel_id=456",
             "https://www.instagram.com/stories/highlights/123/",
             "https://instagram.com.example.org/p/BC/",
             "https://instagram.com@elsewhere.example/p/BC/",

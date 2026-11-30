@@ -145,7 +145,7 @@
     <string name="settings_coming_soon">Coming soon</string>
     <string name="settings_appearance">Appearance</string>
     <string name="settings_colors">Colors</string>
-    <string name="settings_colors_brand">Citron</string>
+    <string name="settings_colors_brand">Nuit</string>
     <string name="settings_colors_wallpaper">Wallpaper</string>
     <string name="settings_privacy">Privacy</string>
     <string name="settings_encrypted_storage">Messages stored on this phone are encrypted, with a key kept in the Android Keystore. Nothing is backed up to the cloud and there is no Messenfeur server.</string>
@@ -237,7 +237,6 @@
     <string name="instagram_share_generic">Instagram share</string>
     <string name="instagram_share_post">Instagram post</string>
     <string name="instagram_share_reel">Instagram reel</string>
-    <string name="instagram_share_story">Instagram story</string>
     <string name="instagram_share_unavailable">This share is no longer available or your account cannot access it.</string>
     <string name="instagram_share_position">%1$d / %2$d</string>
     <string name="instagram_share_caption">Caption</string>
@@ -317,8 +316,6 @@
     <string name="content_poll">Poll</string>
     <string name="content_call">Call</string>
     <string name="content_payment">Payment</string>
-    <string name="conversation_reply_story">Replied to a story</string>
-    <string name="conversation_reply_your_story">Replied to your story</string>
     <!-- Polls -->
     <string name="poll_label">Poll</string>
     <string name="poll_choose_one">Choose one</string>
@@ -394,26 +391,6 @@
     <!-- Requests -->
     <string name="conversation_request_block">Block</string>
     <string name="conversation_request_signal_body">They won’t know you saw it until you accept. Accepting shares your name and profile picture with them.</string>
-    <!-- Stories -->
-    <string name="stories_title">Stories</string>
-    <string name="stories_open">Stories</string>
-    <string name="stories_empty">No stories in the last 24 hours</string>
-    <string name="stories_mine">My story</string>
-    <string name="stories_add">Add to my story</string>
-    <string name="stories_add_text">Text</string>
-    <string name="stories_add_photo">Photo</string>
-    <string name="stories_text_hint">Type something</string>
-    <string name="stories_post">Share</string>
-    <string name="stories_posting">Sharing your story…</string>
-    <string name="stories_posted">Shared with your Signal contacts</string>
-    <string name="stories_reply_hint">Reply to %s</string>
-    <string name="stories_replied">Reply sent</string>
-    <string name="stories_no_replies">Replies are off for this story</string>
-    <string name="stories_unseen">New</string>
-    <string name="stories_in_group">In %s</string>
-    <string name="stories_close">Close</string>
-    <string name="stories_audience">Your story is visible for 24 hours to your Signal contacts.</string>
-    <string name="stories_color">Background color</string>
     <!-- New message: Signal -->
     <string name="new_signal_find_hint">Phone number or username</string>
     <string name="new_signal_find">Find on Signal</string>

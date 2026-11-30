@@ -6,13 +6,12 @@
 use crate::ids::{GroupId, MessageKey, aci_string, attachment_ref, group_id_of, thread_remote_id};
 use messenfeur_model::{
     AccountId, Attachment, CallOutcome, ContentKind, ConversationKey, EphemeralView, Message, MessageBody, MessageId,
-    MessageState, PaymentKind, Sender, Story, StoryContent, TextStyle,
+    MessageState, PaymentKind, Sender,
 };
 use presage::libsignal_service::content::{Content, ContentBody};
 use presage::libsignal_service::proto::{
-    AttachmentPointer, CallMessage, DataMessage, EditMessage, ReceiptMessage, StoryMessage, SyncMessage, TextAttachment,
-    TypingMessage, attachment_pointer, data_message, receipt_message, story_message, sync_message, text_attachment,
-    typing_message,
+    AttachmentPointer, CallMessage, DataMessage, EditMessage, ReceiptMessage, SyncMessage, TypingMessage,
+    attachment_pointer, data_message, receipt_message, sync_message, typing_message,
 };
 use presage::libsignal_service::protocol::ServiceId;
 
@@ -47,9 +46,7 @@ pub enum Update {
     PollVote { conversation: ConversationKey, target: String, voter: Sender, options: Vec<u32>, vote_count: u32 },
     /// The poll's author closed it.
     PollEnded { conversation: ConversationKey, target: String },
-    /// A story shared with the account, or one of its own from another device.
-    Story(Story),
-    /// Another device of the account viewed these stories or view-once messages (remote ids).
+    /// Another device of the account viewed these view-once messages (remote ids).
     ViewedElsewhere { targets: Vec<String> },
     /// Call signaling for a one-to-one call, to hand to the calling engine at once.
     CallSignal(CallSignal),
@@ -121,10 +118,6 @@ pub fn updates_from_content(local: &Local, content: &Content) -> Vec<Update> {
         ContentBody::SynchronizeMessage(sync) if author == local.aci => from_sync(local, sync),
         ContentBody::ReceiptMessage(receipt) => from_receipt(local, &author, receipt),
         ContentBody::TypingMessage(typing) => from_typing(local, &author, typing),
-        ContentBody::StoryMessage(story) => {
-            let timestamp = content.metadata.client_timestamp.timestamp_millis() as u64;
-            story_of(local, &author, timestamp, story).map(Update::Story).into_iter().collect()
-        }
         ContentBody::CallMessage(call) if author != local.aci => vec![Update::CallSignal(CallSignal {
             peer: author,
             device: u32::from(content.metadata.sender_device),
@@ -170,39 +163,18 @@ fn from_data_message(local: &Local, thread: &Thread, author: &str, timestamp: u6
     let mut updates = Vec::new();
     let flags = data.flags.unwrap_or_default();
 
-    let story_reply = data.story_context.as_ref().and_then(story_reply_target);
+    // Stories are not part of Messenfeur: replies and reactions to them are left out.
+    if data.story_context.is_some() {
+        return updates;
+    }
     if let Some(reaction) = &data.reaction {
-        // A reaction to a story reads as a message answering it, as in Signal.
-        if let (Some(story), Some(emoji)) = (&story_reply, reaction.emoji.clone().filter(|emoji| !emoji.is_empty())) {
-            if !reaction.remove() {
-                let remote_id = MessageKey::new(author.to_owned(), timestamp).remote_id();
-                updates.push(Update::Message {
-                    message: Message {
-                        id: MessageId(format!("signal:{remote_id}")),
-                        conversation,
-                        remote_id: Some(remote_id),
-                        sender: local.sender(author),
-                        sent_at_ms: timestamp as i64,
-                        body: MessageBody::Text { text: emoji },
-                        state: if author == local.aci { MessageState::Sent } else { MessageState::Received },
-                        reply_to: Some(story.clone()),
-                        reactions: Vec::new(),
-                    },
-                    group: thread.group(),
-                    expires_in_secs: data.expire_timer.unwrap_or_default(),
-                });
-            }
-            return updates;
-        }
-        if data.story_context.is_none() {
-            if let (Some(target_author), Some(target_ts)) = (reaction_author(reaction), reaction.target_sent_timestamp) {
-                updates.push(Update::Reaction {
-                    conversation: conversation.clone(),
-                    target: MessageKey::new(target_author, target_ts).remote_id(),
-                    sender: local.sender(author),
-                    emoji: if reaction.remove() { None } else { reaction.emoji.clone().filter(|emoji| !emoji.is_empty()) },
-                });
-            }
+        if let (Some(target_author), Some(target_ts)) = (reaction_author(reaction), reaction.target_sent_timestamp) {
+            updates.push(Update::Reaction {
+                conversation: conversation.clone(),
+                target: MessageKey::new(target_author, target_ts).remote_id(),
+                sender: local.sender(author),
+                emoji: if reaction.remove() { None } else { reaction.emoji.clone().filter(|emoji| !emoji.is_empty()) },
+            });
         }
         return updates;
     }
@@ -250,7 +222,7 @@ fn from_data_message(local: &Local, thread: &Thread, author: &str, timestamp: u6
         sent_at_ms: timestamp as i64,
         body,
         state: if author == local.aci { MessageState::Sent } else { MessageState::Received },
-        reply_to: story_reply.or_else(|| data.quote.as_ref().and_then(quote_target)),
+        reply_to: data.quote.as_ref().and_then(quote_target),
         reactions: Vec::new(),
     };
     updates.push(Update::Message { message, group: thread.group(), expires_in_secs: data.expire_timer.unwrap_or_default() });
@@ -276,12 +248,6 @@ fn from_sync(local: &Local, sync: &SyncMessage) -> Vec<Update> {
             }
             _ => sent.parse_destination_service_id().as_ref().and_then(aci_string).map(Thread::Contact),
         };
-        if let Some(story) = &sent.story_message {
-            let timestamp = sent.timestamp.unwrap_or_default();
-            if let Some(story) = story_of(local, &local.aci, timestamp, story) {
-                updates.push(Update::Story(story));
-            }
-        }
         if let Some(thread) = thread.filter(|_| sent.story_message.is_none()) {
             if let Some(data) = &sent.message {
                 let timestamp = sent.timestamp.or(data.timestamp).unwrap_or_default();
@@ -471,68 +437,6 @@ fn body_of(data: &DataMessage) -> Option<MessageBody> {
         return Some(MessageBody::Unsupported { description: String::new() });
     }
     None
-}
-
-/// The remote id a reply or reaction to a story points at: `story:` and the story's key.
-fn story_reply_target(context: &data_message::StoryContext) -> Option<String> {
-    let author = context
-        .author_aci_binary
-        .as_deref()
-        .and_then(uuid_from_bytes)
-        .or_else(|| context.author_aci.as_deref().and_then(normalize_aci))?;
-    Some(format!("{STORY_PREFIX}{}", MessageKey::new(author, context.sent_timestamp?).remote_id()))
-}
-
-/// Replies to a story point at `story:author:timestamp`.
-pub const STORY_PREFIX: &str = "story:";
-
-/// A story as the model keeps it.
-pub fn story_of(local: &Local, author: &str, timestamp: u64, story: &StoryMessage) -> Option<Story> {
-    let content = match story.attachment.as_ref()? {
-        story_message::Attachment::FileAttachment(pointer) => StoryContent::Media(attachment_of(pointer)),
-        story_message::Attachment::TextAttachment(text) => text_story(text),
-    };
-    let group = story.group.as_ref().and_then(|group| group.master_key.as_deref()).and_then(group_id_of);
-    Some(Story {
-        account: local.account.clone(),
-        remote_id: MessageKey::new(author.to_owned(), timestamp).remote_id(),
-        author: local.sender(author),
-        sent_at_ms: timestamp as i64,
-        group: group.map(|group| thread_remote_id(Some(&group), "")),
-        content,
-        allows_replies: story.allows_replies(),
-        viewed: author == local.aci,
-    })
-}
-
-fn text_story(text: &TextAttachment) -> StoryContent {
-    let (background, angle) = match &text.background {
-        Some(text_attachment::Background::Color(color)) => (vec![*color], 0),
-        Some(text_attachment::Background::Gradient(gradient)) => {
-            let colors = if gradient.colors.is_empty() {
-                [gradient.start_color, gradient.end_color].into_iter().flatten().collect()
-            } else {
-                gradient.colors.clone()
-            };
-            (colors, gradient.angle.unwrap_or_default())
-        }
-        None => (Vec::new(), 0),
-    };
-    use text_attachment::Style;
-    let style = match text.text_style() {
-        Style::Bold => TextStyle::Bold,
-        Style::Serif => TextStyle::Serif,
-        Style::Script => TextStyle::Script,
-        Style::Condensed => TextStyle::Condensed,
-        Style::Default | Style::Regular => TextStyle::Regular,
-    };
-    StoryContent::Text {
-        text: text.text.clone().unwrap_or_default(),
-        foreground: text.text_foreground_color,
-        background,
-        angle,
-        style,
-    }
 }
 
 /// A call another device of the account took part in.

@@ -33,9 +33,6 @@ data object SignalLogin : NavKey
 data object MessageRequests : NavKey
 
 @Serializable
-data object Stories : NavKey
-
-@Serializable
 data class ConversationDetails(val accountId: String, val remoteId: String) : NavKey {
     val reference: ConversationRef get() = ConversationRef(accountId, remoteId)
 }

@@ -1,72 +1,19 @@
-//! Signal beyond messages: polls, message requests, finding people, groups, stories, calls and
-//! the message history of a newly linked device.
+//! Signal beyond messages: polls, message requests, finding people, groups, calls and the
+//! message history of a newly linked device.
 
 use crate::signal::signal_error;
 use crate::{
-    AttachmentRecord, ContactRecord, ConversationRef, CoreChange, CoreError, CoreResult, MessageRecord, MessenfeurCore,
+    ContactRecord, ConversationRef, CoreChange, CoreError, CoreResult, MessageRecord, MessenfeurCore,
     now_ms,
 };
 use messenfeur_model::{
     AccountId, CallOutcome, Conversation, ConversationKey, ConversationKind, Message, MessageBody, MessageId, MessageState,
-    Participant, Sender, Service, Story, StoryContent,
+    Participant, Sender, Service,
 };
 use messenfeur_signal::{
-    CallSignal, GroupChange, MessageKey, OutgoingAttachment, OutgoingStory, Person, RequestAnswer, STORY_PREFIX,
-    group_of_remote_id,
+    CallSignal, GroupChange, Person, RequestAnswer, group_of_remote_id,
 };
 use messenfeur_signal::proto::{CallMessage, call_message};
-
-#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
-pub struct StoryRecord {
-    pub account_id: String,
-    pub remote_id: String,
-    /// `None` for the account's own stories.
-    pub author_remote_id: Option<String>,
-    pub sent_at_ms: i64,
-    /// The group it was shared in.
-    pub group: Option<ConversationRef>,
-    pub content: StoryContentRecord,
-    pub allows_replies: bool,
-    pub viewed: bool,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, uniffi::Enum)]
-pub enum StoryContentRecord {
-    Media { attachment: AttachmentRecord },
-    /// Colors are 0xAARRGGBB. Two background colors or more make a gradient at `angle`
-    /// degrees (0 runs from bottom to top). `style`: regular, bold, serif, script, condensed.
-    Text { text: String, foreground: Option<u32>, background: Vec<u32>, angle: u32, style: String },
-}
-
-impl From<Story> for StoryRecord {
-    fn from(story: Story) -> Self {
-        StoryRecord {
-            account_id: story.account.to_string(),
-            group: story.group.map(|group| (&ConversationKey::new(story.account.clone(), group)).into()),
-            remote_id: story.remote_id,
-            author_remote_id: match story.author {
-                Sender::Me => None,
-                Sender::Participant(id) => Some(id),
-            },
-            sent_at_ms: story.sent_at_ms,
-            content: match story.content {
-                StoryContent::Media(attachment) => StoryContentRecord::Media { attachment: attachment.into() },
-                StoryContent::Text { text, foreground, background, angle, style } => {
-                    StoryContentRecord::Text { text, foreground, background, angle, style: style.code().into() }
-                }
-            },
-            allows_replies: story.allows_replies,
-            viewed: story.viewed,
-        }
-    }
-}
-
-/// A story to post.
-#[derive(Debug, Clone, PartialEq, Eq, uniffi::Enum)]
-pub enum OutgoingStoryRecord {
-    Text { text: String, background: u32, foreground: u32 },
-    Media { mime_type: String, data: Vec<u8>, width: Option<u32>, height: Option<u32> },
-}
 
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
 pub struct GroupMemberRecord {
@@ -417,72 +364,6 @@ impl MessenfeurCore {
         self.signal_client(&reference.account_id)?.edit_group(key.remote_id, change).map_err(signal_error)?;
         self.notify(&[CoreChange::Inbox, CoreChange::Conversation { reference }]);
         Ok(())
-    }
-
-    /// The stories of the Signal accounts still showing, newest first.
-    pub fn stories(&self) -> CoreResult<Vec<StoryRecord>> {
-        let store = self.store();
-        let now = now_ms();
-        store.delete_old_stories(now)?;
-        let mut stories = Vec::new();
-        for account in store.accounts()?.into_iter().filter(|account| account.service == Service::Signal) {
-            stories.extend(store.stories(&account.id, now)?.into_iter().map(StoryRecord::from));
-        }
-        stories.sort_by(|a, b| b.sent_at_ms.cmp(&a.sent_at_ms));
-        Ok(stories)
-    }
-
-    /// Marks a story seen, here and on the account's other devices, and tells its author if
-    /// the account sends view receipts.
-    pub fn mark_story_viewed(&self, account_id: String, remote_id: String) -> CoreResult<()> {
-        let account = crate::account_id_of(&account_id)?;
-        if self.store().set_story_viewed(&account, &remote_id)? {
-            if let (Some(key), Some(client)) = (MessageKey::parse(&remote_id), self.signal.client(&account)) {
-                client.story_viewed(key.author, key.sent_at);
-            }
-            self.notify(&[CoreChange::Stories]);
-        }
-        Ok(())
-    }
-
-    /// Answers a story in the direct conversation with its author. Returns that conversation.
-    pub fn reply_to_story(&self, account_id: String, remote_id: String, text: String) -> CoreResult<ConversationRef> {
-        let account = crate::account_id_of(&account_id)?;
-        let story = self.store().story(&account, &remote_id)?.ok_or_else(|| CoreError::NotFound { detail: "story".into() })?;
-        let Sender::Participant(author) = story.author else {
-            return Err(CoreError::InvalidArgument { detail: "a story of the account itself".into() });
-        };
-        if !story.allows_replies {
-            return Err(CoreError::InvalidArgument { detail: "this story takes no replies".into() });
-        }
-        let reference = self.signal_conversation_with(
-            account_id,
-            ContactRecord { id: author.clone(), profile_id: author, username: String::new(), name: String::new(), avatar_url: None, verified: false },
-        )?;
-        self.send_text(reference.clone(), text, Some(format!("{STORY_PREFIX}{remote_id}")))?;
-        Ok(reference)
-    }
-
-    /// Posts a story to the account's connections. Blocks on the network.
-    pub fn post_story(&self, account_id: String, story: OutgoingStoryRecord) -> CoreResult<()> {
-        let story = match story {
-            OutgoingStoryRecord::Text { text, background, foreground } => {
-                if text.trim().is_empty() {
-                    return Err(CoreError::InvalidArgument { detail: "empty story".into() });
-                }
-                OutgoingStory::Text { text, background, foreground }
-            }
-            OutgoingStoryRecord::Media { mime_type, data, width, height } => OutgoingStory::Media(OutgoingAttachment {
-                mime_type,
-                file_name: None,
-                data,
-                width,
-                height,
-                voice: false,
-                gif: false,
-            }),
-        };
-        self.signal_client(&account_id)?.send_story(story, now_ms() as u64).map_err(signal_error)
     }
 
     /// Sends call signaling to someone: to the device that called, or to all of theirs.

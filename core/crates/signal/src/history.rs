@@ -274,16 +274,7 @@ fn updates_of(local: &Local, key: &ConversationKey, recipients: &HashMap<u64, Re
                 ended: poll.hasEnded,
             }
         }
-        proto::chat_item::Item::DirectStoryReplyMessage(reply) => {
-            reactions = reply.reactions.clone();
-            match reply.reply.as_ref()? {
-                proto::direct_story_reply_message::Reply::Emoji(emoji) => MessageBody::Text { text: emoji.clone() },
-                proto::direct_story_reply_message::Reply::TextReply(text) => {
-                    MessageBody::Text { text: text.text.as_ref().map(|text| text.body.clone()).filter(|text| !text.is_empty())? }
-                }
-                _ => return None,
-            }
-        }
+        // Replies to stories are left out, like stories.
         _ => return None,
     };
     let state = match &item.directionalDetails {

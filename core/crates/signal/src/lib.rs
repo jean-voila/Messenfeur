@@ -12,7 +12,7 @@ mod mapping;
 
 pub use client::SignalClient;
 pub use ids::{MessageKey, group_of_remote_id};
-pub use mapping::{CallSignal, Local, RequestAnswer, STORY_PREFIX, Update, attachment_of, story_of, updates_from_content};
+pub use mapping::{CallSignal, Local, RequestAnswer, Update, attachment_of, updates_from_content};
 
 use std::sync::Arc;
 
@@ -138,13 +138,6 @@ pub enum GroupChange {
     DeclineInvitation,
 }
 
-/// A story to post to the account's connections.
-#[derive(Debug, Clone)]
-pub enum OutgoingStory {
-    Text { text: String, background: u32, foreground: u32 },
-    Media(OutgoingAttachment),
-}
-
 /// A relay for calls (TURN), valid for a while.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TurnRelay {
@@ -196,8 +189,6 @@ pub struct Outgoing {
     pub attachments: Vec<OutgoingAttachment>,
     pub quote: Option<Quote>,
     pub view_once: bool,
-    /// The story this message answers.
-    pub story: Option<MessageKey>,
 }
 
 /// The message history a primary device sends to a newly linked one.

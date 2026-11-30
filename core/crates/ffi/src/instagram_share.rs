@@ -6,7 +6,6 @@ use messenfeur_model::{AccountId, Service};
 pub enum InstagramShareKind {
     Post,
     Reel,
-    Story,
     Shared,
 }
 
@@ -15,7 +14,6 @@ impl From<ShareKind> for InstagramShareKind {
         match kind {
             ShareKind::Post => Self::Post,
             ShareKind::Reel => Self::Reel,
-            ShareKind::Story => Self::Story,
             ShareKind::Shared => Self::Shared,
         }
     }

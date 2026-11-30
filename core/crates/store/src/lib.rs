@@ -16,7 +16,7 @@ use zeroize::Zeroizing;
 
 pub use rows::{ConversationSummary, LastMessage};
 
-const SCHEMA_VERSION: i64 = 9;
+const SCHEMA_VERSION: i64 = 10;
 
 #[derive(Debug, thiserror::Error)]
 pub enum StoreError {
@@ -83,7 +83,7 @@ impl Store {
         if version > SCHEMA_VERSION {
             return Err(StoreError::NewerSchema(version));
         }
-        let migrations: [(i64, &str); 9] = [
+        let migrations: [(i64, &str); 10] = [
             (1, include_str!("schema.sql")),
             (2, include_str!("schema_v2.sql")),
             (3, include_str!("schema_v3.sql")),
@@ -93,6 +93,7 @@ impl Store {
             (7, include_str!("schema_v7.sql")),
             (8, include_str!("schema_v8.sql")),
             (9, include_str!("schema_v9.sql")),
+            (10, include_str!("schema_v10.sql")),
         ];
         for (target, sql) in migrations {
             if version < target {
@@ -672,6 +673,21 @@ impl Store {
         Ok(media)
     }
 
+    /// Closes an ephemeral photo or video another device of the account opened: its media is
+    /// forgotten here too. Returns whether it changed.
+    pub fn close_ephemeral(&self, id: &MessageId) -> Result<bool> {
+        let Some(message) = self.message(id)? else { return Ok(false) };
+        let MessageBody::Ephemeral { video, view, media: Some(_), views } = message.body else { return Ok(false) };
+        let body = MessageBody::Ephemeral { video, view, media: None, views: views.max(1) };
+        let (body_kind, body_text) = rows::body_to_row(&body);
+        self.connection.execute(
+            "UPDATE messages SET body_kind = ?2, body_text = ?3 WHERE id = ?1",
+            params![id.as_str(), body_kind, body_text],
+        )?;
+        self.connection.execute("DELETE FROM attachments WHERE message_id = ?1", [id.as_str()])?;
+        Ok(true)
+    }
+
     /// Moves an outgoing message forward. A state that would move it backwards is ignored,
     /// except a failure while it was still on its way. Returns whether the state changed.
     pub fn update_message_state(&self, id: &MessageId, state: &MessageState) -> Result<bool> {
@@ -874,70 +890,6 @@ impl Store {
             ))
         })?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
-    }
-
-    /// Stores a story, or its new view state.
-    pub fn upsert_story(&self, story: &messenfeur_model::Story) -> Result<()> {
-        self.connection.execute(
-            "INSERT INTO stories (account_id, remote_id, author, sent_at_ms, group_remote_id, content, allows_replies, viewed)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
-             ON CONFLICT (account_id, remote_id) DO UPDATE SET content = excluded.content,
-                 allows_replies = excluded.allows_replies, viewed = max(stories.viewed, excluded.viewed)",
-            params![
-                story.account.to_string(),
-                story.remote_id,
-                rows::reaction_sender_to_row(&story.author),
-                story.sent_at_ms,
-                story.group,
-                rows::story_content_to_row(&story.content),
-                story.allows_replies,
-                story.viewed,
-            ],
-        )?;
-        Ok(())
-    }
-
-    /// The account's stories still showing at `now_ms`, newest first.
-    pub fn stories(&self, account: &AccountId, now_ms: i64) -> Result<Vec<messenfeur_model::Story>> {
-        let mut statement = self.connection.prepare_cached(
-            "SELECT account_id, remote_id, author, sent_at_ms, group_remote_id, content, allows_replies, viewed
-             FROM stories WHERE account_id = ?1 AND sent_at_ms > ?2 ORDER BY sent_at_ms DESC",
-        )?;
-        let rows = statement.query_map(params![account.to_string(), now_ms - messenfeur_model::STORY_LIFESPAN_MS], rows::story_from_row)?;
-        rows.map(|row| row?).collect()
-    }
-
-    pub fn story(&self, account: &AccountId, remote_id: &str) -> Result<Option<messenfeur_model::Story>> {
-        self.connection
-            .query_row(
-                "SELECT account_id, remote_id, author, sent_at_ms, group_remote_id, content, allows_replies, viewed
-                 FROM stories WHERE account_id = ?1 AND remote_id = ?2",
-                params![account.to_string(), remote_id],
-                rows::story_from_row,
-            )
-            .optional()?
-            .transpose()
-    }
-
-    pub fn set_story_viewed(&self, account: &AccountId, remote_id: &str) -> Result<bool> {
-        Ok(self.connection.execute(
-            "UPDATE stories SET viewed = 1 WHERE account_id = ?1 AND remote_id = ?2 AND viewed = 0",
-            params![account.to_string(), remote_id],
-        )? > 0)
-    }
-
-    pub fn delete_story(&self, account: &AccountId, remote_id: &str) -> Result<bool> {
-        Ok(self
-            .connection
-            .execute("DELETE FROM stories WHERE account_id = ?1 AND remote_id = ?2", params![account.to_string(), remote_id])?
-            > 0)
-    }
-
-    /// Forgets the stories older than a day at `now_ms`.
-    pub fn delete_old_stories(&self, now_ms: i64) -> Result<usize> {
-        Ok(self
-            .connection
-            .execute("DELETE FROM stories WHERE sent_at_ms <= ?1", [now_ms - messenfeur_model::STORY_LIFESPAN_MS])?)
     }
 
     pub fn expires_at(&self, id: &MessageId) -> Result<Option<i64>> {

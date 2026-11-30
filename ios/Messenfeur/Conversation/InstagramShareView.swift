@@ -7,7 +7,6 @@ extension InstagramShareKind {
         switch self {
         case .post: "Instagram post"
         case .reel: "Instagram reel"
-        case .story: "Instagram story"
         case .shared: "Instagram share"
         }
     }
@@ -16,7 +15,6 @@ extension InstagramShareKind {
         switch self {
         case .post: "photo.on.rectangle"
         case .reel: "play.rectangle"
-        case .story: "circle.dashed"
         case .shared: "link"
         }
     }
@@ -37,7 +35,7 @@ private enum ViewerPalette {
 }
 
 private extension InstagramShareKind {
-    var placeholderAspect: CGFloat { self == .story || self == .reel ? 9 / 16 : 1 }
+    var placeholderAspect: CGFloat { self == .reel ? 9 / 16 : 1 }
 }
 
 struct InstagramShareView: View {

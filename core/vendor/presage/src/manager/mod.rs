@@ -12,7 +12,6 @@ pub use self::confirmation::Confirmation;
 pub use self::linking::Linking;
 pub use self::registered::{
     GroupEdit, Registered, RegistrationData, RegistrationType, TransferArchive, LONG_TEXT_CONTENT_TYPE,
-    MY_STORY_DISTRIBUTION_ID,
 };
 pub use self::registration::{Registration, RegistrationOptions};
 

@@ -303,45 +303,24 @@ fn payments_show_their_note_only() {
 }
 
 #[test]
-fn stories_and_their_replies() {
-    use presage::libsignal_service::proto::{StoryMessage, TextAttachment, story_message, text_attachment};
+fn stories_and_replies_to_them_are_left_out() {
+    use presage::libsignal_service::proto::{StoryMessage, TextAttachment, story_message};
     let story = StoryMessage {
-        attachment: Some(story_message::Attachment::TextAttachment(TextAttachment {
-            text: Some("Morning swim".into()),
-            text_style: Some(text_attachment::Style::Serif as i32),
-            background: Some(text_attachment::Background::Gradient(text_attachment::Gradient {
-                colors: vec![0xFF0000FF, 0xFF00FF00],
-                angle: Some(90),
-                ..Default::default()
-            })),
-            ..Default::default()
-        })),
-        allows_replies: Some(true),
+        attachment: Some(story_message::Attachment::TextAttachment(TextAttachment { text: Some("Morning swim".into()), ..Default::default() })),
         ..Default::default()
     };
-    match updates_from_content(&local(), &content(ALICE, ContentBody::StoryMessage(story))).as_slice() {
-        [Update::Story(story)] => {
-            assert_eq!(story.author, Sender::Participant(ALICE.into()));
-            assert_eq!(story.remote_id, format!("{ALICE}:1700000000000"));
-            assert!(!story.viewed);
-            assert!(matches!(&story.content, StoryContent::Text { text, background, angle: 90, style: TextStyle::Serif, .. } if text == "Morning swim" && background.len() == 2));
-        }
-        other => panic!("expected a story, got {other:?}"),
-    }
+    assert!(updates_from_content(&local(), &content(ALICE, ContentBody::StoryMessage(story))).is_empty());
 
     let context = data_message::StoryContext { author_aci: Some(ME.into()), sent_timestamp: Some(500), author_aci_binary: None };
     let reply = DataMessage { body: Some("Love it".into()), story_context: Some(context.clone()), timestamp: Some(600), ..Default::default() };
-    let (message, _, _) = only_message(updates_from_content(&local(), &content(ALICE, ContentBody::DataMessage(reply))));
-    assert_eq!(message.reply_to.as_deref(), Some(format!("story:{ME}:500").as_str()));
-
+    assert!(updates_from_content(&local(), &content(ALICE, ContentBody::DataMessage(reply))).is_empty());
     let reaction = DataMessage {
         reaction: Some(data_message::Reaction { emoji: Some("🔥".into()), ..Default::default() }),
         story_context: Some(context),
         timestamp: Some(601),
         ..Default::default()
     };
-    let (message, _, _) = only_message(updates_from_content(&local(), &content(ALICE, ContentBody::DataMessage(reaction))));
-    assert_eq!(message.body, MessageBody::Text { text: "🔥".into() });
+    assert!(updates_from_content(&local(), &content(ALICE, ContentBody::DataMessage(reaction))).is_empty());
 }
 
 #[test]

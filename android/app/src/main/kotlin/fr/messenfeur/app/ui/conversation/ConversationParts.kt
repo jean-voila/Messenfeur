@@ -346,10 +346,8 @@ internal fun RequestBar(name: String, onAccept: () -> Unit, onDelete: () -> Unit
 
 /** The answered message, with a link to the original when it is in the transcript. */
 @Composable
-internal fun ReplyQuote(reply: ReplyRecord, senderName: (String?) -> String, onJump: (() -> Unit)?, mine: Boolean = false) {
-    val story = reply.remoteId.startsWith("story:")
+internal fun ReplyQuote(reply: ReplyRecord, senderName: (String?) -> String, onJump: (() -> Unit)?) {
     val text = when {
-        story -> stringResource(if (mine) R.string.conversation_reply_story else R.string.conversation_reply_your_story)
         reply.found -> previewLine(LocalContext.current, reply.kind, reply.preview)
         else -> stringResource(R.string.conversation_reply_missing)
     }

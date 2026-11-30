@@ -187,8 +187,9 @@ def vector_gradient_path(data, start, end, colors, extra=""):
         </path>"""
 
 
-# The adaptive icon is 108 dp with a 66 dp safe zone: the 1024 glyph canvas is drawn at
-# 74 dp, centred; its farthest point is then 28 dp from the centre, inside every mask.
+# The adaptive icon is 108 dp with a 66 dp safe zone: its viewport is 108 units, one per dp,
+# and the 1024 glyph canvas is scaled to 74 of them, centred; the glyph's farthest point is
+# then 28 dp from the centre, inside every mask.
 GLYPH_DP = 74.0
 GLYPH_SCALE = GLYPH_DP / SIZE
 GLYPH_GROUP = f'android:scaleX="{GLYPH_SCALE:.5f}" android:scaleY="{GLYPH_SCALE:.5f}" android:translateX="{(108 - GLYPH_DP) / 2:g}" android:translateY="{(108 - GLYPH_DP) / 2:g}"'
@@ -211,11 +212,11 @@ def main():
         vector_gradient_path(A, (0, 0), (SIZE, SIZE), [(0, ULTRAMARINE_LIGHT), (1, ULTRAMARINE)]),
         vector_gradient_path(B, (0, 0), (SIZE, SIZE), [(0, ACID_BRIGHT), (1, ACID)]),
         f'        <path android:fillColor="{LIME}" android:pathData="{LENS}" />',
-    ], viewport=int(SIZE), group=GLYPH_GROUP).replace('android:viewportWidth="1024" android:viewportHeight="1024"', 'android:viewportWidth="1024" android:viewportHeight="1024"'))
+    ], viewport=108, group=GLYPH_GROUP))
     write(res + "ic_launcher_monochrome.xml", vector([
         f'        <path android:fillColor="#FF000000" android:fillType="evenOdd" android:pathData="{A}{LENS}" />',
         f'        <path android:fillColor="#FF000000" android:fillType="evenOdd" android:pathData="{B}{LENS}" />',
-    ], viewport=int(SIZE), group=GLYPH_GROUP))
+    ], viewport=108, group=GLYPH_GROUP))
     write(res + "ic_launcher_background.xml", vector([
         vector_gradient_path("M0 0H108V108H0Z", (0, 0), (108, 108), [(0, CONTAINER), (1, DEEP)]),
     ], viewport=108))

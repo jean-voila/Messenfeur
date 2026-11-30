@@ -8,9 +8,9 @@ members = [
     "crates/signal",
     "crates/ffi",
     "uniffi-bindgen",
-    "vendor/presage",
-    "vendor/presage-store-sqlite",
 ]
+# Vendored crates are dependencies, not members: their own tests are upstream's.
+exclude = ["vendor"]
 
 [workspace.package]
 version = "0.1.0"
@@ -48,7 +48,3 @@ panic = "unwind"
 # vendored with a fix for platforms where C's char is unsigned (vendor/README.md).
 [patch.crates-io]
 libsqlite3-sys = { path = "vendor/libsqlite3-sys" }
-
-# libsignal-service, vendored with Messenfeur's additions (vendor/README.md).
-[patch."https://github.com/whisperfish/libsignal-service-rs"]
-libsignal-service = { path = "vendor/libsignal-service" }

@@ -74,14 +74,6 @@ fun MessenfeurNavigation(app: MessenfeurApp, openRequests: Flow<Conversation>) {
                     onSignalLogin = { backStack.add(SignalLogin) },
                     onRequests = { backStack.add(MessageRequests) },
                     onArchive = { backStack.add(Archive) },
-                    onStories = { backStack.add(Stories) },
-                )
-            }
-            entry<Stories> {
-                fr.messenfeur.app.ui.stories.StoriesScreen(
-                    app = app,
-                    onBack = { backStack.removeAt(backStack.lastIndex) },
-                    onOpenConversation = { reference -> backStack.add(reference.destination()) },
                 )
             }
             entry<Archive> {

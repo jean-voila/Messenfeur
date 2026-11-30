@@ -50,7 +50,6 @@ import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.OpenInFull
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material.icons.rounded.Timelapse
 import androidx.compose.material.icons.rounded.ZoomIn
 import androidx.compose.material.icons.rounded.ZoomOut
 import androidx.compose.material3.CircularProgressIndicator
@@ -144,7 +143,6 @@ internal val InstagramShareKind.labelRes: Int
     get() = when (this) {
         InstagramShareKind.POST -> R.string.instagram_share_post
         InstagramShareKind.REEL -> R.string.instagram_share_reel
-        InstagramShareKind.STORY -> R.string.instagram_share_story
         InstagramShareKind.SHARED -> R.string.instagram_share_generic
     }
 
@@ -198,12 +196,11 @@ private val InstagramShareKind.icon
     get() = when (this) {
         InstagramShareKind.POST -> Icons.Rounded.Collections
         InstagramShareKind.REEL -> Icons.Rounded.PlayArrow
-        InstagramShareKind.STORY -> Icons.Rounded.Timelapse
         InstagramShareKind.SHARED -> Icons.Rounded.Link
     }
 
 private val InstagramShareKind.placeholderAspect: Float
-    get() = if (this == InstagramShareKind.REEL || this == InstagramShareKind.STORY) 9f / 16f else 1f
+    get() = if (this == InstagramShareKind.REEL) 9f / 16f else 1f
 
 private sealed interface ShareState {
     data object Loading : ShareState

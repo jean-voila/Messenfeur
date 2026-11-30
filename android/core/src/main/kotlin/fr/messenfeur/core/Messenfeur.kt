@@ -90,7 +90,7 @@ class Messenfeur private constructor(private val core: MessenfeurCore) {
     /** Blocks the sender of a Signal message request and deletes it. */
     suspend fun blockRequest(reference: ConversationRef) = io { core.blockRequest(reference) }
 
-    // Signal: polls, people, groups, stories and calls.
+    // Signal: polls, people, groups and calls.
 
     suspend fun sendPoll(reference: ConversationRef, question: String, options: List<String>, multiple: Boolean): MessageRecord =
         io { core.sendPoll(reference, question, options, multiple) }
@@ -109,17 +109,6 @@ class Messenfeur private constructor(private val core: MessenfeurCore) {
 
     suspend fun signalEditGroup(reference: ConversationRef, change: fr.messenfeur.core.ffi.GroupChangeRecord) =
         io { core.signalEditGroup(reference, change) }
-
-    /** Stories of the Signal accounts, newest first. */
-    val stories: Flow<List<fr.messenfeur.core.ffi.StoryRecord>>
-        get() = refreshedOn({ it is CoreChange.Stories || it is CoreChange.Accounts }) { core.stories() }
-
-    suspend fun markStoryViewed(accountId: String, remoteId: String) = io { core.markStoryViewed(accountId, remoteId) }
-
-    suspend fun replyToStory(accountId: String, remoteId: String, text: String): ConversationRef =
-        io { core.replyToStory(accountId, remoteId, text) }
-
-    suspend fun postStory(accountId: String, story: fr.messenfeur.core.ffi.OutgoingStoryRecord) = io { core.postStory(accountId, story) }
 
     suspend fun signalCallSend(accountId: String, peer: String, device: UInt?, callId: ULong, kind: fr.messenfeur.core.ffi.CallSignalKind) =
         io { core.signalCallSend(accountId, peer, device, callId, kind) }

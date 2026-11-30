@@ -11,7 +11,7 @@ use crate::mapping::{Local, Update, updates_from_content};
 use crate::mapping::RequestAnswer;
 use crate::{
     AccountInfo, ConversationInfo, Event, EventHandler, GroupChange, GroupDetails, GroupMember, HistoryProgress,
-    Outgoing, OutgoingStory, Person, SignalError, TurnRelay,
+    Outgoing, Person, SignalError, TurnRelay,
 };
 use futures::channel::oneshot as future_oneshot;
 use futures::{StreamExt, future};
@@ -21,8 +21,8 @@ use presage::libsignal_service::configuration::SignalServers;
 use presage::libsignal_service::content::ContentBody;
 use presage::libsignal_service::prelude::{ProfileKey, Uuid};
 use presage::libsignal_service::proto::{
-    CallMessage, DataMessage, EditMessage, GroupContextV2, ReceiptMessage, StoryMessage, SyncMessage, TextAttachment,
-    TypingMessage, data_message, receipt_message, story_message, sync_message, text_attachment, typing_message,
+    CallMessage, DataMessage, EditMessage, GroupContextV2, ReceiptMessage, SyncMessage, TypingMessage, data_message,
+    receipt_message, sync_message, typing_message,
 };
 use presage::libsignal_service::protocol::{Aci, ServiceId};
 use presage::libsignal_service::sender::AttachmentSpec;
@@ -79,8 +79,6 @@ enum Command {
     CreateGroup { title: String, members: Vec<String>, avatar: Option<Vec<u8>>, timer: u32, reply: Reply<String> },
     EditGroup { thread: String, change: GroupChange, reply: Reply<()> },
     Group { thread: String, reply: Reply<GroupDetails> },
-    SendStory { story: OutgoingStory, timestamp: u64, reply: Reply<()> },
-    StoryViewed { author: String, sent_at: u64 },
     CallSend { peer: String, device: Option<u32>, message: CallMessage, reply: Reply<()> },
     CallIdentities { peer: String, reply: Reply<(Vec<u8>, Option<Vec<u8>>, u32)> },
     CallRelays(Reply<Vec<TurnRelay>>),
@@ -281,15 +279,6 @@ impl SignalClient {
 
     pub fn group(&self, thread: String) -> Result<GroupDetails, SignalError> {
         self.ask(COMMAND_TIMEOUT, |reply| Command::Group { thread, reply })
-    }
-
-    /// Posts a story to the account's connections (its contacts).
-    pub fn send_story(&self, story: OutgoingStory, timestamp: u64) -> Result<(), SignalError> {
-        self.ask(TRANSFER_TIMEOUT, |reply| Command::SendStory { story, timestamp, reply })
-    }
-
-    pub fn story_viewed(&self, author: String, sent_at: u64) {
-        self.tell(Command::StoryViewed { author, sent_at });
     }
 
     /// Sends call signaling to a person, to one of their devices or all of them.
@@ -699,19 +688,6 @@ fn handle(state: &Shared, command: Command) {
         Command::Group { thread, reply } => {
             let shared = Rc::clone(state);
             spawn_reply(reply, async move { group_details(&shared, &thread).await });
-        }
-        Command::SendStory { story, timestamp, reply } => {
-            let shared = Rc::clone(state);
-            spawn_reply(reply, async move { send_story(&shared, story, timestamp).await });
-        }
-        Command::StoryViewed { author, sent_at } => {
-            let shared = Rc::clone(state);
-            tokio::task::spawn_local(async move {
-                let (Ok(uuid), Ok(mut manager)) = (Uuid::parse_str(&author), manager_of(&shared)) else { return };
-                if let Err(error) = manager.mark_story_viewed(Aci::from(uuid), sent_at).await {
-                    report(&shared, format!("story view not sent: {error}"));
-                }
-            });
         }
         Command::CallSend { peer, device, mut message, reply } => {
             let shared = Rc::clone(state);
@@ -1223,17 +1199,11 @@ async fn send(state: &Shared, thread: &str, outgoing: Outgoing, timestamp: u64) 
         r#type: Some(data_message::quote::Type::Normal as i32),
         ..Default::default()
     });
-    let story_context = outgoing.story.map(|story| data_message::StoryContext {
-        author_aci: Some(story.author.clone()),
-        author_aci_binary: Uuid::parse_str(&story.author).ok().map(|uuid| uuid.as_bytes().to_vec()),
-        sent_timestamp: Some(story.sent_at),
-    });
     let message = DataMessage {
         body: outgoing.text.filter(|text| !text.is_empty()),
         attachments,
         quote,
         is_view_once: Some(outgoing.view_once).filter(|once| *once),
-        story_context,
         ..Default::default()
     };
     send_data(state, thread, message, timestamp).await
@@ -1335,67 +1305,6 @@ async fn group_details(state: &Shared, thread: &str) -> Result<GroupDetails, Sig
         can_edit: access.is_none_or(|access| allowed(access.attributes)),
         can_add: access.is_none_or(|access| allowed(access.members)),
     })
-}
-
-async fn send_story(state: &Shared, story: OutgoingStory, timestamp: u64) -> Result<(), SignalError> {
-    let mut manager = manager_of(state)?;
-    let attachment = match story {
-        OutgoingStory::Text { text, background, foreground } => story_message::Attachment::TextAttachment(TextAttachment {
-            text: Some(text),
-            text_style: Some(text_attachment::Style::Regular as i32),
-            text_foreground_color: Some(foreground),
-            background: Some(text_attachment::Background::Color(background)),
-            ..Default::default()
-        }),
-        OutgoingStory::Media(media) => {
-            let spec = AttachmentSpec {
-                content_type: media.mime_type.clone(),
-                length: media.data.len(),
-                file_name: None,
-                preview: None,
-                voice_note: Some(false),
-                borderless: Some(false),
-                width: media.width,
-                height: media.height,
-                caption: None,
-                blur_hash: None,
-            };
-            let uploaded = manager.upload_attachments(vec![(spec, media.data)]).await.map_err(SignalError::from_presage)?;
-            let pointer = uploaded
-                .into_iter()
-                .next()
-                .ok_or_else(|| SignalError::Network("upload".into()))?
-                .map_err(|error| SignalError::Network(error.to_string()))?;
-            story_message::Attachment::FileAttachment(pointer)
-        }
-    };
-    let story = StoryMessage {
-        profile_key: Some(manager.registration_data().profile_key().get_bytes().to_vec()),
-        attachment: Some(attachment),
-        allows_replies: Some(true),
-        ..Default::default()
-    };
-    // "My Story" goes to the account's connections: its contacts.
-    let store = state.borrow().store.clone();
-    let own = manager.registration_data().service_ids.aci();
-    let recipients: Vec<Aci> = store
-        .contacts()
-        .await
-        .map_err(|error| SignalError::Other(error.to_string()))?
-        .flatten()
-        .map(|contact| Aci::from(contact.uuid))
-        .filter(|aci| *aci != own && !Uuid::from(*aci).is_nil())
-        .collect();
-    manager.send_story(&recipients, story.clone(), timestamp).await.map_err(SignalError::from_presage)?;
-    // Shown at once on this device too.
-    let account = state.borrow().account.clone();
-    if let Some(account) = account {
-        let local = crate::mapping::Local { account, aci: Uuid::from(own).to_string() };
-        if let Some(story) = crate::mapping::story_of(&local, &local.aci.clone(), timestamp, &story) {
-            emit(state, Event::Updates { updates: vec![Update::Story(story)], live: true });
-        }
-    }
-    Ok(())
 }
 
 async fn mark_read(state: &Shared, thread: &str, targets: Vec<MessageKey>) -> Result<(), SignalError> {

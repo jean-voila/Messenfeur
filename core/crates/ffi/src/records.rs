@@ -697,8 +697,6 @@ pub enum CoreChange {
     Incoming { reference: ConversationRef },
     /// Someone started or stopped typing in this conversation.
     Typing { reference: ConversationRef, participant: String, active: bool },
-    /// Stories were added, seen or removed.
-    Stories,
     /// Call signaling arrived: hand it to the calling engine at once.
     Call { signal: crate::CallSignalRecord },
     /// The message history of a newly linked Signal device is on its way.
