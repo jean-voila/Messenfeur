@@ -108,8 +108,12 @@ impl SignalClient {
                 let local = tokio::task::LocalSet::new();
                 local.block_on(&runtime, async move {
                     let url = format!("sqlite://{}", path.display());
+                    tracing::info!("opening the Signal store");
                     let store = match SqliteStore::open_with_passphrase(&url, Some(&passphrase), OnNewIdentity::Trust).await {
-                        Ok(store) => store,
+                        Ok(store) => {
+                            tracing::info!("Signal store opened");
+                            store
+                        }
                         Err(error) => {
                             let _ = opened.send(Err(SignalError::Other(format!("Signal store: {error}"))));
                             return;
@@ -367,8 +371,13 @@ fn account_info(manager: &SignalManager) -> AccountInfo {
 
 async fn account_with_name(manager: &mut SignalManager) -> AccountInfo {
     let mut info = account_info(manager);
-    if let Ok(profile) = manager.retrieve_profile().await {
-        info.name = profile.name.map(|name| name.to_string()).filter(|name| !name.trim().is_empty());
+    // The name is a nicety: a profile that does not answer must not hold what waits for it.
+    match tokio::time::timeout(Duration::from_secs(20), manager.retrieve_profile()).await {
+        Ok(Ok(profile)) => {
+            info.name = profile.name.map(|name| name.to_string()).filter(|name| !name.trim().is_empty());
+        }
+        Ok(Err(error)) => tracing::warn!(%error, "own profile not read"),
+        Err(_) => tracing::warn!("own profile did not answer in time"),
     }
     info
 }
@@ -805,14 +814,19 @@ fn start_link(state: &Shared, device_name: String, url: Reply<String>) {
         .await;
         let outcome = match linked {
             Ok(mut manager) => {
+                tracing::info!("linked; reading the account's profile");
                 let info = account_with_name(&mut manager).await;
+                tracing::info!("link complete");
                 let history_key = manager.registration_data().ephemeral_backup_key();
                 let mut state = shared.borrow_mut();
                 state.history_key = history_key;
                 state.manager = Some(manager);
                 Ok(info)
             }
-            Err(error) => Err(SignalError::from_presage(error)),
+            Err(error) => {
+                tracing::warn!(%error, "link ended");
+                Err(SignalError::from_presage(error))
+            }
         };
         // If linking failed before the URL was handed out, the caller is told now.
         let _ = url.send(Err(SignalError::Other("linking ended".into())));

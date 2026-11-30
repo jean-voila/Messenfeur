@@ -29,6 +29,9 @@ pub use signal_features::*;
 
 uniffi::setup_scaffolding!();
 
+/// Where the database lock was last taken, for the report of a caller that waits too long.
+static STORE_HOLDER: Mutex<Option<&'static std::panic::Location<'static>>> = Mutex::new(None);
+
 #[derive(Debug, thiserror::Error, uniffi::Error)]
 pub enum CoreError {
     #[error("the database key does not open this database")]
@@ -585,8 +588,28 @@ impl MessenfeurCore {
         self.this.get().cloned().unwrap_or_default()
     }
 
+    /// The local database. A caller that waits for it more than three seconds is reported, with
+    /// the place that holds it, so a stuck lock shows in the platform log.
+    #[track_caller]
     pub(crate) fn store(&self) -> MutexGuard<'_, Store> {
-        self.store.lock().unwrap_or_else(|poison| poison.into_inner())
+        let caller = std::panic::Location::caller();
+        let started = std::time::Instant::now();
+        let guard = loop {
+            match self.store.try_lock() {
+                Ok(guard) => break guard,
+                Err(std::sync::TryLockError::Poisoned(poison)) => break poison.into_inner(),
+                Err(std::sync::TryLockError::WouldBlock) if started.elapsed() < std::time::Duration::from_secs(3) => {
+                    std::thread::sleep(std::time::Duration::from_millis(1));
+                }
+                Err(std::sync::TryLockError::WouldBlock) => {
+                    let holder = *STORE_HOLDER.lock().unwrap_or_else(|poison| poison.into_inner());
+                    crate::diagnostics::report(&format!("database lock: {caller} has waited 3 s for {holder:?}"));
+                    break self.store.lock().unwrap_or_else(|poison| poison.into_inner());
+                }
+            }
+        };
+        *STORE_HOLDER.lock().unwrap_or_else(|poison| poison.into_inner()) = Some(caller);
+        guard
     }
 
 

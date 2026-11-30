@@ -459,12 +459,15 @@ impl MessenfeurCore {
         Ok(account.into())
     }
 
-    fn signal_conversations(&self, account: &AccountId) -> CoreResult<Vec<String>> {
-        Ok(self
-            .store()
-            .inbox(messenfeur_model::InboxFilter::Only(Service::Signal), None, false)?
+    pub(crate) fn signal_conversations(&self, account: &AccountId) -> CoreResult<Vec<String>> {
+        // One guard for both reads: a second `self.store()` in the same expression would wait
+        // for the first, which lives until the end of the statement.
+        let store = self.store();
+        let inbox = store.inbox(messenfeur_model::InboxFilter::Only(Service::Signal), None, false)?;
+        let archived = store.inbox(messenfeur_model::InboxFilter::Only(Service::Signal), None, true)?;
+        Ok(inbox
             .into_iter()
-            .chain(self.store().inbox(messenfeur_model::InboxFilter::Only(Service::Signal), None, true)?)
+            .chain(archived)
             .filter(|summary| &summary.conversation.key.account == account)
             .map(|summary| summary.conversation.key.remote_id)
             .collect())

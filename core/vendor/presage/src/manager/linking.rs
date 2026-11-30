@@ -190,8 +190,18 @@ impl<S: Store> Manager<S, Linking> {
                     state: registered,
                 };
 
-                if let Err(error) = Box::pin(manager.sync_from_storage_service()).await {
-                    warn!(%error, "failed to sync from the storage service");
+                // Messenfeur: the link is complete once registered; a storage service sync that
+                // does not answer must not hold it, so it is bounded and runs again later.
+                info!("syncing from the storage service after linking");
+                match tokio::time::timeout(
+                    std::time::Duration::from_secs(60),
+                    Box::pin(manager.sync_from_storage_service()),
+                )
+                .await
+                {
+                    Ok(Ok(())) => info!("synced from the storage service"),
+                    Ok(Err(error)) => warn!(%error, "failed to sync from the storage service"),
+                    Err(_) => warn!("the storage service sync did not finish in time"),
                 }
 
                 Ok(manager)

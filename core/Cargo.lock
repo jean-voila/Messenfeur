@@ -3060,6 +3060,7 @@ dependencies = [
  "serde_json",
  "tempfile",
  "thiserror 2.0.21",
+ "tracing",
  "uniffi",
  "uuid",
  "zeroize",
@@ -3097,6 +3098,7 @@ dependencies = [
  "serde_json",
  "thiserror 2.0.21",
  "tokio",
+ "tracing",
  "url",
 ]
 

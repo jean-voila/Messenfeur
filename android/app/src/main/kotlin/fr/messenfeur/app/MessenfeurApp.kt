@@ -82,6 +82,8 @@ class MessenfeurApp : Application(), SmsHost, SingletonImageLoader.Factory {
 
     override fun onCreate() {
         super.onCreate()
+        // Debug builds show presage's and libsignal-service's own logs (identifiers and errors).
+        if (BuildConfig.DEBUG) fr.messenfeur.core.ffi.enableLibraryLog()
         preferences = AppPreferences(this)
         notifications = MessageNotifications(this)
         openCore()

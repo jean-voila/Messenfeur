@@ -280,6 +280,22 @@ mod signal_events {
         (core, AccountId::parse(&account.id).unwrap(), recorder)
     }
 
+    #[test]
+    fn the_conversations_handed_to_a_connecting_account_are_read_without_waiting() {
+        // Connecting a linked account read the database twice in one expression and waited for
+        // itself: linking never ended and the app froze at every start.
+        let (core, account, _) = signal_core();
+        signal::apply_for_test(&core, &account, vec![Update::Message { message: incoming(&account, ALICE, 1000, "Hi"), group: None, expires_in_secs: 0 }]).unwrap();
+        let (done, wait) = std::sync::mpsc::channel();
+        let reader = Arc::clone(&core);
+        let account_id = account.clone();
+        std::thread::spawn(move || {
+            let _ = done.send(reader.signal_conversations(&account_id).unwrap());
+        });
+        let conversations = wait.recv_timeout(std::time::Duration::from_secs(10)).expect("signal_conversations did not return");
+        assert_eq!(conversations, vec![ALICE.to_string()]);
+    }
+
     fn incoming(account: &AccountId, author: &str, at: i64, text: &str) -> Message {
         let remote = format!("{author}:{at}");
         Message {

@@ -11,7 +11,8 @@
   icon shows the logo again. Messenfeur shows no stories.
 - Signal linking survives leaving Messenfeur to scan the code (the connection service keeps it
   running), shows a new code when Signal ends an unscanned one, and its errors name Signal, not
-  Instagram.
+  Instagram. Connecting a linked account no longer waits forever on the database, which froze
+  the end of the link and every start with a Signal account.
 
 - Signal: link Messenfeur as a new device of a Signal account (QR code, shareable to another
   screen) or register a number as primary; texts, media, voice, stickers and view-once media
