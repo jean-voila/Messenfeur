@@ -17,9 +17,9 @@ Liquid Glass with SwiftUI on iOS, in English and French.
 
 ## What it looks like
 
-![Messenfeur inbox with Signal, Instagram and SMS conversations, a Signal conversation with a photo, a reply, a voice message and reactions, an Instagram group, and conversation details, in illustrated phone frames](docs/assets/img/preview-conversations.png)
+![Messenfeur inbox with Signal, Instagram and SMS conversations, a Signal conversation with a photo, a reply, a voice message with its waveform and reactions, an Instagram group, and conversation details, in illustrated phone frames](docs/assets/img/preview-conversations.png)
 
-![Messenfeur Signal group, new message picker with Signal contacts, and settings with the three accounts, in illustrated phone frames](docs/assets/img/preview-everywhere.png)
+![Messenfeur Signal group with a poll, new message picker with Signal contacts, and settings with the three accounts, in illustrated phone frames](docs/assets/img/preview-everywhere.png)
 
 These are screenshots of the app's demo build: the people, messages and pictures are fictional.
 The phone frames are illustrations. Editable artwork is in [`design/`](design/).
@@ -37,8 +37,10 @@ The phone frames are illustrations. Editable artwork is in [`design/`](design/).
 - **SMS and MMS on Android**, as the default SMS app, with the system's message store as the
   source of truth.
 - **Everything a conversation needs.** Replies, reactions, editing and deleting for everyone,
-  photos, videos, GIFs, voice messages with playback speed, typing indicators, read receipts and
-  disappearing messages, wherever the service offers them.
+  photos, videos, GIFs, voice messages with their waveform and playback speed, typing
+  indicators, read receipts and disappearing messages, wherever the service offers them.
+- **Signal calls, polls and stories.** One-to-one voice and video calls with Signal's own
+  calling engine, polls, stories, groups you create and manage, and message requests.
 - **Private by design.** Messages and keys stay on the phone, in an encrypted database whose key
   is held by the Android Keystore or the iOS Keychain. Pictures from encrypted services are
   decrypted in memory and never written to disk.
@@ -55,11 +57,21 @@ The phone frames are illustrations. Editable artwork is in [`design/`](design/).
   gestures and a playable draft, a full-screen viewer for photos and videos, view-once media
   where the service has it.
 - **Signal.** Link with a QR code (shareable to another screen when Signal runs on the same
-  phone), or register a number with Signal's captcha page and verification code. Contacts and
-  groups synced from the account, names and profile pictures, replies, reactions, edits,
-  deletion for everyone, read and delivery receipts both ways, reads on your other devices,
-  typing indicators both ways, stickers and view-once media received, link previews, a
-  disappearing-message timer per conversation, blocking.
+  phone), bringing your recent message history from the phone if you choose to, or register a
+  number with Signal's captcha page and verification code. Contacts and groups synced from the
+  account, names and profile pictures, replies, reactions, edits, deletion for everyone, read
+  and delivery receipts both ways, reads on your other devices, typing indicators both ways,
+  stickers and view-once media received, link previews, a disappearing-message timer per
+  conversation, blocking.
+- **Signal calls.** One-to-one voice and video calls through RingRTC, Signal's calling engine:
+  over the lock screen when they ring, speaker, mute, camera switch, and every call in the
+  conversation and on your other devices.
+- **Signal groups, polls, stories and requests.** Create groups, rename them, describe them,
+  change their picture and timer, add and remove people, choose admins, accept invitations,
+  leave. Polls with one or several answers. Stories from your contacts, with replies, and your
+  own text or photo stories. Message requests from people you don't know, to accept, delete or
+  block. Find people by phone number, privately through Signal's contact discovery, or by
+  username. Payment notes and requests are shown; the amounts stay in Signal's wallet.
 - **Instagram.** Sign-in the way Instagram's Android app does it, with Instagram's own second
   factors and checks; groups (create, rename, add and remove people, leave), stickers, shared
   posts and reels, mute, block. A persistent request limiter keeps traffic close to the
@@ -80,9 +92,9 @@ The phone frames are illustrations. Editable artwork is in [`design/`](design/).
 | Instagram direct messages | No | Yes | Yes |
 | SMS and MMS | No | No | Yes, on Android |
 | All of them in one inbox | No | No | Yes |
-| Feed, reels, stories, ads | No | Yes | No |
-| Voice and video calls | Yes | Yes | Not yet |
-| Stories | Yes | Yes | No |
+| Feed, reels, Instagram stories, ads | No | Yes | No |
+| Voice and video calls | Yes | Yes | One-to-one Signal calls |
+| Stories | Yes | Yes | Signal stories |
 | A server between you and the service | No | No | No |
 
 ## Install
@@ -92,7 +104,8 @@ come as an APK for Android 10 and later, and for iOS 26 and later through AltSto
 
 To connect Signal, open **Settings → Accounts → Link Signal** and scan the code with Signal on
 your phone (**Settings → Linked devices → Link a new device**). If Signal runs on the same
-phone, share the code to another screen and scan it there.
+phone, share the code to another screen and scan it there. Signal on the phone then offers to
+transfer your message history.
 
 ## Status
 
@@ -100,15 +113,14 @@ Messenfeur is in early development. What is verified, and how:
 
 | Area | Evidence |
 | --- | --- |
-| Shared core | Rust unit tests: storage, outgoing states, sequenced streams, Signal and Instagram mapping, disappearing messages |
+| Shared core | Rust unit tests: storage, outgoing states, sequenced streams, Signal and Instagram mapping, disappearing messages, polls, stories, calls, requests, the history archive reader |
 | Instagram | Real exchanges on a Pixel: text both ways, groups, replies, reactions, edits, unsend, photos, notifications |
-| Signal | Offline tests of the protocol mapping and of the core's handling; linking reaches Signal's provisioning service and shows its code on a Pixel. A full exchange with a linked account is the next step. Registration as a primary device is implemented and untested. |
+| Signal | Offline tests of the protocol mapping and of the core's handling; linking reaches Signal's provisioning service and shows its code on a Pixel. Messages, calls, groups, polls, stories, discovery and the history transfer are implemented and still have to be exercised with a linked account. Registration as a primary device is implemented and untested. |
 | SMS | Interface checks; a live SMS test waits for a separate test phone |
 | iOS | Builds; the Signal interface is not on iOS yet |
 
-Not supported yet: calls, stories, payments, polls, creating and managing Signal groups, Signal
-message requests, finding people on Signal by phone number or username, and the message
-history Signal can transfer when a device is linked.
+Not supported yet: group calls and call links, sending payments (Messenfeur has no wallet),
+editing who may change a group, invitation links, and the Signal interface on iOS.
 
 ## Technical details
 
@@ -121,7 +133,8 @@ own native interface on top of it, through UniFFI bindings.
 - **Signal** goes through [presage](https://github.com/whisperfish/presage) and
   [libsignal-service-rs](https://github.com/whisperfish/libsignal-service-rs), on top of
   Signal's [libsignal](https://github.com/signalapp/libsignal). Each Signal account has its own
-  encrypted store (SQLCipher) for its keys, sessions, contacts and groups.
+  encrypted store (SQLCipher) for its keys, sessions, contacts and groups. Calls go through
+  [RingRTC](https://github.com/signalapp/ringrtc), Signal's calling library.
 - **Instagram** goes through the library of the
   [mautrix-meta](https://github.com/mautrix/meta) bridge, which reimplements Instagram's Android
   client, built from Go and linked into the core.
@@ -164,14 +177,16 @@ written in English; the apps ship English and French.
 
 ## License
 
-[GNU Affero General Public License v3.0](LICENSE), as required by libsignal, presage and
-mautrix-meta.
+[GNU Affero General Public License v3.0](LICENSE), as required by libsignal, presage,
+RingRTC and mautrix-meta.
 
 ## Credits
 
 Messenfeur stands on [libsignal](https://github.com/signalapp/libsignal) by Signal,
 [presage](https://github.com/whisperfish/presage) and
 [libsignal-service-rs](https://github.com/whisperfish/libsignal-service-rs) by Whisperfish,
-[mautrix-meta](https://github.com/mautrix/meta) by mautrix, and
-[Molly](https://molly.im), whose behavior it follows for Signal. Typeface:
-[Google Sans Flex](https://fonts.google.com/specimen/Google+Sans+Flex).
+[mautrix-meta](https://github.com/mautrix/meta) by mautrix,
+[RingRTC](https://github.com/signalapp/ringrtc) by Signal, and
+[Molly](https://molly.im), whose behavior it follows for Signal. Typefaces:
+[Google Sans Flex](https://fonts.google.com/specimen/Google+Sans+Flex) for the interface and
+[Inter](https://rsms.me/inter/) for messages.

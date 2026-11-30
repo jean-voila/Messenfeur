@@ -261,6 +261,22 @@ private struct MessageBubble: View {
             }
         case .notice(let text):
             Text(text).font(.footnote).foregroundStyle(.secondary)
+        case .poll(let question, let options, _, let ended):
+            VStack(alignment: .leading, spacing: 4) {
+                Label(question, systemImage: "chart.bar.xaxis").font(.headline)
+                ForEach(Array(options.enumerated()), id: \.offset) { _, option in
+                    Text("\(option.text) · \(option.voters.count)")
+                }
+                if ended { Text("Final results").font(.footnote) }
+            }
+        case .call(let video, let outcome):
+            Label(
+                outcome == .answered ? (video ? String(localized: "Video call") : String(localized: "Voice call"))
+                    : (video ? String(localized: "Missed video call") : String(localized: "Missed voice call")),
+                systemImage: video ? "video" : "phone"
+            )
+        case .payment(_, let note):
+            Label(note ?? String(localized: "Payment"), systemImage: "creditcard")
         case .unsupported(let description):
             Text(description.isEmpty ? String(localized: "Messenfeur cannot show this message yet") : description).italic()
         }

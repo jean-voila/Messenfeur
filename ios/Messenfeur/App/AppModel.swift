@@ -66,6 +66,9 @@ final class AppModel {
                 case .typing:
                     // Typing indicators are shown on Android; the iOS conversation does not draw them yet.
                     break
+                case .stories, .call, .history:
+                    // Stories, calls and the Signal history transfer are on Android for now.
+                    break
                 }
             }
         }

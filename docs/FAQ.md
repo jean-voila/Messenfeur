@@ -14,8 +14,9 @@ from another app. In Messenfeur, tap **Share the code**, send it to another scre
 a tablet), and scan it there with Signal: **Settings → Linked devices → Link a new device**.
 
 **Does my Signal history come with the link?**
-Not yet. Messages received after linking appear in Messenfeur; the history transfer Signal
-offers when linking is not supported yet.
+Yes, if you choose it. After you scan the code, Signal on your phone asks whether to transfer
+your message history; Messenfeur then downloads the encrypted archive the phone prepares and
+adds your recent conversations. Photos and files load when you open them.
 
 **Can Instagram restrict my account?**
 Using a third-party app is against Meta's terms. Instagram may ask you to confirm it's you, or
@@ -34,7 +35,8 @@ end-to-end encryption, disappearing messages and read receipts both ways. SMS ha
 media.
 
 **Can I call?**
-Not yet.
+On Signal, yes: one-to-one voice and video calls, with Signal's own calling engine. Group calls
+are not there yet. Instagram and SMS calls are not offered.
 
 **Why does Android show a notification while Messenfeur runs in the background?**
 Signal and Instagram keep their push channels for their own apps, and Messenfeur has no server

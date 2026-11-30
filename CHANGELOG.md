@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- Signal: one-to-one voice and video calls (RingRTC), polls, stories (viewing, replying,
+  posting), group creation and management, message requests, finding people by phone number
+  (contact discovery) or username, payment notes, and the message history the phone sends when
+  Messenfeur is linked. These still have to be exercised with a linked account.
+- Voice messages show their waveform. Message bubbles use Inter. The app keeps its own colors;
+  Nuit is the identity's palette.
+
 - Signal: link Messenfeur as a new device of a Signal account (QR code, shareable to another
   screen) or register a number as primary; texts, media, voice, stickers and view-once media
   received, replies, reactions, edits, deletion for everyone, delivery and read receipts, reads

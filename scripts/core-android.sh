@@ -24,10 +24,12 @@ cd "$root/core"
 env "${bindgen_args[@]}" cargo ndk -t arm64-v8a -t x86_64 --platform 29 -o "$jni_out" build --release -p messenfeur-ffi
 # The Instagram library is a shared object of its own on Android (Go has no static archives
 # there); ship it next to the core.
+# BoringSSL is C++ built against the NDK's shared C++ runtime: ship it too.
 for pair in arm64-v8a:aarch64-linux-android x86_64:x86_64-linux-android; do
     abi="${pair%%:*}"
     triple="${pair##*:}"
     cp "target/$triple/release/libmessenfeur_instagram_go.so" "$jni_out/$abi/"
+    cp "$sysroot/usr/lib/$triple/libc++_shared.so" "$jni_out/$abi/"
 done
 rm -rf "$kotlin_out"
 cargo run --quiet -p uniffi-bindgen -- generate \

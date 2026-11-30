@@ -799,6 +799,86 @@
           }
         }
       }
+    },
+    "Final results": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Résultats définitifs"
+          }
+        }
+      }
+    },
+    "Video call": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Appel vidéo"
+          }
+        }
+      }
+    },
+    "Voice call": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Appel vocal"
+          }
+        }
+      }
+    },
+    "Missed video call": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Appel vidéo manqué"
+          }
+        }
+      }
+    },
+    "Missed voice call": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Appel vocal manqué"
+          }
+        }
+      }
+    },
+    "Payment": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Paiement"
+          }
+        }
+      }
+    },
+    "Poll": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sondage"
+          }
+        }
+      }
+    },
+    "Call": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Appel"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

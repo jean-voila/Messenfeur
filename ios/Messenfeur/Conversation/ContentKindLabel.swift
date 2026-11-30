@@ -15,6 +15,9 @@ extension ContentKind {
         case .file: String(localized: "Attachment")
         case .ephemeralPhoto: String(localized: "Ephemeral photo")
         case .ephemeralVideo: String(localized: "Ephemeral video")
+        case .poll: String(localized: "Poll")
+        case .call: String(localized: "Call")
+        case .payment: String(localized: "Payment")
         }
     }
 
@@ -27,6 +30,9 @@ extension ContentKind {
         case .gif, .sticker: "face.smiling"
         case .link: "link"
         case .ephemeralPhoto, .ephemeralVideo: "timer"
+        case .poll: "chart.bar.xaxis"
+        case .call: "phone"
+        case .payment: "creditcard"
         case .text, .other, .file: "paperclip"
         }
     }

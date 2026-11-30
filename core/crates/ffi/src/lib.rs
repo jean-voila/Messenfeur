@@ -330,6 +330,23 @@ impl MessenfeurCore {
             let mut inserted = 0;
             for incoming in messages {
                 let state: MessageState = incoming.state.into();
+                // Votes a platform already knows, by voter.
+                let votes: Vec<(Sender, Vec<u32>)> = match &incoming.content {
+                    MessageContent::Poll { options, .. } => {
+                        let mut by_voter: Vec<(Sender, Vec<u32>)> = Vec::new();
+                        for (index, option) in options.iter().enumerate() {
+                            for voter in &option.voters {
+                                let voter = voter.clone().map(Sender::Participant).unwrap_or(Sender::Me);
+                                match by_voter.iter_mut().find(|(known, _)| *known == voter) {
+                                    Some((_, chosen)) => chosen.push(index as u32),
+                                    None => by_voter.push((voter, vec![index as u32])),
+                                }
+                            }
+                        }
+                        by_voter
+                    }
+                    _ => Vec::new(),
+                };
                 let waveforms: Vec<(u32, Vec<u8>)> = match &incoming.content {
                     MessageContent::Media { attachments, .. } => attachments
                         .iter()
@@ -368,6 +385,9 @@ impl MessenfeurCore {
                 };
                 for (position, levels) in &waveforms {
                     store.set_waveform(&id, *position, levels)?;
+                }
+                for (voter, chosen) in &votes {
+                    store.set_poll_vote(&id, voter, chosen, 1)?;
                 }
             }
             Ok(inserted)

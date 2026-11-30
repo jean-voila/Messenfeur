@@ -12,6 +12,8 @@ import fr.messenfeur.core.ffi.ParticipantRecord
 import fr.messenfeur.core.ffi.PlatformConversation
 import fr.messenfeur.core.ffi.PlatformMessage
 import fr.messenfeur.core.ffi.ReactionRecord
+import fr.messenfeur.core.ffi.PollOptionRecord
+import fr.messenfeur.core.ffi.CallOutcomeRecord
 import fr.messenfeur.core.ffi.ServiceKind
 import kotlinx.coroutines.flow.first
 
@@ -140,7 +142,20 @@ object DemoContent {
             listOf(
                 Line("1", ines, 300, MessageContent.Media(listOf(picture("poster", 1200, 1500)), "New poster for the opening")),
                 Line("2", null, 290, text("Love the blue square")),
-                Line("3", noah, 26, text("Printing 40 copies tomorrow morning")),
+                Line(
+                    "3", noah, 40,
+                    MessageContent.Poll(
+                        question = "Opening drinks?",
+                        options = listOf(
+                            PollOptionRecord("Natural wine", listOf(noah.remoteId, null)),
+                            PollOptionRecord("Craft beer", listOf(ines.remoteId)),
+                            PollOptionRecord("Lemonade", emptyList()),
+                        ),
+                        multiple = true,
+                        ended = false,
+                    ),
+                ),
+                Line("4", noah, 26, text("Printing 40 copies tomorrow morning")),
             ),
         )
         conversation(
@@ -159,7 +174,12 @@ object DemoContent {
         )
         conversation(
             SIGNAL, noah.remoteId, ConversationKind.DIRECT, null, listOf(noah), 0,
-            listOf(Line("1", noah, 1500, text("Running 5 minutes late, order me a coffee?")), Line("2", null, 1490, text("Flat white on the way ☕"))),
+            listOf(
+                Line("1", noah, 1500, text("Running 5 minutes late, order me a coffee?")),
+                Line("2", null, 1490, text("Flat white on the way ☕")),
+                Line("3", noah, 600, MessageContent.Call(video = true, outcome = CallOutcomeRecord.MISSED)),
+                Line("4", noah, 598, text("Call me back when you can")),
+            ),
         )
         conversation(
             SMS, "9", ConversationKind.DIRECT, null, listOf(bakery), 0,
