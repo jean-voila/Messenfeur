@@ -142,6 +142,12 @@ pub enum ContentKind {
     /// View-once or replayable photo or video.
     EphemeralPhoto,
     EphemeralVideo,
+    /// A question with options people vote for.
+    Poll,
+    /// A voice or video call, answered or not.
+    Call,
+    /// A payment, or a request to turn payments on.
+    Payment,
     /// Something the service sent that Messenfeur cannot show yet.
     Other,
 }
@@ -160,6 +166,9 @@ impl ContentKind {
             ContentKind::File => "file",
             ContentKind::EphemeralPhoto => "ephemeral_photo",
             ContentKind::EphemeralVideo => "ephemeral_video",
+            ContentKind::Poll => "poll",
+            ContentKind::Call => "call",
+            ContentKind::Payment => "payment",
             ContentKind::Other => "other",
         }
     }
@@ -177,6 +186,9 @@ impl ContentKind {
             "file" => ContentKind::File,
             "ephemeral_photo" => ContentKind::EphemeralPhoto,
             "ephemeral_video" => ContentKind::EphemeralVideo,
+            "poll" => ContentKind::Poll,
+            "call" => ContentKind::Call,
+            "payment" => ContentKind::Payment,
             "other" => ContentKind::Other,
             _ => return None,
         })
@@ -222,9 +234,72 @@ pub enum MessageBody {
     /// What happened in the conversation rather than what someone said: a group created, a
     /// call missed. The service words it.
     Notice { text: String },
+    /// A question with options. Votes are stored apart, one set per voter.
+    Poll { question: String, options: Vec<String>, multiple: bool, ended: bool },
+    /// A call in this conversation; the sender is who called.
+    Call { video: bool, outcome: CallOutcome },
+    /// A payment or a payment activation. Amounts are only readable by a wallet: the
+    /// notification shows the note.
+    Payment { kind: PaymentKind, note: Option<String> },
     /// A service item Messenfeur cannot display yet. The description says what it is, in the
     /// service's words; it may be empty.
     Unsupported { description: String },
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum CallOutcome {
+    /// Answered, on this device or another one.
+    Answered,
+    /// Not answered by the person called.
+    Missed,
+    /// Turned down by the person called.
+    Declined,
+}
+
+impl CallOutcome {
+    pub fn code(self) -> &'static str {
+        match self {
+            CallOutcome::Answered => "answered",
+            CallOutcome::Missed => "missed",
+            CallOutcome::Declined => "declined",
+        }
+    }
+
+    pub fn from_code(code: &str) -> CallOutcome {
+        match code {
+            "answered" => CallOutcome::Answered,
+            "declined" => CallOutcome::Declined,
+            _ => CallOutcome::Missed,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum PaymentKind {
+    /// Money sent; the sender says by whom.
+    Payment,
+    /// Asks the recipient to turn payments on.
+    ActivationRequest,
+    /// The sender turned payments on.
+    Activated,
+}
+
+impl PaymentKind {
+    pub fn code(self) -> &'static str {
+        match self {
+            PaymentKind::Payment => "payment",
+            PaymentKind::ActivationRequest => "activation_request",
+            PaymentKind::Activated => "activated",
+        }
+    }
+
+    pub fn from_code(code: &str) -> PaymentKind {
+        match code {
+            "activation_request" => PaymentKind::ActivationRequest,
+            "activated" => PaymentKind::Activated,
+            _ => PaymentKind::Payment,
+        }
+    }
 }
 
 /// How many times the recipient may open an ephemeral photo or video.
@@ -312,6 +387,11 @@ impl MessageBody {
             MessageBody::Ephemeral { video: false, .. } => Preview { kind: ContentKind::EphemeralPhoto, text: String::new() },
             MessageBody::Ephemeral { video: true, .. } => Preview { kind: ContentKind::EphemeralVideo, text: String::new() },
             MessageBody::Notice { text } => Preview { kind: ContentKind::Text, text: first_line(text) },
+            MessageBody::Poll { question, .. } => Preview { kind: ContentKind::Poll, text: first_line(question) },
+            MessageBody::Call { .. } => Preview { kind: ContentKind::Call, text: String::new() },
+            MessageBody::Payment { note, .. } => {
+                Preview { kind: ContentKind::Payment, text: note.as_deref().map(first_line).unwrap_or_default() }
+            }
             MessageBody::Unsupported { description } => Preview { kind: ContentKind::Other, text: first_line(description) },
         }
     }
@@ -552,3 +632,63 @@ mod tests {
         assert_eq!(EphemeralView::from_code("unexpected"), EphemeralView::Once);
     }
 }
+
+/// A story: a photo, video or text card shared with the account's connections or a group for
+/// a day.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Story {
+    pub account: AccountId,
+    /// `author:timestamp`, as messages are identified.
+    pub remote_id: String,
+    pub author: Sender,
+    pub sent_at_ms: i64,
+    /// The group conversation it was shared in, or `None` for the author's own story.
+    pub group: Option<String>,
+    pub content: StoryContent,
+    pub allows_replies: bool,
+    /// Whether this account has seen it.
+    pub viewed: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum StoryContent {
+    Media(Attachment),
+    /// Text on a colored background. Colors are 0xAARRGGBB; with two or more gradient colors
+    /// the background runs at `angle` degrees (0 is bottom to top).
+    Text { text: String, foreground: Option<u32>, background: Vec<u32>, angle: u32, style: TextStyle },
+}
+
+/// The typeface a text story asks for, in the services' terms.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum TextStyle {
+    Regular,
+    Bold,
+    Serif,
+    Script,
+    Condensed,
+}
+
+impl TextStyle {
+    pub fn code(self) -> &'static str {
+        match self {
+            TextStyle::Regular => "regular",
+            TextStyle::Bold => "bold",
+            TextStyle::Serif => "serif",
+            TextStyle::Script => "script",
+            TextStyle::Condensed => "condensed",
+        }
+    }
+
+    pub fn from_code(code: &str) -> TextStyle {
+        match code {
+            "bold" => TextStyle::Bold,
+            "serif" => TextStyle::Serif,
+            "script" => TextStyle::Script,
+            "condensed" => TextStyle::Condensed,
+            _ => TextStyle::Regular,
+        }
+    }
+}
+
+/// How long a story stays: a day.
+pub const STORY_LIFESPAN_MS: i64 = 24 * 60 * 60 * 1000;

@@ -243,3 +243,146 @@ fn link_previews_become_link_attachments() {
     assert_eq!(attachments[0].remote_ref.as_deref(), Some("https://example.org/raven"));
     assert_eq!(caption.as_deref(), Some("Look https://example.org/raven"));
 }
+
+#[test]
+fn polls_votes_and_closing() {
+    let create = DataMessage {
+        poll_create: Some(data_message::PollCreate { question: Some("Lunch?".into()), allow_multiple: Some(false), options: vec!["Pizza".into(), "Ramen".into()] }),
+        timestamp: Some(10),
+        ..Default::default()
+    };
+    let (message, _, _) = only_message(updates_from_content(&local(), &content(ALICE, ContentBody::DataMessage(create))));
+    assert_eq!(message.body, MessageBody::Poll { question: "Lunch?".into(), options: vec!["Pizza".into(), "Ramen".into()], multiple: false, ended: false });
+
+    let vote = DataMessage {
+        poll_vote: Some(data_message::PollVote {
+            target_author_aci_binary: Some(Uuid::parse_str(ALICE).unwrap().as_bytes().to_vec()),
+            target_sent_timestamp: Some(10),
+            option_indexes: vec![1],
+            vote_count: Some(2),
+        }),
+        timestamp: Some(11),
+        ..Default::default()
+    };
+    match updates_from_content(&local(), &content(BOB, ContentBody::DataMessage(vote))).as_slice() {
+        [Update::PollVote { target, voter, options, vote_count, .. }] => {
+            assert_eq!(target, &format!("{ALICE}:10"));
+            assert_eq!(voter, &Sender::Participant(BOB.into()));
+            assert_eq!((options.as_slice(), *vote_count), (&[1][..], 2));
+        }
+        other => panic!("expected a vote, got {other:?}"),
+    }
+
+    let end = DataMessage { poll_terminate: Some(data_message::PollTerminate { target_sent_timestamp: Some(10) }), timestamp: Some(12), ..Default::default() };
+    assert!(matches!(
+        updates_from_content(&local(), &content(ALICE, ContentBody::DataMessage(end))).as_slice(),
+        [Update::PollEnded { target, .. }] if target == &format!("{ALICE}:10")
+    ));
+}
+
+#[test]
+fn payments_show_their_note_only() {
+    use data_message::payment::{self, Item};
+    let notification = DataMessage {
+        payment: Some(data_message::Payment {
+            item: Some(Item::Notification(payment::Notification { note: Some("Concert tickets".into()), transaction: None })),
+        }),
+        timestamp: Some(20),
+        ..Default::default()
+    };
+    let (message, _, _) = only_message(updates_from_content(&local(), &content(ALICE, ContentBody::DataMessage(notification))));
+    assert_eq!(message.body, MessageBody::Payment { kind: PaymentKind::Payment, note: Some("Concert tickets".into()) });
+
+    let request = DataMessage {
+        payment: Some(data_message::Payment { item: Some(Item::Activation(payment::Activation { r#type: Some(payment::activation::Type::Request as i32) })) }),
+        timestamp: Some(21),
+        ..Default::default()
+    };
+    let (message, _, _) = only_message(updates_from_content(&local(), &content(ALICE, ContentBody::DataMessage(request))));
+    assert_eq!(message.body, MessageBody::Payment { kind: PaymentKind::ActivationRequest, note: None });
+}
+
+#[test]
+fn stories_and_their_replies() {
+    use presage::libsignal_service::proto::{StoryMessage, TextAttachment, story_message, text_attachment};
+    let story = StoryMessage {
+        attachment: Some(story_message::Attachment::TextAttachment(TextAttachment {
+            text: Some("Morning swim".into()),
+            text_style: Some(text_attachment::Style::Serif as i32),
+            background: Some(text_attachment::Background::Gradient(text_attachment::Gradient {
+                colors: vec![0xFF0000FF, 0xFF00FF00],
+                angle: Some(90),
+                ..Default::default()
+            })),
+            ..Default::default()
+        })),
+        allows_replies: Some(true),
+        ..Default::default()
+    };
+    match updates_from_content(&local(), &content(ALICE, ContentBody::StoryMessage(story))).as_slice() {
+        [Update::Story(story)] => {
+            assert_eq!(story.author, Sender::Participant(ALICE.into()));
+            assert_eq!(story.remote_id, format!("{ALICE}:1700000000000"));
+            assert!(!story.viewed);
+            assert!(matches!(&story.content, StoryContent::Text { text, background, angle: 90, style: TextStyle::Serif, .. } if text == "Morning swim" && background.len() == 2));
+        }
+        other => panic!("expected a story, got {other:?}"),
+    }
+
+    let context = data_message::StoryContext { author_aci: Some(ME.into()), sent_timestamp: Some(500), author_aci_binary: None };
+    let reply = DataMessage { body: Some("Love it".into()), story_context: Some(context.clone()), timestamp: Some(600), ..Default::default() };
+    let (message, _, _) = only_message(updates_from_content(&local(), &content(ALICE, ContentBody::DataMessage(reply))));
+    assert_eq!(message.reply_to.as_deref(), Some(format!("story:{ME}:500").as_str()));
+
+    let reaction = DataMessage {
+        reaction: Some(data_message::Reaction { emoji: Some("🔥".into()), ..Default::default() }),
+        story_context: Some(context),
+        timestamp: Some(601),
+        ..Default::default()
+    };
+    let (message, _, _) = only_message(updates_from_content(&local(), &content(ALICE, ContentBody::DataMessage(reaction))));
+    assert_eq!(message.body, MessageBody::Text { text: "🔥".into() });
+}
+
+#[test]
+fn call_messages_and_call_history_from_other_devices() {
+    use presage::libsignal_service::proto::{CallMessage, call_message};
+    let call = CallMessage { busy: Some(call_message::Busy { id: Some(9) }), ..Default::default() };
+    match updates_from_content(&local(), &content(ALICE, ContentBody::CallMessage(call))).as_slice() {
+        [Update::CallSignal(signal)] => {
+            assert_eq!(signal.peer, ALICE);
+            assert_eq!(signal.device, 1);
+        }
+        other => panic!("expected call signaling, got {other:?}"),
+    }
+
+    use sync_message::call_event::{Direction, Event, Type};
+    let event = sync_message::CallEvent {
+        conversation_id: Some(Uuid::parse_str(BOB).unwrap().as_bytes().to_vec()),
+        call_id: Some(77),
+        timestamp: Some(1000),
+        r#type: Some(Type::AudioCall as i32),
+        direction: Some(Direction::Incoming as i32),
+        event: Some(Event::Accepted as i32),
+    };
+    let sync = SyncMessage { content: Some(sync_message::Content::CallEvent(event)), ..Default::default() };
+    assert!(matches!(
+        updates_from_content(&local(), &content(ME, ContentBody::SynchronizeMessage(sync))).as_slice(),
+        [Update::CallEvent { call_id: 77, video: false, incoming: true, outcome: Some(CallOutcome::Answered), .. }]
+    ));
+}
+
+#[test]
+fn requests_answered_on_another_device() {
+    use sync_message::message_request_response::Type;
+    let response = sync_message::MessageRequestResponse {
+        thread_aci_binary: Some(Uuid::parse_str(ALICE).unwrap().as_bytes().to_vec()),
+        r#type: Some(Type::BlockAndSpam as i32),
+        ..Default::default()
+    };
+    let sync = SyncMessage { content: Some(sync_message::Content::MessageRequestResponse(response)), ..Default::default() };
+    assert!(matches!(
+        updates_from_content(&local(), &content(ME, ContentBody::SynchronizeMessage(sync))).as_slice(),
+        [Update::RequestAnswered { conversation, answer: RequestAnswer::BlockAndDelete }] if conversation.remote_id == ALICE
+    ));
+}

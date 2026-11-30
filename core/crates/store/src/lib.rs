@@ -16,7 +16,7 @@ use zeroize::Zeroizing;
 
 pub use rows::{ConversationSummary, LastMessage};
 
-const SCHEMA_VERSION: i64 = 8;
+const SCHEMA_VERSION: i64 = 9;
 
 #[derive(Debug, thiserror::Error)]
 pub enum StoreError {
@@ -83,7 +83,7 @@ impl Store {
         if version > SCHEMA_VERSION {
             return Err(StoreError::NewerSchema(version));
         }
-        let migrations: [(i64, &str); 8] = [
+        let migrations: [(i64, &str); 9] = [
             (1, include_str!("schema.sql")),
             (2, include_str!("schema_v2.sql")),
             (3, include_str!("schema_v3.sql")),
@@ -92,6 +92,7 @@ impl Store {
             (6, include_str!("schema_v6.sql")),
             (7, include_str!("schema_v7.sql")),
             (8, include_str!("schema_v8.sql")),
+            (9, include_str!("schema_v9.sql")),
         ];
         for (target, sql) in migrations {
             if version < target {
@@ -284,10 +285,22 @@ impl Store {
     /// Moves a message request to the inbox once the account accepted it.
     pub fn accept_request(&self, key: &ConversationKey) -> Result<()> {
         self.connection.execute(
-            "UPDATE conversations SET request = 0 WHERE account_id = ?1 AND remote_id = ?2",
+            "UPDATE conversations SET request = 0, accepted = 1 WHERE account_id = ?1 AND remote_id = ?2",
             params![key.account.to_string(), key.remote_id],
         )?;
         Ok(())
+    }
+
+    /// Makes a conversation a message request, unless the account accepted it or wrote in it.
+    /// Returns whether it is one now.
+    pub fn mark_request(&self, key: &ConversationKey) -> Result<bool> {
+        Ok(self.connection.execute(
+            "UPDATE conversations SET request = 1
+             WHERE account_id = ?1 AND remote_id = ?2 AND accepted = 0 AND request = 0
+               AND NOT EXISTS (SELECT 1 FROM messages m WHERE m.account_id = ?1 AND m.conversation_remote_id = ?2
+                               AND m.sender_remote_id IS NULL)",
+            params![key.account.to_string(), key.remote_id],
+        )? > 0)
     }
 
     fn list(&self, filter: InboxFilter, query: Option<&str>, archived: bool, requests: bool) -> Result<Vec<ConversationSummary>> {
@@ -817,6 +830,114 @@ impl Store {
             .prepare_cached("SELECT position, levels FROM waveforms WHERE message_id = ?1 ORDER BY position")?;
         let rows = statement.query_map([id.as_str()], |row| Ok((row.get(0)?, row.get(1)?)))?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// Replaces what a message says, keeping its attachments (a poll that ended, a call that
+    /// was answered elsewhere).
+    pub fn set_body(&self, id: &MessageId, body: &MessageBody) -> Result<()> {
+        let (body_kind, body_text) = rows::body_to_row(body);
+        let preview = body.preview();
+        self.connection.execute(
+            "UPDATE messages SET body_kind = ?2, body_text = ?3, preview = ?4, preview_kind = ?5 WHERE id = ?1",
+            params![id.as_str(), body_kind, body_text, preview.text, preview.kind.code()],
+        )?;
+        Ok(())
+    }
+
+    /// Records a vote on a poll: the options a voter chose now, replacing their earlier vote
+    /// unless `vote_count` is older. An empty list takes the vote back. Returns whether it
+    /// changed anything.
+    pub fn set_poll_vote(&self, id: &MessageId, voter: &Sender, options: &[u32], vote_count: u32) -> Result<bool> {
+        let options = options.iter().map(u32::to_string).collect::<Vec<_>>().join(",");
+        let changed = self.connection.execute(
+            "INSERT INTO poll_votes (message_id, voter, options, vote_count) VALUES (?1, ?2, ?3, ?4)
+             ON CONFLICT (message_id, voter) DO UPDATE SET options = excluded.options, vote_count = excluded.vote_count
+             WHERE excluded.vote_count >= poll_votes.vote_count",
+            params![id.as_str(), rows::reaction_sender_to_row(voter), options, vote_count],
+        )?;
+        Ok(changed > 0)
+    }
+
+    /// The current votes on a poll: who chose which options, in the order they voted.
+    pub fn poll_votes(&self, id: &MessageId) -> Result<Vec<(Sender, Vec<u32>, u32)>> {
+        let mut statement = self
+            .connection
+            .prepare_cached("SELECT voter, options, vote_count FROM poll_votes WHERE message_id = ?1 ORDER BY rowid")?;
+        let rows = statement.query_map([id.as_str()], |row| {
+            let voter: String = row.get(0)?;
+            let options: String = row.get(1)?;
+            let count: u32 = row.get(2)?;
+            Ok((
+                if voter.is_empty() { Sender::Me } else { Sender::Participant(voter) },
+                options.split(',').filter_map(|option| option.parse().ok()).collect(),
+                count,
+            ))
+        })?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// Stores a story, or its new view state.
+    pub fn upsert_story(&self, story: &messenfeur_model::Story) -> Result<()> {
+        self.connection.execute(
+            "INSERT INTO stories (account_id, remote_id, author, sent_at_ms, group_remote_id, content, allows_replies, viewed)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
+             ON CONFLICT (account_id, remote_id) DO UPDATE SET content = excluded.content,
+                 allows_replies = excluded.allows_replies, viewed = max(stories.viewed, excluded.viewed)",
+            params![
+                story.account.to_string(),
+                story.remote_id,
+                rows::reaction_sender_to_row(&story.author),
+                story.sent_at_ms,
+                story.group,
+                rows::story_content_to_row(&story.content),
+                story.allows_replies,
+                story.viewed,
+            ],
+        )?;
+        Ok(())
+    }
+
+    /// The account's stories still showing at `now_ms`, newest first.
+    pub fn stories(&self, account: &AccountId, now_ms: i64) -> Result<Vec<messenfeur_model::Story>> {
+        let mut statement = self.connection.prepare_cached(
+            "SELECT account_id, remote_id, author, sent_at_ms, group_remote_id, content, allows_replies, viewed
+             FROM stories WHERE account_id = ?1 AND sent_at_ms > ?2 ORDER BY sent_at_ms DESC",
+        )?;
+        let rows = statement.query_map(params![account.to_string(), now_ms - messenfeur_model::STORY_LIFESPAN_MS], rows::story_from_row)?;
+        rows.map(|row| row?).collect()
+    }
+
+    pub fn story(&self, account: &AccountId, remote_id: &str) -> Result<Option<messenfeur_model::Story>> {
+        self.connection
+            .query_row(
+                "SELECT account_id, remote_id, author, sent_at_ms, group_remote_id, content, allows_replies, viewed
+                 FROM stories WHERE account_id = ?1 AND remote_id = ?2",
+                params![account.to_string(), remote_id],
+                rows::story_from_row,
+            )
+            .optional()?
+            .transpose()
+    }
+
+    pub fn set_story_viewed(&self, account: &AccountId, remote_id: &str) -> Result<bool> {
+        Ok(self.connection.execute(
+            "UPDATE stories SET viewed = 1 WHERE account_id = ?1 AND remote_id = ?2 AND viewed = 0",
+            params![account.to_string(), remote_id],
+        )? > 0)
+    }
+
+    pub fn delete_story(&self, account: &AccountId, remote_id: &str) -> Result<bool> {
+        Ok(self
+            .connection
+            .execute("DELETE FROM stories WHERE account_id = ?1 AND remote_id = ?2", params![account.to_string(), remote_id])?
+            > 0)
+    }
+
+    /// Forgets the stories older than a day at `now_ms`.
+    pub fn delete_old_stories(&self, now_ms: i64) -> Result<usize> {
+        Ok(self
+            .connection
+            .execute("DELETE FROM stories WHERE sent_at_ms <= ?1", [now_ms - messenfeur_model::STORY_LIFESPAN_MS])?)
     }
 
     pub fn expires_at(&self, id: &MessageId) -> Result<Option<i64>> {

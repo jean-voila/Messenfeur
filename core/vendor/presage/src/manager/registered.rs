@@ -74,6 +74,10 @@ use libsignal_service::master_key::StorageServiceKey;
 use libsignal_service::proto::{manifest_record, storage_record};
 use libsignal_service::StorageService;
 
+// Messenfeur: groups, identity keys, stories and the transfer archive.
+mod messenfeur;
+pub use messenfeur::{GroupEdit, TransferArchive, MY_STORY_DISTRIBUTION_ID};
+
 // Signal-Android refetches profiles that are older than a day.
 const PROFILE_MAX_AGE: TimeDelta = TimeDelta::days(1);
 
@@ -1483,10 +1487,14 @@ impl<S: Store> Manager<S, Registered> {
         };
 
         if let ContentBody::DataMessage(message) = &mut content_body {
+            // Messenfeur: a group change being announced keeps its revision and change.
+            let change = message.group_v2.as_ref().and_then(|context| {
+                context.group_change.clone().map(|change| (change, context.revision))
+            });
             message.group_v2 = Some(GroupContextV2 {
                 master_key: Some(master_key_bytes.to_vec()),
-                revision: Some(group.revision),
-                group_change: None,
+                revision: Some(change.as_ref().and_then(|(_, revision)| *revision).unwrap_or(group.revision)),
+                group_change: change.map(|(change, _)| change),
             });
         }
 

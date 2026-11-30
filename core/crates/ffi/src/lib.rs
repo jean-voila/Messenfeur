@@ -11,6 +11,7 @@ mod instagram_share;
 mod instagram_stickers;
 mod records;
 mod signal;
+mod signal_features;
 
 use messenfeur_model::{
     Account, AccountId, Conversation, ConversationKey, Message, MessageBody, MessageId, MessageState, Sender, Service,
@@ -24,6 +25,7 @@ use zeroize::Zeroizing;
 pub use instagram::{ContactRecord, LoginFieldRecord, LoginOptionRecord, LoginProgressRecord, LoginStepRecord};
 pub use instagram_share::*;
 pub use records::*;
+pub use signal_features::*;
 
 uniffi::setup_scaffolding!();
 
@@ -213,6 +215,19 @@ impl MessenfeurCore {
             store.messages(&key, before.as_ref(), limit.clamp(1, 500))?.into_iter().map(Into::into).collect();
         for record in &mut records {
             record.expires_at_ms = store.expires_at(&MessageId(record.id.clone()))?;
+            if let MessageContent::Poll { options, .. } = &mut record.content {
+                for (voter, chosen, _) in store.poll_votes(&MessageId(record.id.clone()))? {
+                    let voter = match voter {
+                        Sender::Me => None,
+                        Sender::Participant(id) => Some(id),
+                    };
+                    for index in chosen {
+                        if let Some(option) = options.get_mut(index as usize) {
+                            option.voters.push(voter.clone());
+                        }
+                    }
+                }
+            }
             if let MessageContent::Media { attachments, .. } = &mut record.content {
                 for (position, levels) in store.waveforms(&MessageId(record.id.clone()))? {
                     if let Some(attachment) = attachments.get_mut(position as usize) {
@@ -582,6 +597,8 @@ impl MessenfeurCore {
             }
             // The service knows the answered message by its own id.
             let reply_to = match reply_to {
+                // A story is answered by its own key.
+                Some(story) if story.starts_with(messenfeur_signal::STORY_PREFIX) => Some(story),
                 Some(local) => store.message(&MessageId(local))?.and_then(|answered| answered.remote_id),
                 None => None,
             };

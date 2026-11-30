@@ -22,6 +22,10 @@ serde_json.workspace = true
 thiserror.workspace = true
 url = "2.5"
 base64 = "0.22"
+# Reads the message history archive a primary device sends when linking (same libsignal as
+# libsignal-service). `test-util` makes its protobuf types public; nothing else of it is used.
+libsignal-message-backup = { git = "https://github.com/signalapp/libsignal", tag = "v0.108.2", features = ["test-util"] }
+protobuf = "3"
 rand = "0.9"
 
 [dev-dependencies]

@@ -319,6 +319,7 @@ mod signal_events {
                 title: None,
                 participants: vec![Person { aci: ALICE.into(), name: Some("Alice".into()), phone_number: Some("+33600000001".into()), avatar_ref: None }],
                 expire_secs: 604800,
+                known: true,
             }],
         )
         .unwrap();
@@ -376,6 +377,123 @@ mod signal_events {
         let remote = sent.remote_id.unwrap();
         assert!(remote.starts_with(&format!("{ME}:")), "Signal messages are keyed by author and timestamp");
         assert_eq!(remote, format!("{ME}:{}", sent.sent_at_ms));
+    }
+
+
+    fn info(remote_id: &str, known: bool) -> ConversationInfo {
+        ConversationInfo {
+            remote_id: remote_id.into(),
+            group: false,
+            title: None,
+            participants: vec![Person { aci: remote_id.into(), name: Some("Stranger".into()), phone_number: None, avatar_ref: None }],
+            expire_secs: 0,
+            known,
+        }
+    }
+
+    #[test]
+    fn strangers_start_as_message_requests_until_accepted() {
+        let (core, account, _) = signal_core();
+        signal::apply_for_test(&core, &account, vec![Update::Message { message: incoming(&account, ALICE, 100, "Hello?"), group: None, expires_in_secs: 0 }]).unwrap();
+        signal::conversations_for_test(&core, &account, vec![info(ALICE, false)]).unwrap();
+        let reference = ConversationRef { account_id: account.to_string(), remote_id: ALICE.into() };
+        assert!(core.inbox(InboxFilterRecord::All, None, false).unwrap().is_empty());
+        assert_eq!(core.message_requests().unwrap().len(), 1);
+
+        // Accepted on the phone: it joins the inbox and stays there.
+        signal::apply_for_test(
+            &core,
+            &account,
+            vec![Update::RequestAnswered { conversation: ConversationKey::new(account.clone(), ALICE), answer: messenfeur_signal::RequestAnswer::Accept }],
+        )
+        .unwrap();
+        signal::conversations_for_test(&core, &account, vec![info(ALICE, false)]).unwrap();
+        assert!(core.message_requests().unwrap().is_empty());
+        assert_eq!(core.inbox(InboxFilterRecord::All, None, false).unwrap().len(), 1);
+        drop(reference);
+    }
+
+    #[test]
+    fn polls_count_votes_and_close() {
+        let (core, account, _) = signal_core();
+        let mut poll = incoming(&account, ALICE, 100, "");
+        poll.body = MessageBody::Poll { question: "Dinner?".into(), options: vec!["Soup".into(), "Salad".into()], multiple: true, ended: false };
+        let conversation = ConversationKey::new(account.clone(), ALICE);
+        let target = format!("{ALICE}:100");
+        signal::apply_for_test(
+            &core,
+            &account,
+            vec![
+                Update::Message { message: poll, group: None, expires_in_secs: 0 },
+                Update::PollVote { conversation: conversation.clone(), target: target.clone(), voter: Sender::Participant(ALICE.into()), options: vec![0, 1], vote_count: 1 },
+                Update::PollVote { conversation: conversation.clone(), target: target.clone(), voter: Sender::Me, options: vec![1], vote_count: 1 },
+            ],
+        )
+        .unwrap();
+        let reference = ConversationRef { account_id: account.to_string(), remote_id: ALICE.into() };
+        let MessageContent::Poll { options, ended, .. } = core.messages(reference.clone(), None, 1).unwrap()[0].content.clone() else { panic!("a poll") };
+        assert!(!ended);
+        assert_eq!(options[0].voters, vec![Some(ALICE.to_string())]);
+        assert_eq!(options[1].voters.len(), 2);
+        assert!(options[1].voters.contains(&None));
+
+        signal::apply_for_test(&core, &account, vec![Update::PollEnded { conversation, target }]).unwrap();
+        assert!(matches!(core.messages(reference, None, 1).unwrap()[0].content, MessageContent::Poll { ended: true, .. }));
+    }
+
+    #[test]
+    fn stories_and_calls_from_other_devices() {
+        use messenfeur_model::{Story, StoryContent, TextStyle};
+        let (core, account, _) = signal_core();
+        let story = Story {
+            account: account.clone(),
+            remote_id: format!("{ALICE}:{}", now_ms() - 1000),
+            author: Sender::Participant(ALICE.into()),
+            sent_at_ms: now_ms() - 1000,
+            group: None,
+            content: StoryContent::Text { text: "Sunrise".into(), foreground: None, background: vec![0xFF2244AA], angle: 0, style: TextStyle::Regular },
+            allows_replies: true,
+            viewed: false,
+        };
+        let changes = signal::apply_for_test(&core, &account, vec![Update::Story(story.clone())]).unwrap();
+        assert!(changes.contains(&CoreChange::Stories));
+        assert_eq!(core.stories().unwrap().len(), 1);
+        signal::apply_for_test(&core, &account, vec![Update::ViewedElsewhere { targets: vec![story.remote_id.clone()] }]).unwrap();
+        assert!(core.stories().unwrap()[0].viewed);
+
+        // A call missed on every device shows in the conversation and counts as unread.
+        let conversation = ConversationKey::new(account.clone(), ALICE);
+        signal::apply_for_test(
+            &core,
+            &account,
+            vec![Update::CallEvent { conversation, call_id: 42, at_ms: 1000, video: true, incoming: true, outcome: Some(messenfeur_model::CallOutcome::Missed) }],
+        )
+        .unwrap();
+        let reference = ConversationRef { account_id: account.to_string(), remote_id: ALICE.into() };
+        let messages = core.messages(reference.clone(), None, 10).unwrap();
+        assert!(matches!(messages[0].content, MessageContent::Call { video: true, outcome: CallOutcomeRecord::Missed }));
+        assert_eq!(core.conversation(reference).unwrap().unwrap().unread_count, 1);
+    }
+
+    #[test]
+    fn call_signaling_reaches_the_app() {
+        use messenfeur_signal::proto::{CallMessage, call_message};
+        let (_core, account, _) = signal_core();
+        let signal = messenfeur_signal::CallSignal {
+            peer: ALICE.into(),
+            device: 2,
+            server_ms: 5,
+            message: CallMessage {
+                offer: Some(call_message::Offer { id: Some(7), r#type: Some(call_message::offer::Type::OfferVideoCall as i32), opaque: Some(vec![1, 2]) }),
+                ice_update: vec![call_message::IceUpdate { id: Some(7), opaque: Some(vec![3]) }, call_message::IceUpdate { id: Some(7), opaque: Some(vec![4]) }],
+                ..Default::default()
+            },
+        };
+        let records = crate::signal_features::call_records(&account, signal);
+        assert_eq!(records.len(), 2);
+        assert_eq!(records[0].kind, crate::CallSignalKind::Offer { video: true, opaque: vec![1, 2] });
+        assert_eq!(records[1].kind, crate::CallSignalKind::Ice { candidates: vec![vec![3], vec![4]] });
+        assert!(records.iter().all(|record| record.call_id == 7 && record.device == 2 && record.peer == ALICE));
     }
 
     #[test]

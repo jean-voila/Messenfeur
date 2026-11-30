@@ -545,6 +545,14 @@ impl MessenfeurCore {
     /// Leaves an Instagram group; it disappears from Messenfeur. Blocks on the network.
     pub fn leave_group(&self, reference: ConversationRef) -> CoreResult<()> {
         let key = crate::conversation_key(&reference)?;
+        if key.service() == Service::Signal {
+            self.signal_client(&reference.account_id)?
+                .edit_group(key.remote_id.clone(), messenfeur_signal::GroupChange::Leave)
+                .map_err(crate::signal::signal_error)?;
+            self.store().delete_conversation(&key)?;
+            self.notify(&[CoreChange::Inbox]);
+            return Ok(());
+        }
         self.instagram_client(&reference.account_id)?
             .call::<serde_json::Value>("group.leave", &serde_json::json!({ "thread": key.remote_id }))
             .map_err(instagram_error)?;
@@ -556,6 +564,10 @@ impl MessenfeurCore {
     /// Adds people found by search to an Instagram group. Blocks on the network.
     pub fn add_to_group(&self, reference: ConversationRef, contacts: Vec<ContactRecord>) -> CoreResult<()> {
         let key = crate::conversation_key(&reference)?;
+        if key.service() == Service::Signal {
+            let people = contacts.into_iter().map(|contact| contact.id).collect();
+            return self.signal_edit_group(reference, crate::GroupChangeRecord::Add { people });
+        }
         let people: Vec<&str> = contacts.iter().map(|contact| contact.profile_id.as_str()).collect();
         self.instagram_client(&reference.account_id)?
             .call::<serde_json::Value>("group.add", &serde_json::json!({ "thread": key.remote_id, "people": people }))
@@ -566,6 +578,9 @@ impl MessenfeurCore {
     /// Takes someone out of an Instagram group. Blocks on the network.
     pub fn remove_from_group(&self, reference: ConversationRef, participant_remote_id: String) -> CoreResult<()> {
         let key = crate::conversation_key(&reference)?;
+        if key.service() == Service::Signal {
+            return self.signal_edit_group(reference, crate::GroupChangeRecord::Remove { person: participant_remote_id });
+        }
         self.instagram_client(&reference.account_id)?
             .call::<serde_json::Value>("group.remove", &serde_json::json!({ "thread": key.remote_id, "person": participant_remote_id }))
             .map_err(instagram_error)?;
@@ -606,6 +621,14 @@ impl MessenfeurCore {
     /// Accepts a message request: the conversation joins the inbox. Blocks on the network.
     pub fn accept_request(&self, reference: ConversationRef) -> CoreResult<()> {
         let key = crate::conversation_key(&reference)?;
+        if key.service() == Service::Signal {
+            self.signal_client(&reference.account_id)?
+                .answer_request(key.remote_id.clone(), messenfeur_signal::RequestAnswer::Accept)
+                .map_err(crate::signal::signal_error)?;
+            self.store().accept_request(&key)?;
+            self.notify(&[CoreChange::Inbox, CoreChange::Conversation { reference }]);
+            return Ok(());
+        }
         let client = self.instagram_client(&reference.account_id)?;
         client
             .call::<serde_json::Value>("request.accept", &serde_json::json!({ "thread": key.remote_id, "otid": new_otid() }))
@@ -619,6 +642,14 @@ impl MessenfeurCore {
     /// Messenfeur. The sender is not told. Blocks on the network.
     pub fn decline_request(&self, reference: ConversationRef) -> CoreResult<()> {
         let key = crate::conversation_key(&reference)?;
+        if key.service() == Service::Signal {
+            self.signal_client(&reference.account_id)?
+                .answer_request(key.remote_id.clone(), messenfeur_signal::RequestAnswer::Delete)
+                .map_err(crate::signal::signal_error)?;
+            self.store().delete_conversation(&key)?;
+            self.notify(&[CoreChange::Inbox]);
+            return Ok(());
+        }
         let client = self.instagram_client(&reference.account_id)?;
         client
             .call::<serde_json::Value>("thread.delete", &serde_json::json!({ "thread": key.remote_id }))
@@ -631,6 +662,12 @@ impl MessenfeurCore {
     /// Renames a group. Blocks on the network.
     pub fn rename_group(&self, reference: ConversationRef, title: String) -> CoreResult<()> {
         let key = crate::conversation_key(&reference)?;
+        if key.service() == Service::Signal {
+            self.signal_edit_group(reference.clone(), crate::GroupChangeRecord::Title { title: title.clone() })?;
+            self.store().set_title(&key, Some(title.trim()).filter(|title| !title.is_empty()))?;
+            self.notify(&[CoreChange::Inbox, CoreChange::Conversation { reference }]);
+            return Ok(());
+        }
         let client = self.instagram_client(&reference.account_id)?;
         client
             .call::<serde_json::Value>("group.rename", &serde_json::json!({ "thread": key.remote_id, "title": title.trim() }))

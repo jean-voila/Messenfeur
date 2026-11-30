@@ -13,6 +13,7 @@ messenfeur-model.workspace = true
 rusqlite.workspace = true
 libsqlite3-sys.workspace = true
 thiserror.workspace = true
+serde_json.workspace = true
 zeroize.workspace = true
 
 [dev-dependencies]

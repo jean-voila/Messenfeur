@@ -11,8 +11,8 @@ use messenfeur_model::{
     MessageId, MessageState, Participant, Sender, Service,
 };
 use messenfeur_signal::{
-    AccountInfo, ConversationInfo, Event, MessageKey, Outgoing, OutgoingAttachment, Person, Quote, SignalClient,
-    SignalError, Update, group_of_remote_id,
+    AccountInfo, ConversationInfo, Event, HistoryProgress, MessageKey, Outgoing, OutgoingAttachment, Person, Quote,
+    RequestAnswer, STORY_PREFIX, SignalClient, SignalError, Update, group_of_remote_id,
 };
 use messenfeur_store::InsertOutcome;
 use std::collections::HashMap;
@@ -414,7 +414,12 @@ impl MessenfeurCore {
             return Err(CoreError::InvalidArgument { detail: "this service does not allow it".into() });
         }
         let client = self.signal_client(&reference.account_id)?;
-        client.set_expiration(key.remote_id.clone(), seconds).map_err(signal_error)?;
+        if group_of_remote_id(&key.remote_id).is_some() {
+            // A group's timer is one of its attributes, changed on the groups server.
+            client.edit_group(key.remote_id.clone(), messenfeur_signal::GroupChange::Timer(seconds)).map_err(signal_error)?;
+        } else {
+            client.set_expiration(key.remote_id.clone(), seconds).map_err(signal_error)?;
+        }
         self.store().set_disappearing(&key, seconds)?;
         self.notify(&[CoreChange::Conversation { reference }]);
         Ok(())
@@ -564,6 +569,26 @@ impl MessenfeurCore {
                     });
                 }
             }
+            MessageBody::Poll { question, options, multiple, .. } => {
+                let (question, options, multiple) = (question.clone(), options.clone(), *multiple);
+                let core = self.weak();
+                let thread = message.conversation.remote_id.clone();
+                let timestamp = message.sent_at_ms as u64;
+                std::thread::spawn(move || {
+                    let result = client.poll(thread, question, options, multiple, timestamp);
+                    let Some(core) = core.upgrade() else { return };
+                    let state = match &result {
+                        Ok(()) => MessageState::Sent,
+                        Err(error) => MessageState::Failed { reason: error.to_string() },
+                    };
+                    let _ = core.store().update_message_state(&message.id, &state);
+                    if let Err(error) = &result {
+                        core.signal_failed(&account, error);
+                    }
+                    core.notify(&[CoreChange::Inbox, CoreChange::Conversation { reference: (&message.conversation).into() }]);
+                });
+                return;
+            }
             _ => {
                 let _ = self.store().update_message_state(
                     &message.id,
@@ -572,7 +597,9 @@ impl MessenfeurCore {
                 return;
             }
         }
-        if let Some(reply) = message.reply_to.as_deref().and_then(MessageKey::parse) {
+        if let Some(story) = message.reply_to.as_deref().and_then(|reply| reply.strip_prefix(STORY_PREFIX)).and_then(MessageKey::parse) {
+            outgoing.story = Some(story);
+        } else if let Some(reply) = message.reply_to.as_deref().and_then(MessageKey::parse) {
             let text = self
                 .store()
                 .message_by_remote_id(&account, &reply.remote_id())
@@ -642,6 +669,7 @@ impl MessenfeurCore {
                 crate::diagnostics::report(&text);
                 Ok(vec![])
             }
+            Event::History(progress) => self.apply_signal_history(&account, progress),
             Event::Connected | Event::Synced | Event::Disconnected => Ok(vec![]),
         };
         match result {
@@ -665,8 +693,40 @@ impl MessenfeurCore {
                 ..existing
             })?;
             store.set_disappearing(&key, info.expire_secs)?;
+            // Someone the account does not know writes first: a message request, as in Signal.
+            if info.known {
+                if existing.request {
+                    store.accept_request(&key)?;
+                }
+            } else {
+                store.mark_request(&key)?;
+            }
         }
         Ok(vec![CoreChange::Inbox])
+    }
+
+    fn apply_signal_history(&self, account: &AccountId, progress: HistoryProgress) -> CoreResult<Vec<CoreChange>> {
+        use crate::HistoryStateRecord as State;
+        let account_id = account.to_string();
+        let state = match progress {
+            HistoryProgress::Waiting => State::Waiting,
+            HistoryProgress::Downloading => State::Downloading,
+            HistoryProgress::Imported { conversations, updates } => {
+                for info in &conversations {
+                    let key = ConversationKey::new(account.clone(), info.remote_id.clone());
+                    self.ensure_signal_conversation(&key, info.group)?;
+                    self.store().accept_request(&key)?;
+                }
+                self.apply_signal_conversations(account, conversations)?;
+                let messages = updates.iter().filter(|update| matches!(update, Update::Message { .. })).count() as u32;
+                self.apply_signal_updates_from(account, updates, true)?;
+                State::Importing { messages }
+            }
+            HistoryProgress::Done { messages } => State::Done { messages },
+            HistoryProgress::Skipped => State::Skipped,
+            HistoryProgress::Failed(detail) => State::Failed { detail },
+        };
+        Ok(vec![CoreChange::Inbox, CoreChange::History { account_id, state }])
     }
 
     fn ensure_signal_conversation(&self, key: &ConversationKey, group: bool) -> CoreResult<()> {
@@ -693,7 +753,14 @@ impl MessenfeurCore {
     }
 
     fn apply_signal_updates(&self, account: &AccountId, updates: Vec<Update>, _live: bool) -> CoreResult<Vec<CoreChange>> {
+        self.apply_signal_updates_from(account, updates, false)
+    }
+
+    /// Applies updates; `history` for messages imported from the archive of the account's
+    /// phone, which neither count as unread nor notify.
+    fn apply_signal_updates_from(&self, account: &AccountId, updates: Vec<Update>, history: bool) -> CoreResult<Vec<CoreChange>> {
         let mut changes = vec![CoreChange::Inbox];
+        let mut stories = false;
         let mut touched: Vec<ConversationKey> = Vec::new();
         let mut incoming: Vec<ConversationKey> = Vec::new();
         let mut typing = Vec::new();
@@ -705,7 +772,7 @@ impl MessenfeurCore {
                     let store = self.store();
                     match store.insert_message(&message)? {
                         InsertOutcome::Inserted => {
-                            if message.sender != Sender::Me {
+                            if message.sender != Sender::Me && !history {
                                 store.increment_unread(&key)?;
                                 if !incoming.contains(&key) {
                                     incoming.push(key.clone());
@@ -773,7 +840,64 @@ impl MessenfeurCore {
                     touched.push(conversation);
                 }
                 Update::GroupChanged { .. } => {}
+                Update::PollVote { target, voter, options, vote_count, .. } => {
+                    let store = self.store();
+                    if let Some(message) = store.message_by_remote_id(account, &target)? {
+                        if store.set_poll_vote(&message.id, &voter, &options, vote_count)? {
+                            touched.push(message.conversation);
+                        }
+                    }
+                }
+                Update::PollEnded { target, .. } => {
+                    let store = self.store();
+                    if let Some(message) = store.message_by_remote_id(account, &target)? {
+                        if let MessageBody::Poll { question, options, multiple, .. } = message.body {
+                            store.set_body(&message.id, &MessageBody::Poll { question, options, multiple, ended: true })?;
+                            touched.push(message.conversation);
+                        }
+                    }
+                }
+                Update::Story(story) => {
+                    self.store().upsert_story(&story)?;
+                    stories = true;
+                }
+                Update::ViewedElsewhere { targets } => {
+                    let store = self.store();
+                    for target in targets {
+                        stories |= store.set_story_viewed(account, &target)?;
+                    }
+                }
+                Update::CallSignal(signal) => {
+                    for record in crate::signal_features::call_records(account, signal) {
+                        changes.push(CoreChange::Call { signal: record });
+                    }
+                }
+                Update::CallEvent { conversation, call_id, at_ms, video, incoming, outcome } => match outcome {
+                    Some(outcome) => {
+                        let peer = conversation.remote_id.clone();
+                        for change in self.store_call(account, &peer, call_id, at_ms, video, incoming, outcome)? {
+                            if !changes.contains(&change) {
+                                changes.push(change);
+                            }
+                        }
+                    }
+                    None => {
+                        let _ = self.store().delete_message(&MessageId(format!("signal:call:{call_id}")));
+                        touched.push(conversation);
+                    }
+                },
+                Update::RequestAnswered { conversation, answer } => {
+                    let store = self.store();
+                    match answer {
+                        RequestAnswer::Accept => store.accept_request(&conversation)?,
+                        RequestAnswer::Delete | RequestAnswer::BlockAndDelete => store.delete_conversation(&conversation)?,
+                        RequestAnswer::Block => {}
+                    }
+                }
             }
+        }
+        if stories {
+            changes.push(CoreChange::Stories);
         }
         touched.dedup();
         for key in &touched {
@@ -783,7 +907,7 @@ impl MessenfeurCore {
                 changes.push(change);
             }
         }
-        for key in incoming {
+        for key in incoming.into_iter().filter(|_| !history) {
             let muted = self.store().conversation(&key)?.is_some_and(|conversation| conversation.muted);
             if !muted {
                 changes.push(CoreChange::Incoming { reference: (&key).into() });

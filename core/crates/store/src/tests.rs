@@ -445,3 +445,128 @@ fn waveforms_survive_updates_and_go_with_their_message() {
     store.delete_message(&id).unwrap();
     assert!(store.waveforms(&id).unwrap().is_empty());
 }
+
+#[test]
+fn polls_keep_each_voters_latest_vote() {
+    let store = Store::open_in_memory(&KEY).unwrap();
+    let signal = account(Service::Signal, "me");
+    store.upsert_account(&signal, 1).unwrap();
+    let chat = conversation(&signal, "group", "Group", 10);
+    store.upsert_conversation(&chat).unwrap();
+    let mut poll = text(&chat.key, "poll", Some("a:1"), 100, "", MessageState::Received);
+    poll.body = MessageBody::Poll { question: "Lunch?".into(), options: vec!["Pizza".into(), "Ramen".into()], multiple: false, ended: false };
+    store.insert_message(&poll).unwrap();
+    let id = MessageId("poll".into());
+    assert_eq!(store.message(&id).unwrap().unwrap().body, poll.body);
+
+    assert!(store.set_poll_vote(&id, &Sender::Participant("b".into()), &[0], 1).unwrap());
+    assert!(store.set_poll_vote(&id, &Sender::Me, &[1], 1).unwrap());
+    assert!(store.set_poll_vote(&id, &Sender::Participant("b".into()), &[1], 2).unwrap());
+    // An older vote arriving late changes nothing.
+    assert!(!store.set_poll_vote(&id, &Sender::Participant("b".into()), &[0], 1).unwrap());
+    assert_eq!(
+        store.poll_votes(&id).unwrap(),
+        vec![(Sender::Participant("b".into()), vec![1], 2), (Sender::Me, vec![1], 1)]
+    );
+    store.set_poll_vote(&id, &Sender::Me, &[], 2).unwrap();
+    assert_eq!(store.poll_votes(&id).unwrap()[1], (Sender::Me, vec![], 2));
+
+    let MessageBody::Poll { question, options, multiple, .. } = poll.body.clone() else { unreachable!() };
+    store.set_body(&id, &MessageBody::Poll { question, options, multiple, ended: true }).unwrap();
+    assert!(matches!(store.message(&id).unwrap().unwrap().body, MessageBody::Poll { ended: true, .. }));
+}
+
+#[test]
+fn calls_and_payments_round_trip() {
+    use messenfeur_model::{CallOutcome, PaymentKind};
+    let store = Store::open_in_memory(&KEY).unwrap();
+    let signal = account(Service::Signal, "me");
+    store.upsert_account(&signal, 1).unwrap();
+    let chat = conversation(&signal, "alice", "Alice", 10);
+    store.upsert_conversation(&chat).unwrap();
+    for (id, body) in [
+        ("call", MessageBody::Call { video: true, outcome: CallOutcome::Missed }),
+        ("pay", MessageBody::Payment { kind: PaymentKind::Payment, note: Some("Rent".into()) }),
+        ("ask", MessageBody::Payment { kind: PaymentKind::ActivationRequest, note: None }),
+    ] {
+        let mut message = text(&chat.key, id, Some(id), 100, "", MessageState::Received);
+        message.body = body.clone();
+        store.insert_message(&message).unwrap();
+        assert_eq!(store.message(&MessageId(id.into())).unwrap().unwrap().body, body);
+    }
+}
+
+#[test]
+fn stories_last_a_day() {
+    use messenfeur_model::{Story, StoryContent, TextStyle, STORY_LIFESPAN_MS};
+    let store = Store::open_in_memory(&KEY).unwrap();
+    let signal = account(Service::Signal, "me");
+    store.upsert_account(&signal, 1).unwrap();
+    let text_story = Story {
+        account: signal.id.clone(),
+        remote_id: "a:1000".into(),
+        author: Sender::Participant("a".into()),
+        sent_at_ms: 1000,
+        group: None,
+        content: StoryContent::Text {
+            text: "Hello".into(),
+            foreground: Some(0xFFFFFFFF),
+            background: vec![0xFF112233, 0xFF445566],
+            angle: 90,
+            style: TextStyle::Serif,
+        },
+        allows_replies: true,
+        viewed: false,
+    };
+    let media_story = Story {
+        remote_id: "b:2000".into(),
+        author: Sender::Me,
+        sent_at_ms: 2000,
+        group: Some("group:ab".into()),
+        content: StoryContent::Media(Attachment {
+            kind: ContentKind::Photo,
+            mime_type: "image/jpeg".into(),
+            file_name: None,
+            size_bytes: Some(10),
+            width: Some(4),
+            height: Some(5),
+            duration_ms: None,
+            local_uri: None,
+            remote_ref: Some("signal-attachment:x".into()),
+            preview_ref: None,
+        }),
+        allows_replies: false,
+        ..text_story.clone()
+    };
+    store.upsert_story(&text_story).unwrap();
+    store.upsert_story(&media_story).unwrap();
+    assert_eq!(store.stories(&signal.id, 3000).unwrap(), vec![media_story.clone(), text_story.clone()]);
+    assert!(store.set_story_viewed(&signal.id, "a:1000").unwrap());
+    assert!(!store.set_story_viewed(&signal.id, "a:1000").unwrap());
+    // Seen stays seen when the story is described again.
+    store.upsert_story(&text_story).unwrap();
+    assert!(store.story(&signal.id, "a:1000").unwrap().unwrap().viewed);
+    assert_eq!(store.stories(&signal.id, 1000 + STORY_LIFESPAN_MS).unwrap().len(), 1);
+    assert_eq!(store.delete_old_stories(1000 + STORY_LIFESPAN_MS).unwrap(), 1);
+    assert!(store.delete_story(&signal.id, "b:2000").unwrap());
+}
+
+#[test]
+fn requests_stay_accepted_and_never_cover_conversations_the_account_wrote_in() {
+    let store = Store::open_in_memory(&KEY).unwrap();
+    let signal = account(Service::Signal, "me");
+    store.upsert_account(&signal, 1).unwrap();
+    let stranger = conversation(&signal, "stranger", "Stranger", 10);
+    store.upsert_conversation(&stranger).unwrap();
+    store.insert_message(&text(&stranger.key, "hi", Some("s:1"), 100, "Hi", MessageState::Received)).unwrap();
+    assert!(store.mark_request(&stranger.key).unwrap());
+    assert!(store.conversation(&stranger.key).unwrap().unwrap().request);
+    store.accept_request(&stranger.key).unwrap();
+    assert!(!store.mark_request(&stranger.key).unwrap());
+    assert!(!store.conversation(&stranger.key).unwrap().unwrap().request);
+
+    let friend = conversation(&signal, "friend", "Friend", 10);
+    store.upsert_conversation(&friend).unwrap();
+    store.insert_message(&text(&friend.key, "out", Some("me:2"), 100, "Hello", MessageState::Sent)).unwrap();
+    assert!(!store.mark_request(&friend.key).unwrap());
+}

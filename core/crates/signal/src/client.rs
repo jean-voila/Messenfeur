@@ -8,7 +8,11 @@ use crate::ids::{
     AVATAR_PREFIX, GROUP_AVATAR_PREFIX, GroupId, MessageKey, group_id_of, group_of_remote_id, pointer_of_ref,
 };
 use crate::mapping::{Local, Update, updates_from_content};
-use crate::{AccountInfo, ConversationInfo, Event, EventHandler, Outgoing, Person, SignalError};
+use crate::mapping::RequestAnswer;
+use crate::{
+    AccountInfo, ConversationInfo, Event, EventHandler, GroupChange, GroupDetails, GroupMember, HistoryProgress,
+    Outgoing, OutgoingStory, Person, SignalError, TurnRelay,
+};
 use futures::channel::oneshot as future_oneshot;
 use futures::{StreamExt, future};
 use messenfeur_model::AccountId;
@@ -17,12 +21,12 @@ use presage::libsignal_service::configuration::SignalServers;
 use presage::libsignal_service::content::ContentBody;
 use presage::libsignal_service::prelude::{ProfileKey, Uuid};
 use presage::libsignal_service::proto::{
-    DataMessage, EditMessage, GroupContextV2, ReceiptMessage, SyncMessage, TypingMessage, data_message,
-    receipt_message, sync_message, typing_message,
+    CallMessage, DataMessage, EditMessage, GroupContextV2, ReceiptMessage, StoryMessage, SyncMessage, TextAttachment,
+    TypingMessage, data_message, receipt_message, story_message, sync_message, text_attachment, typing_message,
 };
 use presage::libsignal_service::protocol::{Aci, ServiceId};
 use presage::libsignal_service::sender::AttachmentSpec;
-use presage::manager::{Confirmation, Registered, RegistrationOptions};
+use presage::manager::{Confirmation, GroupEdit, Registered, RegistrationOptions};
 use presage::model::identity::OnNewIdentity;
 use presage::model::messages::Received;
 use presage::store::{ContentsStore, Store};
@@ -66,6 +70,21 @@ enum Command {
     Contacts(Reply<Vec<Person>>),
     SetBlocked { thread: String, blocked: bool, reply: Reply<()> },
     Unlink(Reply<()>),
+    Poll { thread: String, question: String, options: Vec<String>, multiple: bool, timestamp: u64, reply: Reply<()> },
+    Vote { thread: String, target: MessageKey, options: Vec<u32>, vote_count: u32, reply: Reply<()> },
+    EndPoll { thread: String, sent_at: u64, reply: Reply<()> },
+    AnswerRequest { thread: String, answer: RequestAnswer, reply: Reply<()> },
+    FindByPhone { number: String, reply: Reply<Option<Person>> },
+    FindByUsername { username: String, reply: Reply<Option<Person>> },
+    CreateGroup { title: String, members: Vec<String>, avatar: Option<Vec<u8>>, timer: u32, reply: Reply<String> },
+    EditGroup { thread: String, change: GroupChange, reply: Reply<()> },
+    Group { thread: String, reply: Reply<GroupDetails> },
+    SendStory { story: OutgoingStory, timestamp: u64, reply: Reply<()> },
+    StoryViewed { author: String, sent_at: u64 },
+    CallSend { peer: String, device: Option<u32>, message: CallMessage, reply: Reply<()> },
+    CallIdentities { peer: String, reply: Reply<(Vec<u8>, Option<Vec<u8>>)> },
+    CallRelays(Reply<Vec<TurnRelay>>),
+    CallEvent { peer: String, call_id: u64, at_ms: u64, video: bool, incoming: bool, answered: bool },
 }
 
 /// A Signal account, or the sign-in of a new one.
@@ -220,6 +239,78 @@ impl SignalClient {
     pub fn unlink(&self) -> Result<(), SignalError> {
         self.ask(COMMAND_TIMEOUT, Command::Unlink)
     }
+
+    pub fn poll(&self, thread: String, question: String, options: Vec<String>, multiple: bool, timestamp: u64) -> Result<(), SignalError> {
+        self.ask(COMMAND_TIMEOUT, |reply| Command::Poll { thread, question, options, multiple, timestamp, reply })
+    }
+
+    /// Votes on a poll; `vote_count` grows with each of the account's votes on it.
+    pub fn vote(&self, thread: String, target: MessageKey, options: Vec<u32>, vote_count: u32) -> Result<(), SignalError> {
+        self.ask(COMMAND_TIMEOUT, |reply| Command::Vote { thread, target, options, vote_count, reply })
+    }
+
+    /// Closes one of the account's polls.
+    pub fn end_poll(&self, thread: String, sent_at: u64) -> Result<(), SignalError> {
+        self.ask(COMMAND_TIMEOUT, |reply| Command::EndPoll { thread, sent_at, reply })
+    }
+
+    /// Accepts, deletes or blocks a message request, and tells the account's other devices.
+    pub fn answer_request(&self, thread: String, answer: RequestAnswer) -> Result<(), SignalError> {
+        self.ask(COMMAND_TIMEOUT, |reply| Command::AnswerRequest { thread, answer, reply })
+    }
+
+    /// Finds the Signal account of a phone number (E.164), through Signal's private contact
+    /// discovery.
+    pub fn find_by_phone(&self, number: String) -> Result<Option<Person>, SignalError> {
+        self.ask(COMMAND_TIMEOUT, |reply| Command::FindByPhone { number, reply })
+    }
+
+    /// Finds the Signal account of a username (`name.01`).
+    pub fn find_by_username(&self, username: String) -> Result<Option<Person>, SignalError> {
+        self.ask(COMMAND_TIMEOUT, |reply| Command::FindByUsername { username, reply })
+    }
+
+    /// Creates a group; returns its conversation remote id.
+    pub fn create_group(&self, title: String, members: Vec<String>, avatar: Option<Vec<u8>>, timer: u32) -> Result<String, SignalError> {
+        self.ask(TRANSFER_TIMEOUT, |reply| Command::CreateGroup { title, members, avatar, timer, reply })
+    }
+
+    pub fn edit_group(&self, thread: String, change: GroupChange) -> Result<(), SignalError> {
+        self.ask(TRANSFER_TIMEOUT, |reply| Command::EditGroup { thread, change, reply })
+    }
+
+    pub fn group(&self, thread: String) -> Result<GroupDetails, SignalError> {
+        self.ask(COMMAND_TIMEOUT, |reply| Command::Group { thread, reply })
+    }
+
+    /// Posts a story to the account's connections (its contacts).
+    pub fn send_story(&self, story: OutgoingStory, timestamp: u64) -> Result<(), SignalError> {
+        self.ask(TRANSFER_TIMEOUT, |reply| Command::SendStory { story, timestamp, reply })
+    }
+
+    pub fn story_viewed(&self, author: String, sent_at: u64) {
+        self.tell(Command::StoryViewed { author, sent_at });
+    }
+
+    /// Sends call signaling to a person, to one of their devices or all of them.
+    pub fn call_send(&self, peer: String, device: Option<u32>, message: CallMessage) -> Result<(), SignalError> {
+        self.ask(COMMAND_TIMEOUT, |reply| Command::CallSend { peer, device, message, reply })
+    }
+
+    /// The account's identity key and the person's, which calls are bound to.
+    pub fn call_identities(&self, peer: String) -> Result<(Vec<u8>, Option<Vec<u8>>), SignalError> {
+        self.ask(COMMAND_TIMEOUT, |reply| Command::CallIdentities { peer, reply })
+    }
+
+    /// Relays for calls.
+    pub fn call_relays(&self) -> Result<Vec<TurnRelay>, SignalError> {
+        self.ask(COMMAND_TIMEOUT, Command::CallRelays)
+    }
+
+    /// Tells the account's other devices how a call ended, for their call history.
+    pub fn call_event(&self, peer: String, call_id: u64, at_ms: u64, video: bool, incoming: bool, answered: bool) {
+        self.tell(Command::CallEvent { peer, call_id, at_ms, video, incoming, answered });
+    }
 }
 
 /// What the account's thread keeps between commands.
@@ -240,6 +331,8 @@ struct State {
     groups: HashMap<GroupId, [u8; 32]>,
     /// Profiles fetched during this session (one attempt each).
     fetched_profiles: HashSet<Uuid>,
+    /// The one-time key of a link that came with the message history, until it is fetched.
+    history_key: Option<[u8; 32]>,
     events: EventHandler,
 }
 
@@ -260,6 +353,7 @@ async fn run(store: SqliteStore, mut commands: mpsc::UnboundedReceiver<Command>,
         described: HashSet::new(),
         groups: HashMap::new(),
         fetched_profiles: HashSet::new(),
+        history_key: None,
         events,
     }));
     while let Some(command) = commands.recv().await {
@@ -371,6 +465,10 @@ fn handle(state: &Shared, command: Command) {
             }
             describe(state, known, false);
             start_receiving(state);
+            let history_key = state.borrow_mut().history_key.take();
+            if let Some(key) = history_key {
+                fetch_history(state, key);
+            }
         }
         Command::Reconnect => {
             if let Some(restart) = state.borrow_mut().restart.take() {
@@ -484,6 +582,192 @@ fn handle(state: &Shared, command: Command) {
                 store.set_blocked(&presage_thread, blocked).await.map_err(|error| SignalError::Other(error.to_string()))
             });
         }
+        Command::Poll { thread, question, options, multiple, timestamp, reply } => {
+            let shared = Rc::clone(state);
+            spawn_reply(reply, async move {
+                let message = DataMessage {
+                    poll_create: Some(data_message::PollCreate { question: Some(question), allow_multiple: Some(multiple), options }),
+                    required_protocol_version: Some(data_message::ProtocolVersion::Polls as u32),
+                    ..Default::default()
+                };
+                send_data(&shared, &thread, message, timestamp).await
+            });
+        }
+        Command::Vote { thread, target, options, vote_count, reply } => {
+            let shared = Rc::clone(state);
+            spawn_reply(reply, async move {
+                let author = Uuid::parse_str(&target.author).map_err(|_| SignalError::InvalidArgument("poll".into()))?;
+                let message = DataMessage {
+                    poll_vote: Some(data_message::PollVote {
+                        target_author_aci_binary: Some(author.as_bytes().to_vec()),
+                        target_sent_timestamp: Some(target.sent_at),
+                        option_indexes: options,
+                        vote_count: Some(vote_count),
+                    }),
+                    ..Default::default()
+                };
+                send_data(&shared, &thread, message, now_ms()).await
+            });
+        }
+        Command::EndPoll { thread, sent_at, reply } => {
+            let shared = Rc::clone(state);
+            spawn_reply(reply, async move {
+                let message = DataMessage {
+                    poll_terminate: Some(data_message::PollTerminate { target_sent_timestamp: Some(sent_at) }),
+                    ..Default::default()
+                };
+                send_data(&shared, &thread, message, now_ms()).await
+            });
+        }
+        Command::AnswerRequest { thread, answer, reply } => {
+            let shared = Rc::clone(state);
+            spawn_reply(reply, async move { answer_request(&shared, &thread, answer).await });
+        }
+        Command::FindByPhone { number, reply } => {
+            let shared = Rc::clone(state);
+            spawn_reply(reply, async move {
+                let mut manager = manager_of(&shared)?;
+                let number = presage::libsignal_service::prelude::phonenumber::parse(None, &number)
+                    .map_err(|_| SignalError::InvalidArgument("phone number".into()))?;
+                let found = manager.discover_contacts_by_phone_number([number.clone()]).await.map_err(SignalError::from_presage)?;
+                let Some(ServiceId::Aci(aci)) = found.into_iter().find_map(|(_, id)| id) else { return Ok(None) };
+                let mut person = person(&shared, Uuid::from(aci), true).await;
+                person.phone_number.get_or_insert_with(|| {
+                    number.format().mode(presage::libsignal_service::prelude::phonenumber::Mode::E164).to_string()
+                });
+                Ok(Some(person))
+            });
+        }
+        Command::FindByUsername { username, reply } => {
+            let shared = Rc::clone(state);
+            spawn_reply(reply, async move {
+                let mut manager = manager_of(&shared)?;
+                let name = username.trim().trim_start_matches('@').to_owned();
+                let found = manager.lookup_username(&name).await.map_err(|error| match error {
+                    presage::Error::InvalidUsername(_) => SignalError::InvalidArgument("username".into()),
+                    other => SignalError::from_presage(other),
+                })?;
+                Ok(match found {
+                    Some(aci) => Some(person(&shared, Uuid::from(aci), true).await),
+                    None => None,
+                })
+            });
+        }
+        Command::CreateGroup { title, members, avatar, timer, reply } => {
+            let shared = Rc::clone(state);
+            spawn_reply(reply, async move {
+                let mut manager = manager_of(&shared)?;
+                let members: Vec<Aci> =
+                    members.iter().filter_map(|member| Uuid::parse_str(member).ok()).map(Aci::from).collect();
+                let key = manager.create_group(title.trim(), &members, avatar, timer).await.map_err(SignalError::from_presage)?;
+                let group = group_id_of(&key).ok_or_else(|| SignalError::Other("group key".into()))?;
+                shared.borrow_mut().groups.insert(group, key);
+                let remote_id = crate::ids::thread_remote_id(Some(&group), "");
+                let infos = describe_now(&shared, std::slice::from_ref(&remote_id), true).await;
+                emit(&shared, Event::Conversations(infos));
+                Ok(remote_id)
+            });
+        }
+        Command::EditGroup { thread, change, reply } => {
+            let shared = Rc::clone(state);
+            spawn_reply(reply, async move {
+                let group = group_of_remote_id(&thread).ok_or_else(|| SignalError::InvalidArgument("group".into()))?;
+                let key = master_key(&shared, &group).await.ok_or_else(|| SignalError::NotFound("group".into()))?;
+                let aci = |text: &str| Uuid::parse_str(text).map(Aci::from).map_err(|_| SignalError::InvalidArgument("member".into()));
+                let edit = match change {
+                    GroupChange::Title(title) => GroupEdit::Title(title),
+                    GroupChange::Description(text) => GroupEdit::Description(text),
+                    GroupChange::Avatar(bytes) => GroupEdit::Avatar(bytes),
+                    GroupChange::Add(members) => GroupEdit::AddMembers(members.iter().map(|member| aci(member)).collect::<Result<_, _>>()?),
+                    GroupChange::Remove(member) => GroupEdit::RemoveMember(aci(&member)?),
+                    GroupChange::Admin(member, admin) => GroupEdit::SetAdmin(aci(&member)?, admin),
+                    GroupChange::Timer(seconds) => GroupEdit::Timer(seconds),
+                    GroupChange::Leave => GroupEdit::Leave,
+                    GroupChange::AcceptInvitation => GroupEdit::AcceptInvitation,
+                    GroupChange::DeclineInvitation => GroupEdit::DeclineInvitation,
+                };
+                let mut manager = manager_of(&shared)?;
+                manager.edit_group(key, edit).await.map_err(SignalError::from_presage)?;
+                let infos = describe_now(&shared, std::slice::from_ref(&thread), true).await;
+                if !infos.is_empty() {
+                    emit(&shared, Event::Conversations(infos));
+                }
+                Ok(())
+            });
+        }
+        Command::Group { thread, reply } => {
+            let shared = Rc::clone(state);
+            spawn_reply(reply, async move { group_details(&shared, &thread).await });
+        }
+        Command::SendStory { story, timestamp, reply } => {
+            let shared = Rc::clone(state);
+            spawn_reply(reply, async move { send_story(&shared, story, timestamp).await });
+        }
+        Command::StoryViewed { author, sent_at } => {
+            let shared = Rc::clone(state);
+            tokio::task::spawn_local(async move {
+                let (Ok(uuid), Ok(mut manager)) = (Uuid::parse_str(&author), manager_of(&shared)) else { return };
+                if let Err(error) = manager.mark_story_viewed(Aci::from(uuid), sent_at).await {
+                    report(&shared, format!("story view not sent: {error}"));
+                }
+            });
+        }
+        Command::CallSend { peer, device, mut message, reply } => {
+            let shared = Rc::clone(state);
+            spawn_reply(reply, async move {
+                let uuid = Uuid::parse_str(&peer).map_err(|_| SignalError::InvalidArgument("person".into()))?;
+                message.destination_device_id = device;
+                let mut manager = manager_of(&shared)?;
+                manager
+                    .send_message(ServiceId::Aci(Aci::from(uuid)), ContentBody::CallMessage(message), now_ms())
+                    .await
+                    .map(|_| ())
+                    .map_err(SignalError::from_presage)
+            });
+        }
+        Command::CallIdentities { peer, reply } => {
+            let shared = Rc::clone(state);
+            spawn_reply(reply, async move {
+                let uuid = Uuid::parse_str(&peer).map_err(|_| SignalError::InvalidArgument("person".into()))?;
+                let manager = manager_of(&shared)?;
+                let own = manager.own_identity_key().await.map_err(SignalError::from_presage)?;
+                let theirs = manager.peer_identity_key(Aci::from(uuid)).await.map_err(SignalError::from_presage)?;
+                Ok((own, theirs))
+            });
+        }
+        Command::CallRelays(reply) => {
+            let shared = Rc::clone(state);
+            spawn_reply(reply, async move {
+                let manager = manager_of(&shared)?;
+                let relays = manager.calling_relays().await.map_err(SignalError::from_presage)?;
+                Ok(relays
+                    .into_iter()
+                    .map(|relay| {
+                        let mut urls = relay.urls_with_ips;
+                        urls.extend(relay.urls);
+                        TurnRelay { urls, username: relay.username, password: relay.password }
+                    })
+                    .collect())
+            });
+        }
+        Command::CallEvent { peer, call_id, at_ms, video, incoming, answered } => {
+            let shared = Rc::clone(state);
+            tokio::task::spawn_local(async move {
+                let (Ok(uuid), Ok(mut manager)) = (Uuid::parse_str(&peer), manager_of(&shared)) else { return };
+                use sync_message::call_event::{Direction, Event as CallEvent, Type};
+                let event = sync_message::CallEvent {
+                    conversation_id: Some(uuid.as_bytes().to_vec()),
+                    call_id: Some(call_id),
+                    timestamp: Some(at_ms),
+                    r#type: Some(if video { Type::VideoCall } else { Type::AudioCall } as i32),
+                    direction: Some(if incoming { Direction::Incoming } else { Direction::Outgoing } as i32),
+                    event: Some(if answered { CallEvent::Accepted } else { CallEvent::NotAccepted } as i32),
+                };
+                if let Err(error) = manager.send_call_event(event).await {
+                    report(&shared, format!("call history not synced: {error}"));
+                }
+            });
+        }
         Command::Unlink(reply) => {
             let shared = Rc::clone(state);
             spawn_reply(reply, async move {
@@ -529,7 +813,10 @@ fn start_link(state: &Shared, device_name: String, url: Reply<String>) {
             Manager::link_secondary_device(store, SignalServers::Production, device_name, provisioning),
             async move {
                 match wait_url.await {
-                    Ok(link) => {
+                    Ok(mut link) => {
+                        // Tells the phone this device can receive the message history, as
+                        // Signal Desktop does; the person chooses on the phone.
+                        link.query_pairs_mut().append_pair("capabilities", "backup5");
                         let _ = url_reply.send(Ok(link.to_string()));
                     }
                     Err(_) => {
@@ -542,7 +829,10 @@ fn start_link(state: &Shared, device_name: String, url: Reply<String>) {
         let outcome = match linked {
             Ok(mut manager) => {
                 let info = account_with_name(&mut manager).await;
-                shared.borrow_mut().manager = Some(manager);
+                let history_key = manager.registration_data().ephemeral_backup_key();
+                let mut state = shared.borrow_mut();
+                state.history_key = history_key;
+                state.manager = Some(manager);
                 Ok(info)
             }
             Err(error) => Err(SignalError::from_presage(error)),
@@ -556,6 +846,62 @@ fn start_link(state: &Shared, device_name: String, url: Reply<String>) {
         }
     });
     state.borrow_mut().link_task = Some(task);
+}
+
+/// Waits for the phone to upload the message history (up to an hour), then imports it.
+fn fetch_history(state: &Shared, key: [u8; 32]) {
+    let shared = Rc::clone(state);
+    tokio::task::spawn_local(async move {
+        emit(&shared, Event::History(HistoryProgress::Waiting));
+        let Ok(manager) = manager_of(&shared) else { return };
+        let deadline = std::time::Instant::now() + Duration::from_secs(60 * 60);
+        let (cdn, archive_key) = loop {
+            match manager.transfer_archive(300).await {
+                Ok(presage::manager::TransferArchive::Ready { cdn, key }) => break (cdn, key),
+                Ok(presage::manager::TransferArchive::Relink | presage::manager::TransferArchive::NoUpload) => {
+                    emit(&shared, Event::History(HistoryProgress::Skipped));
+                    return;
+                }
+                Ok(presage::manager::TransferArchive::Waiting) if std::time::Instant::now() < deadline => {}
+                Ok(presage::manager::TransferArchive::Waiting) => {
+                    emit(&shared, Event::History(HistoryProgress::Skipped));
+                    return;
+                }
+                Err(error) => {
+                    if std::time::Instant::now() >= deadline {
+                        emit(&shared, Event::History(HistoryProgress::Failed(error.to_string())));
+                        return;
+                    }
+                    tokio::time::sleep(Duration::from_secs(10)).await;
+                }
+            }
+        };
+        emit(&shared, Event::History(HistoryProgress::Downloading));
+        let bytes = match manager.download_transfer_archive(cdn, &archive_key).await {
+            Ok(bytes) => bytes,
+            Err(error) => {
+                emit(&shared, Event::History(HistoryProgress::Failed(error.to_string())));
+                return;
+            }
+        };
+        let Some(account) = shared.borrow().account.clone() else { return };
+        let local = Local { account, aci: account_info(&manager).aci };
+        match crate::history::read_archive(&bytes, key, &local).await {
+            Ok(history) => {
+                let messages = history.messages;
+                // Conversations first so messages land in described conversations; in batches.
+                let mut updates = history.updates;
+                emit(&shared, Event::History(HistoryProgress::Imported { conversations: history.conversations, updates: Vec::new() }));
+                while !updates.is_empty() {
+                    let rest = updates.split_off(updates.len().min(500));
+                    emit(&shared, Event::History(HistoryProgress::Imported { conversations: Vec::new(), updates }));
+                    updates = rest;
+                }
+                emit(&shared, Event::History(HistoryProgress::Done { messages }));
+            }
+            Err(error) => emit(&shared, Event::History(HistoryProgress::Failed(error.to_string()))),
+        }
+    });
 }
 
 fn report(state: &Shared, message: String) {
@@ -701,7 +1047,17 @@ async fn describe_contact(state: &Shared, thread: &str, fetch: bool) -> Option<C
         .flatten()
         .map(|contact| contact.expire_timer)
         .unwrap_or_default();
-    Some(ConversationInfo { remote_id: thread.to_owned(), group: false, title: None, participants: vec![person], expire_secs: expire })
+    let own = state.borrow().manager.as_ref().map(|manager| Uuid::from(manager.registration_data().service_ids.aci));
+    // A contact, or the account itself, is known; anyone else starts with a message request.
+    let known = Some(uuid) == own || store.contact_by_id(&ServiceId::Aci(Aci::from(uuid))).await.ok().flatten().is_some();
+    Some(ConversationInfo {
+        remote_id: thread.to_owned(),
+        group: false,
+        title: None,
+        participants: vec![person],
+        expire_secs: expire,
+        known,
+    })
 }
 
 async fn describe_group(state: &Shared, thread: &str, group: GroupId, fetch: bool) -> Option<ConversationInfo> {
@@ -724,6 +1080,8 @@ async fn describe_group(state: &Shared, thread: &str, group: GroupId, fetch: boo
         title: Some(stored.title.clone()).filter(|title| !title.trim().is_empty()),
         participants,
         expire_secs: stored.disappearing_messages_timer.as_ref().map(|timer| timer.duration).unwrap_or_default(),
+        // An invitation the account has not answered is a request.
+        known: own.is_none_or(|own| !stored.pending_members.iter().any(|pending| pending.uuid == own)),
     })
 }
 
@@ -864,14 +1222,179 @@ async fn send(state: &Shared, thread: &str, outgoing: Outgoing, timestamp: u64) 
         r#type: Some(data_message::quote::Type::Normal as i32),
         ..Default::default()
     });
+    let story_context = outgoing.story.map(|story| data_message::StoryContext {
+        author_aci: Some(story.author.clone()),
+        author_aci_binary: Uuid::parse_str(&story.author).ok().map(|uuid| uuid.as_bytes().to_vec()),
+        sent_timestamp: Some(story.sent_at),
+    });
     let message = DataMessage {
         body: outgoing.text.filter(|text| !text.is_empty()),
         attachments,
         quote,
         is_view_once: Some(outgoing.view_once).filter(|once| *once),
+        story_context,
         ..Default::default()
     };
     send_data(state, thread, message, timestamp).await
+}
+
+async fn answer_request(state: &Shared, thread: &str, answer: RequestAnswer) -> Result<(), SignalError> {
+    let target = resolve(state, thread).await?;
+    let mut manager = manager_of(state)?;
+    let own = ServiceId::Aci(manager.registration_data().service_ids.aci());
+    use sync_message::message_request_response::Type;
+    let kind = match answer {
+        RequestAnswer::Accept => Type::Accept,
+        RequestAnswer::Delete => Type::Delete,
+        RequestAnswer::Block => Type::Block,
+        RequestAnswer::BlockAndDelete => Type::BlockAndDelete,
+    };
+    let response = match &target {
+        Target::Contact(service_id) => sync_message::MessageRequestResponse {
+            thread_aci: Some(service_id.service_id_string()),
+            thread_aci_binary: Uuid::parse_str(thread).ok().map(|uuid| uuid.as_bytes().to_vec()),
+            r#type: Some(kind as i32),
+            ..Default::default()
+        },
+        Target::Group(key, _) => sync_message::MessageRequestResponse {
+            group_id: group_id_of(key).map(|id| id.0.to_vec()),
+            r#type: Some(kind as i32),
+            ..Default::default()
+        },
+    };
+    let sync = SyncMessage {
+        content: Some(sync_message::Content::MessageRequestResponse(response)),
+        ..SyncMessage::with_padding(&mut rand::rng())
+    };
+    manager.send_message(own, ContentBody::SynchronizeMessage(sync), now_ms()).await.map_err(SignalError::from_presage)?;
+    match (answer, &target) {
+        // Accepting shares the account's profile, so its name and picture show on their side.
+        (RequestAnswer::Accept, Target::Contact(service_id)) => {
+            let message = DataMessage {
+                flags: Some(data_message::Flags::ProfileKeyUpdate as u32),
+                ..Default::default()
+            };
+            manager.send_message(*service_id, ContentBody::DataMessage(message), now_ms()).await.map_err(SignalError::from_presage)?;
+        }
+        (RequestAnswer::Accept, Target::Group(key, _)) => {
+            let edit = GroupEdit::AcceptInvitation;
+            if let Err(error) = manager.edit_group(*key, edit).await {
+                report(state, format!("group invitation not accepted on the server: {error}"));
+            }
+        }
+        (RequestAnswer::Delete | RequestAnswer::BlockAndDelete, Target::Group(key, _)) => {
+            let _ = manager.edit_group(*key, GroupEdit::DeclineInvitation).await;
+        }
+        _ => {}
+    }
+    if matches!(answer, RequestAnswer::Block | RequestAnswer::BlockAndDelete) {
+        let presage_thread = match target {
+            Target::Contact(service_id) => presage::store::Thread::Contact(service_id),
+            Target::Group(key, _) => presage::store::Thread::Group(key),
+        };
+        let mut store = state.borrow().store.clone();
+        store.set_blocked(&presage_thread, true).await.map_err(|error| SignalError::Other(error.to_string()))?;
+    }
+    Ok(())
+}
+
+async fn group_details(state: &Shared, thread: &str) -> Result<GroupDetails, SignalError> {
+    let group = group_of_remote_id(thread).ok_or_else(|| SignalError::InvalidArgument("group".into()))?;
+    let key = master_key(state, &group).await.ok_or_else(|| SignalError::NotFound("group".into()))?;
+    let store = state.borrow().store.clone();
+    let stored = store.group(key).await.map_err(|error| SignalError::Other(error.to_string()))?.ok_or_else(|| SignalError::NotFound("group".into()))?;
+    let own = manager_of(state)?.registration_data().service_ids.aci();
+    let own_uuid = Uuid::from(own);
+    use presage::libsignal_service::groups_v2::{AccessRequired, Role};
+    let own_admin = stored.members.iter().any(|member| member.aci == own && member.role == Role::Administrator);
+    let member = stored.is_member(&own);
+    let allowed = |required: AccessRequired| match required {
+        AccessRequired::Any | AccessRequired::Member => member,
+        AccessRequired::Administrator => own_admin,
+        _ => false,
+    };
+    let access = stored.access_control.as_ref();
+    let mut members = Vec::new();
+    for member in &stored.members {
+        members.push(GroupMember {
+            person: person(state, Uuid::from(member.aci), stored.members.len() <= 12).await,
+            admin: member.role == Role::Administrator,
+            pending: false,
+        });
+    }
+    for pending in &stored.pending_members {
+        members.push(GroupMember { person: person(state, pending.uuid, false).await, admin: false, pending: true });
+    }
+    Ok(GroupDetails {
+        title: stored.title.clone(),
+        description: stored.description.clone().filter(|text| !text.trim().is_empty()),
+        members,
+        own_admin,
+        invited: stored.pending_members.iter().any(|pending| pending.uuid == own_uuid),
+        can_edit: access.is_none_or(|access| allowed(access.attributes)),
+        can_add: access.is_none_or(|access| allowed(access.members)),
+    })
+}
+
+async fn send_story(state: &Shared, story: OutgoingStory, timestamp: u64) -> Result<(), SignalError> {
+    let mut manager = manager_of(state)?;
+    let attachment = match story {
+        OutgoingStory::Text { text, background, foreground } => story_message::Attachment::TextAttachment(TextAttachment {
+            text: Some(text),
+            text_style: Some(text_attachment::Style::Regular as i32),
+            text_foreground_color: Some(foreground),
+            background: Some(text_attachment::Background::Color(background)),
+            ..Default::default()
+        }),
+        OutgoingStory::Media(media) => {
+            let spec = AttachmentSpec {
+                content_type: media.mime_type.clone(),
+                length: media.data.len(),
+                file_name: None,
+                preview: None,
+                voice_note: Some(false),
+                borderless: Some(false),
+                width: media.width,
+                height: media.height,
+                caption: None,
+                blur_hash: None,
+            };
+            let uploaded = manager.upload_attachments(vec![(spec, media.data)]).await.map_err(SignalError::from_presage)?;
+            let pointer = uploaded
+                .into_iter()
+                .next()
+                .ok_or_else(|| SignalError::Network("upload".into()))?
+                .map_err(|error| SignalError::Network(error.to_string()))?;
+            story_message::Attachment::FileAttachment(pointer)
+        }
+    };
+    let story = StoryMessage {
+        profile_key: Some(manager.registration_data().profile_key().get_bytes().to_vec()),
+        attachment: Some(attachment),
+        allows_replies: Some(true),
+        ..Default::default()
+    };
+    // "My Story" goes to the account's connections: its contacts.
+    let store = state.borrow().store.clone();
+    let own = manager.registration_data().service_ids.aci();
+    let recipients: Vec<Aci> = store
+        .contacts()
+        .await
+        .map_err(|error| SignalError::Other(error.to_string()))?
+        .flatten()
+        .map(|contact| Aci::from(contact.uuid))
+        .filter(|aci| *aci != own && !Uuid::from(*aci).is_nil())
+        .collect();
+    manager.send_story(&recipients, story.clone(), timestamp).await.map_err(SignalError::from_presage)?;
+    // Shown at once on this device too.
+    let account = state.borrow().account.clone();
+    if let Some(account) = account {
+        let local = crate::mapping::Local { account, aci: Uuid::from(own).to_string() };
+        if let Some(story) = crate::mapping::story_of(&local, &local.aci.clone(), timestamp, &story) {
+            emit(state, Event::Updates { updates: vec![Update::Story(story)], live: true });
+        }
+    }
+    Ok(())
 }
 
 async fn mark_read(state: &Shared, thread: &str, targets: Vec<MessageKey>) -> Result<(), SignalError> {

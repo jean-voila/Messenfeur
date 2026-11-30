@@ -276,6 +276,9 @@ pub enum ContentKind {
     File,
     EphemeralPhoto,
     EphemeralVideo,
+    Poll,
+    Call,
+    Payment,
     Other,
 }
 
@@ -293,6 +296,9 @@ impl From<model::ContentKind> for ContentKind {
             model::ContentKind::File => ContentKind::File,
             model::ContentKind::EphemeralPhoto => ContentKind::EphemeralPhoto,
             model::ContentKind::EphemeralVideo => ContentKind::EphemeralVideo,
+            model::ContentKind::Poll => ContentKind::Poll,
+            model::ContentKind::Call => ContentKind::Call,
+            model::ContentKind::Payment => ContentKind::Payment,
             model::ContentKind::Other => ContentKind::Other,
         }
     }
@@ -312,6 +318,9 @@ impl From<ContentKind> for model::ContentKind {
             ContentKind::File => model::ContentKind::File,
             ContentKind::EphemeralPhoto => model::ContentKind::EphemeralPhoto,
             ContentKind::EphemeralVideo => model::ContentKind::EphemeralVideo,
+            ContentKind::Poll => model::ContentKind::Poll,
+            ContentKind::Call => model::ContentKind::Call,
+            ContentKind::Payment => model::ContentKind::Payment,
             ContentKind::Other => model::ContentKind::Other,
         }
     }
@@ -406,7 +415,74 @@ pub enum MessageContent {
     Ephemeral { video: bool, view: EphemeralViewMode, media: Option<AttachmentRecord>, views: u32, can_open: bool },
     /// Something that happened in the conversation, worded by the service.
     Notice { text: String },
+    /// A question with options. `options` carries the votes the core knows of.
+    Poll { question: String, options: Vec<PollOptionRecord>, multiple: bool, ended: bool },
+    /// A call; the message's sender is who called.
+    Call { video: bool, outcome: CallOutcomeRecord },
+    /// A payment (amounts stay in the wallet) or a payment activation.
+    Payment { kind: PaymentKindRecord, note: Option<String> },
     Unsupported { description: String },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct PollOptionRecord {
+    pub text: String,
+    /// Who chose this option: participant ids, `None` for the account itself.
+    pub voters: Vec<Option<String>>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum CallOutcomeRecord {
+    Answered,
+    Missed,
+    Declined,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum PaymentKindRecord {
+    Payment,
+    ActivationRequest,
+    Activated,
+}
+
+impl From<model::CallOutcome> for CallOutcomeRecord {
+    fn from(outcome: model::CallOutcome) -> Self {
+        match outcome {
+            model::CallOutcome::Answered => CallOutcomeRecord::Answered,
+            model::CallOutcome::Missed => CallOutcomeRecord::Missed,
+            model::CallOutcome::Declined => CallOutcomeRecord::Declined,
+        }
+    }
+}
+
+impl From<CallOutcomeRecord> for model::CallOutcome {
+    fn from(outcome: CallOutcomeRecord) -> Self {
+        match outcome {
+            CallOutcomeRecord::Answered => model::CallOutcome::Answered,
+            CallOutcomeRecord::Missed => model::CallOutcome::Missed,
+            CallOutcomeRecord::Declined => model::CallOutcome::Declined,
+        }
+    }
+}
+
+impl From<model::PaymentKind> for PaymentKindRecord {
+    fn from(kind: model::PaymentKind) -> Self {
+        match kind {
+            model::PaymentKind::Payment => PaymentKindRecord::Payment,
+            model::PaymentKind::ActivationRequest => PaymentKindRecord::ActivationRequest,
+            model::PaymentKind::Activated => PaymentKindRecord::Activated,
+        }
+    }
+}
+
+impl From<PaymentKindRecord> for model::PaymentKind {
+    fn from(kind: PaymentKindRecord) -> Self {
+        match kind {
+            PaymentKindRecord::Payment => model::PaymentKind::Payment,
+            PaymentKindRecord::ActivationRequest => model::PaymentKind::ActivationRequest,
+            PaymentKindRecord::Activated => model::PaymentKind::Activated,
+        }
+    }
 }
 
 impl From<model::MessageBody> for MessageContent {
@@ -423,6 +499,14 @@ impl From<model::MessageBody> for MessageContent {
                 MessageContent::Ephemeral { video, view: view.into(), media: media.map(Into::into), views, can_open }
             }
             model::MessageBody::Notice { text } => MessageContent::Notice { text },
+            model::MessageBody::Poll { question, options, multiple, ended } => MessageContent::Poll {
+                question,
+                options: options.into_iter().map(|text| PollOptionRecord { text, voters: Vec::new() }).collect(),
+                multiple,
+                ended,
+            },
+            model::MessageBody::Call { video, outcome } => MessageContent::Call { video, outcome: outcome.into() },
+            model::MessageBody::Payment { kind, note } => MessageContent::Payment { kind: kind.into(), note },
             model::MessageBody::Unsupported { description } => MessageContent::Unsupported { description },
         }
     }
@@ -440,6 +524,14 @@ impl From<MessageContent> for model::MessageBody {
                 model::MessageBody::Ephemeral { video, view: view.into(), media: media.map(Into::into), views }
             }
             MessageContent::Notice { text } => model::MessageBody::Notice { text },
+            MessageContent::Poll { question, options, multiple, ended } => model::MessageBody::Poll {
+                question,
+                options: options.into_iter().map(|option| option.text).collect(),
+                multiple,
+                ended,
+            },
+            MessageContent::Call { video, outcome } => model::MessageBody::Call { video, outcome: outcome.into() },
+            MessageContent::Payment { kind, note } => model::MessageBody::Payment { kind: kind.into(), note },
             MessageContent::Unsupported { description } => model::MessageBody::Unsupported { description },
         }
     }
@@ -605,4 +697,10 @@ pub enum CoreChange {
     Incoming { reference: ConversationRef },
     /// Someone started or stopped typing in this conversation.
     Typing { reference: ConversationRef, participant: String, active: bool },
+    /// Stories were added, seen or removed.
+    Stories,
+    /// Call signaling arrived: hand it to the calling engine at once.
+    Call { signal: crate::CallSignalRecord },
+    /// The message history of a newly linked Signal device is on its way.
+    History { account_id: String, state: crate::HistoryStateRecord },
 }

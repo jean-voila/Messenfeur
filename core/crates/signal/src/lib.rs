@@ -6,14 +6,18 @@
 //! groups. Messages are translated into Messenfeur's model and stored by the core.
 
 mod client;
+mod history;
 pub mod ids;
 mod mapping;
 
 pub use client::SignalClient;
 pub use ids::{MessageKey, group_of_remote_id};
-pub use mapping::{Local, Update, attachment_of, updates_from_content};
+pub use mapping::{CallSignal, Local, RequestAnswer, STORY_PREFIX, Update, attachment_of, story_of, updates_from_content};
 
 use std::sync::Arc;
+
+/// Signal's protocol messages, for call signaling.
+pub use presage::libsignal_service::proto;
 
 /// Receives the account's events, in order, on its thread.
 pub type EventHandler = Arc<dyn Fn(Event) + Send + Sync>;
@@ -89,6 +93,64 @@ pub struct ConversationInfo {
     /// The other members (the account itself is left out).
     pub participants: Vec<Person>,
     pub expire_secs: u32,
+    /// Whether the account knows this person (a contact) or belongs to the group: otherwise
+    /// a new conversation from them is a message request.
+    pub known: bool,
+}
+
+/// Someone in a group, with their role.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GroupMember {
+    pub person: Person,
+    pub admin: bool,
+    /// Invited, not joined yet.
+    pub pending: bool,
+}
+
+/// A group as its members see it, for its details screen.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GroupDetails {
+    pub title: String,
+    pub description: Option<String>,
+    /// Everyone, the account included, members first.
+    pub members: Vec<GroupMember>,
+    pub own_admin: bool,
+    /// The account was invited and has not answered.
+    pub invited: bool,
+    /// Whether the account may change the title, picture, description and timer.
+    pub can_edit: bool,
+    /// Whether the account may add people.
+    pub can_add: bool,
+}
+
+/// A change to a group, by the account.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum GroupChange {
+    Title(String),
+    Description(String),
+    Avatar(Option<Vec<u8>>),
+    Add(Vec<String>),
+    Remove(String),
+    Admin(String, bool),
+    Timer(u32),
+    Leave,
+    AcceptInvitation,
+    DeclineInvitation,
+}
+
+/// A story to post to the account's connections.
+#[derive(Debug, Clone)]
+pub enum OutgoingStory {
+    Text { text: String, background: u32, foreground: u32 },
+    Media(OutgoingAttachment),
+}
+
+/// A relay for calls (TURN), valid for a while.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TurnRelay {
+    pub urls: Vec<String>,
+    pub username: String,
+    pub password: String,
 }
 
 #[derive(Debug, Clone)]
@@ -105,6 +167,8 @@ pub enum Event {
     Updates { updates: Vec<Update>, live: bool },
     /// Something to write in the diagnostics report. Never contains message contents.
     Diagnostic(String),
+    /// Where the transfer of the message history from the primary device stands.
+    History(HistoryProgress),
 }
 
 /// A file to send.
@@ -132,4 +196,20 @@ pub struct Outgoing {
     pub attachments: Vec<OutgoingAttachment>,
     pub quote: Option<Quote>,
     pub view_once: bool,
+    /// The story this message answers.
+    pub story: Option<MessageKey>,
+}
+
+/// The message history a primary device sends to a newly linked one.
+#[derive(Debug, Clone)]
+pub enum HistoryProgress {
+    /// Waiting for the phone to upload it.
+    Waiting,
+    Downloading,
+    /// Conversations and messages read from the archive, in batches.
+    Imported { conversations: Vec<ConversationInfo>, updates: Vec<Update> },
+    Done { messages: u32 },
+    /// The person chose to link without it, or asked to link again.
+    Skipped,
+    Failed(String),
 }
