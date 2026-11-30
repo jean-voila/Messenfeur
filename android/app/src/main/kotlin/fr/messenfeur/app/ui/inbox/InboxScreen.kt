@@ -47,6 +47,8 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.material.icons.rounded.Archive
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.WebStories
 import androidx.compose.material.icons.rounded.Unarchive
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
@@ -127,6 +129,7 @@ fun InboxScreen(
     onSignalLogin: () -> Unit = {},
     onRequests: (() -> Unit)? = null,
     onArchive: (() -> Unit)? = null,
+    onStories: (() -> Unit)? = null,
     onBack: (() -> Unit)? = null,
     archived: Boolean = false,
 ) {
@@ -175,6 +178,18 @@ fun InboxScreen(
                     onBack = onBack,
                     scrollBehavior = scrollBehavior,
                     actions = {
+                        if (onStories != null && state.services.contains(ServiceKind.SIGNAL)) {
+                            val stories by app.messenfeur.stories.collectAsStateWithLifecycle(initialValue = emptyList())
+                            IconButton(onClick = onStories) {
+                                androidx.compose.material3.BadgedBox(
+                                    badge = {
+                                        if (stories.any { !it.viewed && it.authorRemoteId != null }) androidx.compose.material3.Badge()
+                                    },
+                                ) {
+                                    Icon(Icons.Rounded.WebStories, stringResource(R.string.stories_open))
+                                }
+                            }
+                        }
                         if (onArchive != null) {
                             IconButton(onClick = onArchive) {
                                 Icon(Icons.Rounded.Archive, stringResource(R.string.inbox_archive))
@@ -222,6 +237,12 @@ fun InboxScreen(
                 modifier = Modifier.fillMaxSize().padding(padding),
             ) {
                 if (!archived && state.query.isBlank()) {
+                    item(key = "history-banner") {
+                        val history by app.signalHistory.collectAsStateWithLifecycle()
+                        androidx.compose.animation.AnimatedVisibility(history != null) {
+                            history?.let { HistoryBanner(it, onDismiss = { app.signalHistory.value = null }) }
+                        }
+                    }
                     if (!BuildConfig.DEMO && !app.sms.isDefaultSmsApp && app.sms.defaultAppRequest() != null && state.accounts.any { it.service == ServiceKind.SMS }) {
                         item(key = "sms-banner") {
                             SmsBanner(onMakeDefault = { app.sms.defaultAppRequest()?.let(roleRequest::launch) })
@@ -466,6 +487,41 @@ private fun SheetAction(icon: ImageVector, label: String, onClick: () -> Unit) {
         modifier = Modifier.combinedClickable(onClick = onClick),
         colors = androidx.compose.material3.ListItemDefaults.colors(containerColor = Color.Transparent),
     ) { Text(label) }
+}
+
+/** The message history coming from the phone after linking Signal. */
+@Composable
+private fun HistoryBanner(state: fr.messenfeur.core.ffi.HistoryStateRecord, onDismiss: () -> Unit) {
+    val working = state is fr.messenfeur.core.ffi.HistoryStateRecord.Waiting ||
+        state is fr.messenfeur.core.ffi.HistoryStateRecord.Downloading ||
+        state is fr.messenfeur.core.ffi.HistoryStateRecord.Importing
+    val text = when (state) {
+        is fr.messenfeur.core.ffi.HistoryStateRecord.Waiting -> stringResource(R.string.history_waiting)
+        is fr.messenfeur.core.ffi.HistoryStateRecord.Downloading -> stringResource(R.string.history_downloading)
+        is fr.messenfeur.core.ffi.HistoryStateRecord.Importing ->
+            androidx.compose.ui.res.pluralStringResource(R.plurals.history_importing, state.messages.toInt(), state.messages.toInt())
+        is fr.messenfeur.core.ffi.HistoryStateRecord.Done ->
+            androidx.compose.ui.res.pluralStringResource(R.plurals.history_done, state.messages.toInt(), state.messages.toInt())
+        is fr.messenfeur.core.ffi.HistoryStateRecord.Skipped -> stringResource(R.string.history_skipped)
+        is fr.messenfeur.core.ffi.HistoryStateRecord.Failed -> stringResource(R.string.history_failed)
+    }
+    Surface(
+        color = MaterialTheme.colorScheme.secondaryContainer,
+        contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+        shape = MaterialTheme.shapes.large,
+        modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = 16.dp, end = 6.dp, top = 10.dp, bottom = 10.dp)) {
+            if (working) {
+                androidx.compose.material3.CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
+                androidx.compose.foundation.layout.Spacer(Modifier.width(12.dp))
+            }
+            Text(text, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+            if (!working) {
+                IconButton(onClick = onDismiss) { Icon(Icons.Rounded.Close, stringResource(R.string.conversation_cancel)) }
+            }
+        }
+    }
 }
 
 @Composable

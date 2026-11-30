@@ -123,8 +123,15 @@ fun NewConversationScreen(app: MessenfeurApp, onBack: () -> Unit, onOpen: (Conve
                 contact.username.filter(Char::isDigit).contains(words.filter(Char::isDigit).ifEmpty { "\u0000" })
         }
     }
+    val resources = androidx.compose.ui.platform.LocalResources.current
+    var groupName by rememberSaveable { mutableStateOf("") }
+    var finding by remember { mutableStateOf(false) }
     fun openSignal(contact: ContactRecord) {
         val account = signal ?: return
+        if (groupMode) {
+            members = if (members.any { it.id == contact.id }) members.filterNot { it.id == contact.id } else members + contact
+            return
+        }
         scope.launch {
             runCatching { app.messenfeur.signalConversationWith(account.id, contact) }
                 .onSuccess(onOpen)
@@ -180,13 +187,39 @@ fun NewConversationScreen(app: MessenfeurApp, onBack: () -> Unit, onOpen: (Conve
     BackHandler(enabled = groupMode) { leaveGroupMode() }
 
     fun createGroup() {
-        val account = instagram ?: return
         sending = true
         scope.launch {
-            runCatching { app.messenfeur.instagramCreateGroup(account.id, members) }
+            runCatching {
+                if (selected == ServiceKind.SIGNAL) {
+                    app.messenfeur.signalCreateGroup(signal!!.id, groupName.trim(), members, null)
+                } else {
+                    app.messenfeur.instagramCreateGroup(instagram!!.id, members)
+                }
+            }
                 .onSuccess(onOpen)
-                .onFailure { error = it.message }
+                .onFailure { failure -> error = (failure as? fr.messenfeur.core.ffi.CoreException)?.let(::readable) ?: failure.message }
             sending = false
+        }
+    }
+
+    // A phone number or a username: Signal is asked, privately for numbers.
+    fun findOnSignal() {
+        val account = signal ?: return
+        val typed = query.trim()
+        finding = true
+        error = null
+        scope.launch {
+            runCatching { app.messenfeur.signalFind(account.id, typed) }
+                .onSuccess { found ->
+                    if (found == null) error = resources.getString(R.string.new_signal_not_found, typed)
+                    else {
+                        signalContacts = (signalContacts.orEmpty() + found).distinctBy { it.id }
+                        openSignal(found)
+                        if (groupMode) query = ""
+                    }
+                }
+                .onFailure { failure -> error = (failure as? fr.messenfeur.core.ffi.CoreException)?.let(::readable) ?: failure.message }
+            finding = false
         }
     }
 
@@ -246,7 +279,7 @@ fun NewConversationScreen(app: MessenfeurApp, onBack: () -> Unit, onOpen: (Conve
                             val name = member.name.ifBlank { member.username }
                             InputChip(
                                 selected = true,
-                                onClick = { pick(member) },
+                                onClick = { if (selected == ServiceKind.SIGNAL) openSignal(member) else pick(member) },
                                 label = { Text(name) },
                                 trailingIcon = { Icon(Icons.Rounded.Close, contentDescription = stringResource(R.string.compose_remove_person, name), modifier = Modifier.size(18.dp)) },
                             )
@@ -283,15 +316,41 @@ fun NewConversationScreen(app: MessenfeurApp, onBack: () -> Unit, onOpen: (Conve
                     }
                     instagramResults(people, selected = if (groupMode) members.mapTo(mutableSetOf()) { it.id } else null, onPick = ::pick)
                 } else if (selected == ServiceKind.SIGNAL && signal != null) {
+                    if (!groupMode && query.isBlank()) {
+                        item(key = "signal-new-group") {
+                            ComposerShortcut(Icons.Rounded.GroupAdd, stringResource(R.string.compose_new_group)) { groupMode = true }
+                        }
+                    }
+                    val typed = query.trim()
+                    val findable = typed.length >= 3 && (typed.startsWith("+") || (typed.contains('.') && typed.any(Char::isDigit)))
+                    if (findable) {
+                        item(key = "signal-find") {
+                            if (finding) {
+                                Box(Modifier.fillMaxWidth().padding(16.dp), contentAlignment = Alignment.Center) { LoadingIndicator() }
+                            } else {
+                                ComposerShortcut(Icons.Rounded.PersonSearch, stringResource(R.string.new_signal_find) + " · " + typed) { findOnSignal() }
+                            }
+                        }
+                    } else if (query.isNotBlank() && signalMatches.isEmpty()) {
+                        item(key = "signal-find-explanation") {
+                            Text(
+                                stringResource(R.string.new_signal_find_explanation),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 8.dp),
+                            )
+                        }
+                    }
                     when {
                         signalContacts == null -> item(key = "signal-loading") {
                             Box(Modifier.fillMaxWidth().padding(16.dp), contentAlignment = Alignment.Center) { LoadingIndicator() }
                         }
-                        signalMatches.isEmpty() -> item(key = "no-signal-recipients") {
+                        signalMatches.isEmpty() && !findable && query.isBlank() -> item(key = "no-signal-recipients") {
                             EmptyState(Icons.Rounded.PersonSearch, stringResource(R.string.compose_no_results))
                         }
                     }
                     itemsIndexed(signalMatches, key = { _, contact -> "signal/" + contact.id }) { index, contact ->
+                        val picked = groupMode && members.any { it.id == contact.id }
                         RecipientRow(
                             name = contact.name.ifBlank { contact.username },
                             subtitle = contact.username,
@@ -300,6 +359,7 @@ fun NewConversationScreen(app: MessenfeurApp, onBack: () -> Unit, onOpen: (Conve
                             avatar = {
                                 ConversationAvatar(contact.name, ServiceStyle.Signal, isGroup = false, imageUrl = contact.avatarUrl, size = 44.dp)
                             },
+                            checked = if (groupMode) picked else null,
                         )
                     }
                 } else if (selected == ServiceKind.SMS) {
@@ -340,7 +400,26 @@ fun NewConversationScreen(app: MessenfeurApp, onBack: () -> Unit, onOpen: (Conve
                     }
                 }
             }
-            if (groupMode) {
+            if (groupMode && selected == ServiceKind.SIGNAL) {
+                Text(
+                    stringResource(R.string.new_signal_group_invited),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 24.dp, vertical = 4.dp),
+                )
+                androidx.compose.material3.OutlinedTextField(
+                    value = groupName,
+                    onValueChange = { groupName = it.take(32) },
+                    label = { Text(stringResource(R.string.new_signal_group_name)) },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+                )
+                FilledTonalButton(
+                    onClick = ::createGroup,
+                    enabled = members.isNotEmpty() && groupName.isNotBlank() && !sending,
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
+                ) { Text(stringResource(R.string.new_signal_group_create)) }
+            } else if (groupMode) {
                 FilledTonalButton(
                     onClick = ::createGroup,
                     enabled = members.size >= 2 && !sending,

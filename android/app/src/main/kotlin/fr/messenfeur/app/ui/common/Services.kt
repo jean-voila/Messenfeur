@@ -65,6 +65,9 @@ val ContentKind.labelRes: Int
         ContentKind.FILE -> R.string.content_file
         ContentKind.EPHEMERAL_PHOTO -> R.string.content_ephemeral_photo
         ContentKind.EPHEMERAL_VIDEO -> R.string.content_ephemeral_video
+        ContentKind.POLL -> R.string.content_poll
+        ContentKind.CALL -> R.string.content_call
+        ContentKind.PAYMENT -> R.string.content_payment
     }
 
 /** One line for lists and notifications: the text when there is some, else what the message is. */
@@ -77,6 +80,9 @@ fun MessageContent.previewText(context: Context): String = when (this) {
     is MessageContent.Ephemeral -> context.getString(if (video) R.string.content_ephemeral_video else R.string.content_ephemeral_photo)
     is MessageContent.Notice -> text
     is MessageContent.Unsupported -> previewLine(context, ContentKind.OTHER, description)
+    is MessageContent.Poll -> context.getString(R.string.content_poll) + " · " + question
+    is MessageContent.Call -> context.getString(if (video) R.string.call_video else R.string.call_voice)
+    is MessageContent.Payment -> previewLine(context, ContentKind.PAYMENT, note)
 }
 
 /** Services whose messages the core sends itself, with replies, reactions and media. */

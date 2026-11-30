@@ -52,5 +52,6 @@ class MessageEntranceTest {
         state = DeliveryState.Sent,
         replyTo = null,
         reactions = emptyList(),
+        expiresAtMs = null,
     )
 }

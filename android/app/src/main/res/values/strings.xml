@@ -112,7 +112,7 @@
     <string name="compose_remove_person">Remove %1$s</string>
     <string name="requests_title">Message requests</string>
     <string name="requests_empty">No message requests</string>
-    <string name="requests_explanation">People you don’t follow can ask to message you. They won’t know you saw their request until you accept it.</string>
+    <string name="requests_explanation">People you don’t follow or who aren’t in your contacts can ask to message you. They won’t know you saw their request until you accept it.</string>
     <string name="conversation_request_title">%1$s wants to send you a message</string>
     <string name="conversation_request_body">They won’t know you saw it until you accept.</string>
     <string name="conversation_request_accept">Accept</string>
@@ -312,4 +312,141 @@
         <item quantity="one">%d week</item>
         <item quantity="other">%d weeks</item>
     </plurals>
+
+    <!-- Signal: content kinds -->
+    <string name="content_poll">Poll</string>
+    <string name="content_call">Call</string>
+    <string name="content_payment">Payment</string>
+    <string name="conversation_reply_story">Replied to a story</string>
+    <string name="conversation_reply_your_story">Replied to your story</string>
+    <!-- Polls -->
+    <string name="poll_label">Poll</string>
+    <string name="poll_choose_one">Choose one</string>
+    <string name="poll_choose_several">Choose one or more</string>
+    <string name="poll_final">Final results</string>
+    <plurals name="poll_votes">
+        <item quantity="one">%d vote</item>
+        <item quantity="other">%d votes</item>
+    </plurals>
+    <string name="poll_end">End poll</string>
+    <string name="poll_end_confirm">End this poll? No one will be able to vote anymore.</string>
+    <string name="poll_create">Poll</string>
+    <string name="poll_new_title">New poll</string>
+    <string name="poll_question">Question</string>
+    <string name="poll_option">Option %d</string>
+    <string name="poll_add_option">Add an option</string>
+    <string name="poll_remove_option">Remove option %d</string>
+    <string name="poll_allow_multiple">Allow several answers</string>
+    <string name="poll_send">Send poll</string>
+    <string name="poll_voted_option">%1$s, %2$s, you voted</string>
+    <string name="poll_option_votes">%1$s, %2$s</string>
+    <!-- Calls -->
+    <string name="call_voice">Voice call</string>
+    <string name="call_video">Video call</string>
+    <string name="call_missed_voice">Missed voice call</string>
+    <string name="call_missed_video">Missed video call</string>
+    <string name="call_declined">Declined call</string>
+    <string name="call_not_answered">No answer</string>
+    <string name="call_outgoing_voice">Outgoing voice call</string>
+    <string name="call_outgoing_video">Outgoing video call</string>
+    <string name="call_incoming_voice">Incoming voice call</string>
+    <string name="call_incoming_video">Incoming video call</string>
+    <string name="call_back">Call back</string>
+    <string name="call_start_voice">Voice call</string>
+    <string name="call_start_video">Video call</string>
+    <string name="call_status_calling">Calling…</string>
+    <string name="call_status_ringing">Ringing…</string>
+    <string name="call_status_connecting">Connecting…</string>
+    <string name="call_status_reconnecting">Reconnecting…</string>
+    <string name="call_status_ended">Call ended</string>
+    <string name="call_status_busy">Busy</string>
+    <string name="call_status_no_answer">No answer</string>
+    <string name="call_status_declined">Declined</string>
+    <string name="call_status_failed">Call failed</string>
+    <string name="call_status_answered_elsewhere">Answered on another device</string>
+    <string name="call_status_declined_elsewhere">Declined on another device</string>
+    <string name="call_status_identity">Safety number changed. Check it in Signal on your phone before calling.</string>
+    <string name="call_incoming_title">Signal %s</string>
+    <string name="call_answer">Answer</string>
+    <string name="call_answer_video">Answer with video</string>
+    <string name="call_decline">Decline</string>
+    <string name="call_hang_up">Hang up</string>
+    <string name="call_mute">Mute</string>
+    <string name="call_unmute">Unmute</string>
+    <string name="call_speaker">Speaker</string>
+    <string name="call_camera_on">Turn camera on</string>
+    <string name="call_camera_off">Turn camera off</string>
+    <string name="call_flip">Switch camera</string>
+    <string name="call_remote_muted">%s muted their microphone</string>
+    <string name="call_permission_microphone">Messenfeur needs the microphone for calls.</string>
+    <string name="call_permission_camera">Messenfeur needs the camera for video calls.</string>
+    <string name="call_channel_incoming">Incoming calls</string>
+    <string name="call_channel_ongoing">Ongoing calls</string>
+    <string name="call_ongoing">Call in progress</string>
+    <string name="call_end_to_end">End-to-end encrypted</string>
+    <!-- Payments -->
+    <string name="payment_title">Payment</string>
+    <string name="payment_sent_title">You sent a payment</string>
+    <string name="payment_amount_hidden">The amount stays in Signal\'s wallet on your phone.</string>
+    <string name="payment_activation_request">Asked you to turn on payments</string>
+    <string name="payment_activation_request_mine">You asked them to turn on payments</string>
+    <string name="payment_activated">Turned on payments</string>
+    <!-- Requests -->
+    <string name="conversation_request_block">Block</string>
+    <string name="conversation_request_signal_body">They won’t know you saw it until you accept. Accepting shares your name and profile picture with them.</string>
+    <!-- Stories -->
+    <string name="stories_title">Stories</string>
+    <string name="stories_open">Stories</string>
+    <string name="stories_empty">No stories in the last 24 hours</string>
+    <string name="stories_mine">My story</string>
+    <string name="stories_add">Add to my story</string>
+    <string name="stories_add_text">Text</string>
+    <string name="stories_add_photo">Photo</string>
+    <string name="stories_text_hint">Type something</string>
+    <string name="stories_post">Share</string>
+    <string name="stories_posting">Sharing your story…</string>
+    <string name="stories_posted">Shared with your Signal contacts</string>
+    <string name="stories_reply_hint">Reply to %s</string>
+    <string name="stories_replied">Reply sent</string>
+    <string name="stories_no_replies">Replies are off for this story</string>
+    <string name="stories_unseen">New</string>
+    <string name="stories_in_group">In %s</string>
+    <string name="stories_close">Close</string>
+    <string name="stories_audience">Your story is visible for 24 hours to your Signal contacts.</string>
+    <string name="stories_color">Background color</string>
+    <!-- New message: Signal -->
+    <string name="new_signal_find_hint">Phone number or username</string>
+    <string name="new_signal_find">Find on Signal</string>
+    <string name="new_signal_not_found">No Signal account for “%s”</string>
+    <string name="new_signal_find_explanation">Phone numbers are checked privately through Signal’s contact discovery. Usernames look like name.01.</string>
+    <string name="new_signal_group_name">Group name</string>
+    <string name="new_signal_group_create">Create group</string>
+    <string name="new_signal_group_invited">People who haven’t shared their profile with you are invited and join when they accept.</string>
+    <!-- Group management -->
+    <string name="details_admin">Admin</string>
+    <string name="details_invited">Invited</string>
+    <string name="details_you">You</string>
+    <string name="details_make_admin">Make admin</string>
+    <string name="details_remove_admin">Remove as admin</string>
+    <string name="details_remove_member">Remove from group</string>
+    <string name="details_remove_member_confirm">Remove %s from the group?</string>
+    <string name="details_description">Description</string>
+    <string name="details_description_hint">Add a group description</string>
+    <string name="details_change_photo">Change group photo</string>
+    <string name="details_remove_photo">Remove group photo</string>
+    <string name="details_edit_group">Edit group</string>
+    <string name="details_group_invitation">You were invited to this group</string>
+    <!-- History transfer -->
+    <string name="history_waiting">Choose “Transfer message history” on your phone to bring your recent messages here.</string>
+    <string name="history_downloading">Downloading your message history…</string>
+    <plurals name="history_importing">
+        <item quantity="one">%d message imported</item>
+        <item quantity="other">%d messages imported</item>
+    </plurals>
+    <plurals name="history_done">
+        <item quantity="one">Message history transferred: %d message</item>
+        <item quantity="other">Message history transferred: %d messages</item>
+    </plurals>
+    <string name="history_skipped">Linked without message history</string>
+    <string name="history_failed">The message history could not be transferred</string>
 </resources>

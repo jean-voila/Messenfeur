@@ -16,6 +16,8 @@ media3 = "1.11.1"
 photopicker = "1.0.0-alpha02"
 junit = "4.13.2"
 zxing = "3.5.3"
+ringrtc = "2.76.0"
+desugar = "2.1.5"
 
 [libraries]
 androidx-core-ktx = { module = "androidx.core:core-ktx", version.ref = "coreKtx" }
@@ -43,6 +45,8 @@ media3-ui-compose = { module = "androidx.media3:media3-ui-compose", version.ref 
 photopicker-compose = { module = "androidx.photopicker:photopicker-compose", version.ref = "photopicker" }
 junit = { module = "junit:junit", version.ref = "junit" }
 zxing-core = { module = "com.google.zxing:core", version.ref = "zxing" }
+ringrtc = { module = "org.signal:ringrtc-android", version.ref = "ringrtc" }
+desugar-jdk-libs = { module = "com.android.tools:desugar_jdk_libs", version.ref = "desugar" }
 
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }

@@ -42,6 +42,11 @@ android {
         buildConfig = true
     }
 
+    // RingRTC (calls) uses Java APIs newer than minSdk.
+    compileOptions {
+        isCoreLibraryDesugaringEnabled = true
+    }
+
     androidResources {
         localeFilters += listOf("en", "fr")
     }
@@ -67,6 +72,8 @@ dependencies {
     implementation(libs.media3.ui.compose)
     implementation(libs.photopicker.compose)
     implementation(libs.zxing.core)
+    implementation(libs.ringrtc)
+    coreLibraryDesugaring(libs.desugar.jdk.libs)
     debugImplementation(libs.compose.ui.tooling)
     testImplementation(libs.junit)
 }

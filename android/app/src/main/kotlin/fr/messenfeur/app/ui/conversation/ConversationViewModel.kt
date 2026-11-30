@@ -163,6 +163,19 @@ class ConversationViewModel(
 
     fun acceptRequest() = attempt { messenfeur.acceptRequest(reference) }
 
+    fun blockRequest(onBlocked: () -> Unit) = attempt {
+        messenfeur.blockRequest(reference)
+        onBlocked()
+    }
+
+    fun sendPoll(question: String, options: List<String>, multiple: Boolean) = attempt {
+        messenfeur.sendPoll(reference, question, options, multiple)
+    }
+
+    fun vote(message: MessageRecord, options: List<Int>) = attempt { messenfeur.votePoll(message.id, options) }
+
+    fun endPoll(message: MessageRecord) = attempt { messenfeur.endPoll(message.id) }
+
     fun declineRequest(onDeclined: () -> Unit) = attempt {
         messenfeur.declineRequest(reference)
         onDeclined()

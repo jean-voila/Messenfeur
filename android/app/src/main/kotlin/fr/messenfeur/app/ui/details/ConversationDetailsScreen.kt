@@ -31,6 +31,16 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Logout
 import androidx.compose.material.icons.rounded.Block
+import androidx.compose.material.icons.rounded.AddPhotoAlternate
+import androidx.compose.material.icons.rounded.AdminPanelSettings
+import androidx.compose.material.icons.rounded.HideImage
+import androidx.compose.material.icons.rounded.Notes
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Link
@@ -148,6 +158,24 @@ fun ConversationDetailsScreen(
     var renaming by remember { mutableStateOf(false) }
     var viewing by remember { mutableStateOf<AttachmentRecord?>(null) }
     var viewingProfile by remember { mutableStateOf(false) }
+    var describing by remember { mutableStateOf(false) }
+    var removing by remember { mutableStateOf<fr.messenfeur.core.ffi.GroupMemberRecord?>(null) }
+    // A Signal group's members and roles, read from the account's copy of the group.
+    var signalGroup by remember { mutableStateOf<fr.messenfeur.core.ffi.GroupDetailsRecord?>(null) }
+    var groupRevision by remember { mutableIntStateOf(0) }
+    val photoPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        if (uri != null) {
+            scope.launch {
+                runCatching {
+                    val bytes = withContext(Dispatchers.IO) { groupPhoto(context, uri) }
+                    messenfeur.signalEditGroup(reference, fr.messenfeur.core.ffi.GroupChangeRecord.Avatar(bytes))
+                    groupRevision++
+                }.onFailure { error ->
+                    Toast.makeText(context, resources.getString(R.string.conversation_action_failed, error.message ?: error.toString()), Toast.LENGTH_LONG).show()
+                }
+            }
+        }
+    }
 
     fun attempt(action: suspend () -> Unit) {
         scope.launch {
@@ -160,6 +188,14 @@ fun ConversationDetailsScreen(
     val current = conversation
     val group = current?.kind == ConversationKind.GROUP
     val person = current?.participants?.singleOrNull()?.takeIf { !group }
+    LaunchedEffect(signal, group, current?.title, current?.participants?.size, groupRevision) {
+        if (signal && group) signalGroup = runCatching { messenfeur.signalGroup(reference) }.getOrNull() ?: signalGroup
+    }
+    fun editGroup(change: fr.messenfeur.core.ffi.GroupChangeRecord) = attempt {
+        messenfeur.signalEditGroup(reference, change)
+        groupRevision++
+    }
+    val details = signalGroup.takeIf { signal && group }
 
     Scaffold(
         topBar = { TopAppBar(title = {}, navigationIcon = { BackButton(onBack) }) },
@@ -215,10 +251,13 @@ fun ConversationDetailsScreen(
                                         else -> person?.handle ?: stringResource(current.service.labelRes)
                                     }
                                     Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
+                                    details?.description?.let { description ->
+                                        Text(description, style = MaterialTheme.typography.bodyMedium)
+                                    }
                                 }
                             }
                             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                if (group && instagram) {
+                                if (group && (instagram || details?.canAdd == true)) {
                                     ProfileAction(Icons.Rounded.PersonAdd, stringResource(R.string.details_add)) { adding = true }
                                 }
                                 val username = person?.handle?.removePrefix("@")
@@ -234,7 +273,7 @@ fun ConversationDetailsScreen(
                                     if (current.muted) Icons.Rounded.NotificationsOff else Icons.Rounded.Notifications,
                                     stringResource(if (current.muted) R.string.details_unmute else R.string.details_mute),
                                 ) { attempt { messenfeur.setMuted(reference, !current.muted) } }
-                                if (signal && person != null) {
+                                if (signal && (person != null || details?.canEdit == true)) {
                                     Box {
                                         ProfileAction(
                                             if (timer == 0u) Icons.Rounded.TimerOff else Icons.Rounded.Timer,
@@ -252,13 +291,25 @@ fun ConversationDetailsScreen(
                                         )
                                     }
                                 }
-                                if ((instagram && (group || person != null)) || (signal && person != null)) {
+                                if ((instagram && (group || person != null)) || (signal && (person != null || group))) {
                                     Box {
                                         ProfileAction(Icons.Rounded.MoreHoriz, stringResource(R.string.details_options)) { menu = true }
                                         ContextActionsMenu(
                                             expanded = menu,
                                             onDismiss = { menu = false },
-                                            actions = if (group) listOf(
+                                            actions = if (group && signal) listOfNotNull(
+                                                MessageAction(Icons.Rounded.Edit, stringResource(R.string.conversation_rename)) { renaming = true }
+                                                    .takeIf { details?.canEdit == true },
+                                                MessageAction(Icons.Rounded.Notes, stringResource(R.string.details_description)) { describing = true }
+                                                    .takeIf { details?.canEdit == true },
+                                                MessageAction(Icons.Rounded.AddPhotoAlternate, stringResource(R.string.details_change_photo)) {
+                                                    photoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                                                }.takeIf { details?.canEdit == true },
+                                                MessageAction(Icons.Rounded.HideImage, stringResource(R.string.details_remove_photo)) {
+                                                    editGroup(fr.messenfeur.core.ffi.GroupChangeRecord.Avatar(null))
+                                                }.takeIf { details?.canEdit == true && current.avatarUrl != null },
+                                                MessageAction(Icons.AutoMirrored.Rounded.Logout, stringResource(R.string.details_leave), destructive = true) { confirmLeave = true },
+                                            ) else if (group) listOf(
                                                 MessageAction(Icons.Rounded.Edit, stringResource(R.string.conversation_rename)) { renaming = true },
                                                 MessageAction(Icons.AutoMirrored.Rounded.Logout, stringResource(R.string.details_leave), destructive = true) { confirmLeave = true },
                                             ) else listOfNotNull(person?.let {
@@ -271,7 +322,23 @@ fun ConversationDetailsScreen(
                         }
                     }
                 }
-                if (group) {
+                if (details != null) {
+                    item(span = { GridItemSpan(maxLineSpan) }) {
+                        SectionLabel(stringResource(R.string.details_people))
+                    }
+                    itemsIndexed(details.members, key = { _, it -> "m-" + it.id }, span = { _, _ -> GridItemSpan(maxLineSpan) }) { index, member ->
+                        SignalMemberRow(
+                            member = member,
+                            shape = groupedItemShape(index == 0, index == details.members.lastIndex),
+                            manage = details.ownAdmin && !member.me,
+                            onAdmin = { editGroup(fr.messenfeur.core.ffi.GroupChangeRecord.Admin(member.id, !member.admin)) },
+                            onRemove = { removing = member },
+                            onBlock = {
+                                blocking = ParticipantRecord(member.id, member.name, member.phoneNumber, member.avatarUrl)
+                            },
+                        )
+                    }
+                } else if (group) {
                     item(span = { GridItemSpan(maxLineSpan) }) {
                         SectionLabel(stringResource(R.string.details_people))
                     }
@@ -319,6 +386,42 @@ fun ConversationDetailsScreen(
     viewing?.let { MediaViewer(it, onDismiss = { viewing = null }) }
     if (viewingProfile && !group) {
         current?.avatarUrl?.let { photo -> ProfilePhotoViewer(photo) { viewingProfile = false } }
+    }
+    removing?.let { member ->
+        val name = member.name ?: member.phoneNumber ?: member.id
+        AlertDialog(
+            onDismissRequest = { removing = null },
+            text = { Text(stringResource(R.string.details_remove_member_confirm, name)) },
+            confirmButton = {
+                TextButton(onClick = {
+                    removing = null
+                    editGroup(fr.messenfeur.core.ffi.GroupChangeRecord.Remove(member.id))
+                }) { Text(stringResource(R.string.details_remove_member)) }
+            },
+            dismissButton = { TextButton(onClick = { removing = null }) { Text(stringResource(R.string.conversation_cancel)) } },
+        )
+    }
+    if (describing) {
+        var text by remember { mutableStateOf(signalGroup?.description.orEmpty()) }
+        AlertDialog(
+            onDismissRequest = { describing = false },
+            title = { Text(stringResource(R.string.details_description)) },
+            text = {
+                OutlinedTextField(
+                    value = text,
+                    onValueChange = { text = it.take(480) },
+                    label = { Text(stringResource(R.string.details_description_hint)) },
+                    minLines = 3,
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    describing = false
+                    editGroup(fr.messenfeur.core.ffi.GroupChangeRecord.Description(text))
+                }) { Text(stringResource(R.string.conversation_save)) }
+            },
+            dismissButton = { TextButton(onClick = { describing = false }) { Text(stringResource(R.string.conversation_cancel)) } },
+        )
     }
     if (confirmLeave) {
         AlertDialog(
@@ -397,6 +500,71 @@ private fun ProfilePhotoViewer(photo: String, onDismiss: () -> Unit) {
                 }
             }
         }
+    }
+}
+
+/** A member of a Signal group with their role; admins manage the others from the row. */
+@Composable
+private fun SignalMemberRow(
+    member: fr.messenfeur.core.ffi.GroupMemberRecord,
+    shape: androidx.compose.ui.graphics.Shape,
+    manage: Boolean,
+    onAdmin: () -> Unit,
+    onRemove: () -> Unit,
+    onBlock: () -> Unit,
+) {
+    var menu by remember { mutableStateOf(false) }
+    val name = if (member.me) stringResource(R.string.details_you) else member.name ?: member.phoneNumber ?: member.id
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier.fillMaxWidth().clip(shape).background(MaterialTheme.colorScheme.surfaceContainerLow)
+            .clickable(enabled = !member.me) { menu = true }.heightIn(min = 64.dp).padding(horizontal = 14.dp, vertical = 8.dp),
+    ) {
+        ConversationAvatar(name = name, service = null, isGroup = false, imageUrl = member.avatarUrl, size = 44.dp)
+        Column(Modifier.weight(1f).padding(start = 16.dp)) {
+            Text(name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            member.phoneNumber?.takeIf { !member.me && member.name != null }?.let {
+                Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+        if (member.admin || member.pending) {
+            Surface(shape = androidx.compose.foundation.shape.CircleShape, color = MaterialTheme.colorScheme.secondaryContainer) {
+                Text(
+                    stringResource(if (member.admin) R.string.details_admin else R.string.details_invited),
+                    style = MaterialTheme.typography.labelMedium,
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                )
+            }
+        }
+        Box {
+            ContextActionsMenu(
+                expanded = menu,
+                onDismiss = { menu = false },
+                actions = listOfNotNull(
+                    MessageAction(Icons.Rounded.AdminPanelSettings, stringResource(if (member.admin) R.string.details_remove_admin else R.string.details_make_admin), onClick = onAdmin)
+                        .takeIf { manage && !member.pending },
+                    MessageAction(Icons.Rounded.PersonRemove, stringResource(R.string.details_remove_member), onClick = onRemove).takeIf { manage },
+                    MessageAction(Icons.Rounded.Block, stringResource(R.string.details_block), destructive = true, onClick = onBlock),
+                ),
+            )
+        }
+    }
+}
+
+/** A group picture as Signal expects it: a square JPEG, at most 512 pixels. */
+private fun groupPhoto(context: android.content.Context, uri: android.net.Uri): ByteArray {
+    val source = android.graphics.ImageDecoder.createSource(context.contentResolver, uri)
+    val bitmap = android.graphics.ImageDecoder.decodeBitmap(source) { decoder, info, _ ->
+        val side = minOf(info.size.width, info.size.height)
+        val scale = minOf(1f, 512f / side)
+        decoder.setTargetSize((info.size.width * scale).toInt().coerceAtLeast(1), (info.size.height * scale).toInt().coerceAtLeast(1))
+        decoder.allocator = android.graphics.ImageDecoder.ALLOCATOR_SOFTWARE
+    }
+    val side = minOf(bitmap.width, bitmap.height)
+    val square = android.graphics.Bitmap.createBitmap(bitmap, (bitmap.width - side) / 2, (bitmap.height - side) / 2, side, side)
+    return java.io.ByteArrayOutputStream().use { out ->
+        square.compress(android.graphics.Bitmap.CompressFormat.JPEG, 88, out)
+        out.toByteArray()
     }
 }
 
@@ -488,7 +656,23 @@ private fun AddPeopleSheet(app: MessenfeurApp, reference: ConversationRef, onDon
     var query by remember { mutableStateOf("") }
     var results by remember { mutableStateOf(emptyList<ContactRecord>()) }
     var chosen by remember { mutableStateOf(emptyList<ContactRecord>()) }
-    LaunchedEffect(query) {
+    val signal = reference.service == ServiceKind.SIGNAL
+    var signalContacts by remember { mutableStateOf(emptyList<ContactRecord>()) }
+    LaunchedEffect(signal) {
+        if (signal) signalContacts = runCatching { app.messenfeur.signalContacts(reference.accountId) }.getOrDefault(emptyList())
+    }
+    LaunchedEffect(query, signalContacts) {
+        if (signal) {
+            val words = query.trim().lowercase()
+            val known = signalContacts.filter { words.isEmpty() || it.name.lowercase().contains(words) || it.username.contains(words) }
+            results = known
+            // A phone number or username not among the contacts is looked up on Signal.
+            if (known.isEmpty() && words.length >= 3 && (words.startsWith("+") || (words.contains('.') && words.any(Char::isDigit)))) {
+                delay(500)
+                results = listOfNotNull(runCatching { app.messenfeur.signalFind(reference.accountId, query.trim()) }.getOrNull())
+            }
+            return@LaunchedEffect
+        }
         if (query.isBlank()) { results = emptyList(); return@LaunchedEffect }
         delay(350)
         results = try {
@@ -517,7 +701,7 @@ private fun AddPeopleSheet(app: MessenfeurApp, reference: ConversationRef, onDon
             TonalSearchField(
                 query = query,
                 onQueryChange = { query = it },
-                label = stringResource(R.string.compose_search_instagram),
+                label = stringResource(if (signal) R.string.compose_search_signal else R.string.compose_search_instagram),
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
             )
             androidx.compose.foundation.lazy.LazyColumn(

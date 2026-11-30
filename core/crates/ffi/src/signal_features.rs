@@ -117,6 +117,8 @@ pub struct CallIdentitiesRecord {
     pub own: Vec<u8>,
     /// The person's, once known.
     pub peer: Option<Vec<u8>>,
+    /// This device's id in the account.
+    pub local_device: u32,
 }
 
 /// One call message, both ways. `opaque` and `candidates` are the calling engine's own data.
@@ -491,8 +493,8 @@ impl MessenfeurCore {
 
     /// The identity keys a call with this person is bound to. Blocks on the network.
     pub fn signal_call_identities(&self, account_id: String, peer: String) -> CoreResult<CallIdentitiesRecord> {
-        let (own, peer) = self.signal_client(&account_id)?.call_identities(peer).map_err(signal_error)?;
-        Ok(CallIdentitiesRecord { own, peer })
+        let (own, peer, local_device) = self.signal_client(&account_id)?.call_identities(peer).map_err(signal_error)?;
+        Ok(CallIdentitiesRecord { own, peer, local_device })
     }
 
     /// Relays for calls, valid for a while. Blocks on the network.

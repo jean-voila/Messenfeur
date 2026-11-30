@@ -82,7 +82,7 @@ enum Command {
     SendStory { story: OutgoingStory, timestamp: u64, reply: Reply<()> },
     StoryViewed { author: String, sent_at: u64 },
     CallSend { peer: String, device: Option<u32>, message: CallMessage, reply: Reply<()> },
-    CallIdentities { peer: String, reply: Reply<(Vec<u8>, Option<Vec<u8>>)> },
+    CallIdentities { peer: String, reply: Reply<(Vec<u8>, Option<Vec<u8>>, u32)> },
     CallRelays(Reply<Vec<TurnRelay>>),
     CallEvent { peer: String, call_id: u64, at_ms: u64, video: bool, incoming: bool, answered: bool },
 }
@@ -297,8 +297,9 @@ impl SignalClient {
         self.ask(COMMAND_TIMEOUT, |reply| Command::CallSend { peer, device, message, reply })
     }
 
-    /// The account's identity key and the person's, which calls are bound to.
-    pub fn call_identities(&self, peer: String) -> Result<(Vec<u8>, Option<Vec<u8>>), SignalError> {
+    /// The account's identity key and the person's, which calls are bound to, and this
+    /// device's id.
+    pub fn call_identities(&self, peer: String) -> Result<(Vec<u8>, Option<Vec<u8>>, u32), SignalError> {
         self.ask(COMMAND_TIMEOUT, |reply| Command::CallIdentities { peer, reply })
     }
 
@@ -732,7 +733,7 @@ fn handle(state: &Shared, command: Command) {
                 let manager = manager_of(&shared)?;
                 let own = manager.own_identity_key().await.map_err(SignalError::from_presage)?;
                 let theirs = manager.peer_identity_key(Aci::from(uuid)).await.map_err(SignalError::from_presage)?;
-                Ok((own, theirs))
+                Ok((own, theirs, u32::from(manager.device_id())))
             });
         }
         Command::CallRelays(reply) => {

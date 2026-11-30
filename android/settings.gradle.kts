@@ -11,6 +11,11 @@ dependencyResolutionManagement {
     repositories {
         google()
         mavenCentral()
+        // Signal's own repository, for RingRTC (calls), as Signal and Molly use it. Only
+        // Signal's artifacts are taken from it.
+        maven("https://build-artifacts.signal.org/libraries/maven/") {
+            content { includeGroup("org.signal") }
+        }
     }
 }
 

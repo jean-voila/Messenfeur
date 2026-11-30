@@ -49,6 +49,8 @@ import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.DoneAll
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Forum
+import androidx.compose.material.icons.rounded.Videocam
+import androidx.compose.material.icons.rounded.Call
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.MoreHoriz
 import androidx.compose.material.icons.rounded.Notifications
@@ -62,6 +64,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialTheme
@@ -148,6 +151,8 @@ fun ConversationScreen(
     onBack: () -> Unit,
     onDetails: () -> Unit,
     onOpenShare: (InstagramShareLink) -> Unit,
+    /** Starts a Signal call with the other person of a direct conversation. */
+    onCall: ((video: Boolean) -> Unit)? = null,
 ) {
     val viewModel = viewModel {
         ConversationViewModel(
@@ -227,6 +232,7 @@ fun ConversationScreen(
     }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(10)) { uris -> sendPicked(uris) }
     var galleryOpen by remember { mutableStateOf(false) }
+    var pollOpen by remember { mutableStateOf(false) }
     var stickersOpen by remember { mutableStateOf(false) }
     val launchSystemPicker = {
         picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo))
@@ -251,6 +257,23 @@ fun ConversationScreen(
     }
     val microphone = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (!granted) viewModel.fail(resources.getString(R.string.conversation_microphone_needed))
+    }
+    // Calls need the microphone, and the camera for video; asked when calling.
+    var pendingCall by remember { mutableStateOf<Boolean?>(null) }
+    val callPermissions = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { granted ->
+        val video = pendingCall ?: return@rememberLauncherForActivityResult
+        pendingCall = null
+        if (granted[Manifest.permission.RECORD_AUDIO] == false) viewModel.fail(resources.getString(R.string.call_permission_microphone))
+        else onCall?.invoke(video && granted[Manifest.permission.CAMERA] != false)
+    }
+    val startCall: ((Boolean) -> Unit)? = onCall?.let { call ->
+        { video ->
+            val needed = buildList {
+                if (context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) add(Manifest.permission.RECORD_AUDIO)
+                if (video && context.checkSelfPermission(Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) add(Manifest.permission.CAMERA)
+            }
+            if (needed.isEmpty()) call(video) else { pendingCall = video; callPermissions.launch(needed.toTypedArray()) }
+        }
     }
 
     DisposableEffect(reference) {
@@ -336,6 +359,16 @@ fun ConversationScreen(
                         }
                     },
                     actions = {
+                        val canCall = startCall != null && viewModel.service == ServiceKind.SIGNAL &&
+                            conversation?.kind == ConversationKind.DIRECT && conversation.request != true
+                        if (canCall && startCall != null) {
+                            IconButton(onClick = { startCall(false) }) {
+                                Icon(Icons.Rounded.Call, stringResource(R.string.call_start_voice))
+                            }
+                            IconButton(onClick = { startCall(true) }) {
+                                Icon(Icons.Rounded.Videocam, stringResource(R.string.call_start_video))
+                            }
+                        }
                         if (conversation != null && !conversation.request) {
                             Box {
                                 FilledTonalIconButton(
@@ -371,6 +404,7 @@ fun ConversationScreen(
                         name = conversation.title,
                         onAccept = viewModel::acceptRequest,
                         onDelete = { viewModel.declineRequest(onBack) },
+                        onBlock = if (viewModel.service == ServiceKind.SIGNAL) ({ viewModel.blockRequest(onBack) }) else null,
                     )
                 } else ComposerBar(
                     draft = draft,
@@ -403,6 +437,7 @@ fun ConversationScreen(
                     onStickers = if (viewModel.service == ServiceKind.INSTAGRAM && viewModel.capabilities.media) {
                         { viewModel.loadStickers(); stickersOpen = true }
                     } else null,
+                    onPoll = if (viewModel.service == ServiceKind.SIGNAL) ({ pollOpen = true }) else null,
                     onStartRecording = {
                         if (context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
                             startRecording()
@@ -498,6 +533,9 @@ fun ConversationScreen(
                                                     onOpenShare = onOpenShare.takeIf { viewModel.service == ServiceKind.INSTAGRAM },
                                                     nameOf = { id -> id?.let { names[it] ?: it } ?: resources.getString(R.string.conversation_you) },
                                                     onReact = { emoji -> viewModel.react(message, emoji) },
+                                                    onVote = { options -> viewModel.vote(message, options) },
+                                                    onEndPoll = { viewModel.endPoll(message) },
+                                                    onCall = startCall.takeIf { conversation?.kind == ConversationKind.DIRECT },
                                                 )
                                             }
                                         }
@@ -589,6 +627,16 @@ fun ConversationScreen(
             onFallback = launchSystemPicker,
         )
     }
+    if (pollOpen) {
+        PollComposerSheet(
+            onDismiss = { pollOpen = false },
+            onSend = { question, options, multiple ->
+                pollOpen = false
+                viewModel.sendPoll(question, options, multiple)
+                if (awayFromLatest) scope.launch { listState.scrollToItem(0) }
+            },
+        )
+    }
     if (stickersOpen) {
         val packs by viewModel.stickerPacks.collectAsStateWithLifecycle()
         val failed by viewModel.stickersFailed.collectAsStateWithLifecycle()
@@ -652,6 +700,9 @@ private fun MessageBubble(
     onOpenShare: ((InstagramShareLink) -> Unit)?,
     nameOf: (String?) -> String,
     onReact: (String) -> Unit,
+    onVote: (List<Int>) -> Unit = {},
+    onEndPoll: () -> Unit = {},
+    onCall: ((Boolean) -> Unit)? = null,
 ) {
     val mine = message.senderRemoteId == null
     val context = LocalContext.current
@@ -691,7 +742,7 @@ private fun MessageBubble(
                 customActions = listOf(CustomAccessibilityAction(replyLabel) { onReply(); true })
             },
         ) {
-            message.replyTo?.let { reply -> ReplyQuote(reply, nameOf, onJumpToQuote) }
+            message.replyTo?.let { reply -> ReplyQuote(reply, nameOf, onJumpToQuote, mine) }
             val body = message.content
             val alone = (body as? MessageContent.Media)?.attachments?.filter { it.standsAlone }.orEmpty()
             alone.forEachIndexed { index, attachment ->
@@ -763,6 +814,9 @@ private fun MessageBubble(
                             }
                             is MessageContent.Ephemeral -> EphemeralAttachment(body, mine) { onOpenEphemeral(message) }
                             is MessageContent.Notice -> Text(body.text, style = MaterialTheme.typography.bodyMedium)
+                            is MessageContent.Poll -> PollBubble(body, mine, onVote, onEndPoll)
+                            is MessageContent.Call -> CallBubble(body, mine, onCall?.let { call -> { call(body.video) } })
+                            is MessageContent.Payment -> PaymentBubble(body, mine)
                             is MessageContent.Unsupported -> Text(
                                 body.description.takeIf(String::isNotBlank) ?: stringResource(R.string.conversation_unsupported),
                                 style = MaterialTheme.typography.bodyMedium,

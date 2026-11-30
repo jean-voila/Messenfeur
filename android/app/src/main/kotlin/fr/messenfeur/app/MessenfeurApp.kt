@@ -50,6 +50,9 @@ class MessenfeurApp : Application(), SmsHost, SingletonImageLoader.Factory {
     private val coreState = MutableStateFlow<CoreState?>(null)
     val state: StateFlow<CoreState?> = coreState.asStateFlow()
 
+    /** Where the transfer of a newly linked Signal device's message history stands. */
+    val signalHistory = MutableStateFlow<fr.messenfeur.core.ffi.HistoryStateRecord?>(null)
+
     /** The conversation on screen, whose new messages need no notification. */
     @Volatile
     var visibleConversation: ConversationRef? = null
@@ -129,6 +132,20 @@ class MessenfeurApp : Application(), SmsHost, SingletonImageLoader.Factory {
             messenfeur.changes.collect { change ->
                 if (change is CoreChange.Incoming && change.reference.accountId != sms.accountId) {
                     onIncomingMessage(change.reference)
+                }
+                if (change is CoreChange.History) {
+                    // Imported batches add up to the count shown.
+                    val previous = signalHistory.value
+                    signalHistory.value = when (val next = change.state) {
+                        is fr.messenfeur.core.ffi.HistoryStateRecord.Importing ->
+                            fr.messenfeur.core.ffi.HistoryStateRecord.Importing(
+                                ((previous as? fr.messenfeur.core.ffi.HistoryStateRecord.Importing)?.messages ?: 0u) + next.messages,
+                            )
+                        else -> next
+                    }
+                }
+                if (change is CoreChange.Call) {
+                    fr.messenfeur.app.calls.SignalCalls.get(this@MessenfeurApp).onSignal(change.signal)
                 }
             }
         }

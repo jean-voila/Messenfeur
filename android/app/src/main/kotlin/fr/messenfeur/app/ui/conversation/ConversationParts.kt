@@ -36,6 +36,7 @@ import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.EmojiEmotions
+import androidx.compose.material.icons.rounded.Poll
 import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.PhotoCamera
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
@@ -109,6 +110,8 @@ internal fun ComposerBar(
     onGallery: () -> Unit,
     /** Opens the sticker tray; `null` where the service has none. */
     onStickers: (() -> Unit)?,
+    /** Writes a poll; `null` where the service has none. */
+    onPoll: (() -> Unit)? = null,
     onStartRecording: () -> Boolean,
     onLockRecording: () -> Unit,
     onStopRecording: () -> Unit,
@@ -214,6 +217,11 @@ internal fun ComposerBar(
                             Icon(Icons.Rounded.EmojiEmotions, stringResource(R.string.conversation_stickers))
                         }
                     }
+                    if (onPoll != null && mode is ComposerMode.Typing && !recording && draft.text.isBlank()) {
+                        IconButton(onClick = { keyboard?.hide(); onPoll() }) {
+                            Icon(Icons.Rounded.Poll, stringResource(R.string.poll_create))
+                        }
+                    }
                     if (voice) {
                         VoiceHoldButton(
                             mode = recordingMode,
@@ -309,17 +317,22 @@ internal fun NoticeRow(text: String) {
 
 /** In place of the composer while the conversation is a message request. */
 @Composable
-internal fun RequestBar(name: String, onAccept: () -> Unit, onDelete: () -> Unit) {
+internal fun RequestBar(name: String, onAccept: () -> Unit, onDelete: () -> Unit, onBlock: (() -> Unit)? = null) {
     Surface(color = MaterialTheme.colorScheme.surfaceContainer) {
         Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 24.dp, vertical = 16.dp)) {
             Text(stringResource(R.string.conversation_request_title, name), style = MaterialTheme.typography.titleMedium)
             Text(
-                stringResource(R.string.conversation_request_body),
+                stringResource(if (onBlock != null) R.string.conversation_request_signal_body else R.string.conversation_request_body),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(top = 4.dp, bottom = 12.dp),
             )
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxWidth()) {
+                if (onBlock != null) {
+                    androidx.compose.material3.OutlinedButton(onClick = onBlock, modifier = Modifier.weight(1f)) {
+                        Text(stringResource(R.string.conversation_request_block))
+                    }
+                }
                 androidx.compose.material3.OutlinedButton(onClick = onDelete, modifier = Modifier.weight(1f)) {
                     Text(stringResource(R.string.conversation_request_delete))
                 }
@@ -333,9 +346,13 @@ internal fun RequestBar(name: String, onAccept: () -> Unit, onDelete: () -> Unit
 
 /** The answered message, with a link to the original when it is in the transcript. */
 @Composable
-internal fun ReplyQuote(reply: ReplyRecord, senderName: (String?) -> String, onJump: (() -> Unit)?) {
-    val text = if (reply.found) previewLine(LocalContext.current, reply.kind, reply.preview)
-        else stringResource(R.string.conversation_reply_missing)
+internal fun ReplyQuote(reply: ReplyRecord, senderName: (String?) -> String, onJump: (() -> Unit)?, mine: Boolean = false) {
+    val story = reply.remoteId.startsWith("story:")
+    val text = when {
+        story -> stringResource(if (mine) R.string.conversation_reply_story else R.string.conversation_reply_your_story)
+        reply.found -> previewLine(LocalContext.current, reply.kind, reply.preview)
+        else -> stringResource(R.string.conversation_reply_missing)
+    }
     val shape = MaterialTheme.shapes.medium
     val colors = MaterialTheme.colorScheme
     val label = stringResource(R.string.conversation_jump_to_quote)
@@ -386,6 +403,9 @@ internal fun ReactionChips(reactions: List<ReactionRecord>, onToggle: (String) -
 }
 
 internal fun MessageContent.kindOf() = when (this) {
+    is MessageContent.Poll -> fr.messenfeur.core.ffi.ContentKind.POLL
+    is MessageContent.Call -> fr.messenfeur.core.ffi.ContentKind.CALL
+    is MessageContent.Payment -> fr.messenfeur.core.ffi.ContentKind.PAYMENT
     is MessageContent.Text -> fr.messenfeur.core.ffi.ContentKind.TEXT
     is MessageContent.Media -> attachments.firstOrNull()?.kind ?: fr.messenfeur.core.ffi.ContentKind.FILE
     is MessageContent.Ephemeral -> if (video) fr.messenfeur.core.ffi.ContentKind.EPHEMERAL_VIDEO else fr.messenfeur.core.ffi.ContentKind.EPHEMERAL_PHOTO
@@ -394,6 +414,9 @@ internal fun MessageContent.kindOf() = when (this) {
 }
 
 internal fun MessageContent.textOf(): String? = when (this) {
+    is MessageContent.Poll -> question
+    is MessageContent.Call -> null
+    is MessageContent.Payment -> note
     is MessageContent.Text -> text
     is MessageContent.Media -> caption
     is MessageContent.Unsupported -> description

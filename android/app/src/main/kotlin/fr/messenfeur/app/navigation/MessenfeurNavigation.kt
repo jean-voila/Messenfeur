@@ -1,5 +1,8 @@
 package fr.messenfeur.app.navigation
 
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.first
+
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.fadeOut
@@ -33,6 +36,8 @@ import kotlinx.coroutines.flow.Flow
 @Composable
 fun MessenfeurNavigation(app: MessenfeurApp, openRequests: Flow<Conversation>) {
     val backStack = rememberNavBackStack(Inbox)
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
     val forward = if (LocalLayoutDirection.current == LayoutDirection.Ltr) 1 else -1
 
     LaunchedEffect(openRequests) {
@@ -69,6 +74,14 @@ fun MessenfeurNavigation(app: MessenfeurApp, openRequests: Flow<Conversation>) {
                     onSignalLogin = { backStack.add(SignalLogin) },
                     onRequests = { backStack.add(MessageRequests) },
                     onArchive = { backStack.add(Archive) },
+                    onStories = { backStack.add(Stories) },
+                )
+            }
+            entry<Stories> {
+                fr.messenfeur.app.ui.stories.StoriesScreen(
+                    app = app,
+                    onBack = { backStack.removeAt(backStack.lastIndex) },
+                    onOpenConversation = { reference -> backStack.add(reference.destination()) },
                 )
             }
             entry<Archive> {
@@ -94,6 +107,19 @@ fun MessenfeurNavigation(app: MessenfeurApp, openRequests: Flow<Conversation>) {
                     onBack = { backStack.removeAt(backStack.lastIndex) },
                     onDetails = { backStack.add(ConversationDetails(destination.accountId, destination.remoteId)) },
                     onOpenShare = { backStack.add(InstagramShare(destination.accountId, it.url)) },
+                    onCall = { video ->
+                        scope.launch {
+                            val conversation = app.messenfeur.conversation(destination.reference).first()
+                            fr.messenfeur.app.calls.CallActivity.call(
+                                context,
+                                destination.accountId,
+                                destination.remoteId,
+                                video,
+                                conversation?.title ?: destination.remoteId,
+                                conversation?.participants?.singleOrNull()?.avatarUrl,
+                            )
+                        }
+                    },
                 )
             }
             entry<ConversationDetails> { destination ->

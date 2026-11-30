@@ -87,6 +87,51 @@ class Messenfeur private constructor(private val core: MessenfeurCore) {
 
     suspend fun declineRequest(reference: ConversationRef) = io { core.declineRequest(reference) }
 
+    /** Blocks the sender of a Signal message request and deletes it. */
+    suspend fun blockRequest(reference: ConversationRef) = io { core.blockRequest(reference) }
+
+    // Signal: polls, people, groups, stories and calls.
+
+    suspend fun sendPoll(reference: ConversationRef, question: String, options: List<String>, multiple: Boolean): MessageRecord =
+        io { core.sendPoll(reference, question, options, multiple) }
+
+    suspend fun votePoll(messageId: String, options: List<Int>) = io { core.votePoll(messageId, options.map(Int::toUInt)) }
+
+    suspend fun endPoll(messageId: String) = io { core.endPoll(messageId) }
+
+    /** Someone on Signal, by phone number (international format) or username. */
+    suspend fun signalFind(accountId: String, query: String): ContactRecord? = io { core.signalFind(accountId, query) }
+
+    suspend fun signalCreateGroup(accountId: String, title: String, people: List<ContactRecord>, avatar: ByteArray?): ConversationRef =
+        io { core.signalCreateGroup(accountId, title, people, avatar) }
+
+    suspend fun signalGroup(reference: ConversationRef): fr.messenfeur.core.ffi.GroupDetailsRecord = io { core.signalGroup(reference) }
+
+    suspend fun signalEditGroup(reference: ConversationRef, change: fr.messenfeur.core.ffi.GroupChangeRecord) =
+        io { core.signalEditGroup(reference, change) }
+
+    /** Stories of the Signal accounts, newest first. */
+    val stories: Flow<List<fr.messenfeur.core.ffi.StoryRecord>>
+        get() = refreshedOn({ it is CoreChange.Stories || it is CoreChange.Accounts }) { core.stories() }
+
+    suspend fun markStoryViewed(accountId: String, remoteId: String) = io { core.markStoryViewed(accountId, remoteId) }
+
+    suspend fun replyToStory(accountId: String, remoteId: String, text: String): ConversationRef =
+        io { core.replyToStory(accountId, remoteId, text) }
+
+    suspend fun postStory(accountId: String, story: fr.messenfeur.core.ffi.OutgoingStoryRecord) = io { core.postStory(accountId, story) }
+
+    suspend fun signalCallSend(accountId: String, peer: String, device: UInt?, callId: ULong, kind: fr.messenfeur.core.ffi.CallSignalKind) =
+        io { core.signalCallSend(accountId, peer, device, callId, kind) }
+
+    suspend fun signalCallIdentities(accountId: String, peer: String): fr.messenfeur.core.ffi.CallIdentitiesRecord =
+        io { core.signalCallIdentities(accountId, peer) }
+
+    suspend fun signalCallRelays(accountId: String): List<fr.messenfeur.core.ffi.TurnRelayRecord> = io { core.signalCallRelays(accountId) }
+
+    suspend fun signalRecordCall(accountId: String, peer: String, callId: ULong, video: Boolean, incoming: Boolean, answered: Boolean, declined: Boolean, atMs: Long) =
+        io { core.signalRecordCall(accountId, peer, callId, video, incoming, answered, declined, atMs) }
+
     fun conversation(reference: ConversationRef): Flow<ConversationSummaryRecord?> =
         refreshedOn({ it is CoreChange.Inbox }) { core.conversation(reference) }
 

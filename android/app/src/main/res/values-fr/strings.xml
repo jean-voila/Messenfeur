@@ -102,7 +102,7 @@
     <string name="compose_remove_person">Retirer %1$s</string>
     <string name="requests_title">Invitations</string>
     <string name="requests_empty">Aucune invitation</string>
-    <string name="requests_explanation">Les personnes que vous ne suivez pas peuvent demander à vous écrire. Elles ne savent pas que vous avez vu leur invitation tant que vous ne l’acceptez pas.</string>
+    <string name="requests_explanation">Les personnes que vous ne suivez pas ou qui ne sont pas dans vos contacts peuvent demander à vous écrire. Elles ne savent pas que vous avez vu leur invitation tant que vous ne l’acceptez pas.</string>
     <string name="conversation_request_title">%1$s veut vous envoyer un message</string>
     <string name="conversation_request_body">Cette personne ne saura pas que vous l’avez vu tant que vous n’acceptez pas.</string>
     <string name="conversation_request_accept">Accepter</string>
@@ -303,4 +303,144 @@
         <item quantity="many">%d semaines</item>
         <item quantity="other">%d semaines</item>
     </plurals>
+
+    <!-- Signal : types de contenu -->
+    <string name="content_poll">Sondage</string>
+    <string name="content_call">Appel</string>
+    <string name="content_payment">Paiement</string>
+    <string name="conversation_reply_story">A répondu à une story</string>
+    <string name="conversation_reply_your_story">A répondu à votre story</string>
+    <!-- Sondages -->
+    <string name="poll_label">Sondage</string>
+    <string name="poll_choose_one">Un seul choix</string>
+    <string name="poll_choose_several">Un ou plusieurs choix</string>
+    <string name="poll_final">Résultats définitifs</string>
+    <plurals name="poll_votes">
+        <item quantity="one">%d vote</item>
+        <item quantity="many">%d votes</item>
+        <item quantity="other">%d votes</item>
+    </plurals>
+    <string name="poll_end">Clore le sondage</string>
+    <string name="poll_end_confirm">Clore ce sondage ? Plus personne ne pourra voter.</string>
+    <string name="poll_create">Sondage</string>
+    <string name="poll_new_title">Nouveau sondage</string>
+    <string name="poll_question">Question</string>
+    <string name="poll_option">Option %d</string>
+    <string name="poll_add_option">Ajouter une option</string>
+    <string name="poll_remove_option">Retirer l’option %d</string>
+    <string name="poll_allow_multiple">Autoriser plusieurs réponses</string>
+    <string name="poll_send">Envoyer le sondage</string>
+    <string name="poll_voted_option">%1$s, %2$s, votre choix</string>
+    <string name="poll_option_votes">%1$s, %2$s</string>
+    <!-- Appels -->
+    <string name="call_voice">Appel vocal</string>
+    <string name="call_video">Appel vidéo</string>
+    <string name="call_missed_voice">Appel vocal manqué</string>
+    <string name="call_missed_video">Appel vidéo manqué</string>
+    <string name="call_declined">Appel refusé</string>
+    <string name="call_not_answered">Pas de réponse</string>
+    <string name="call_outgoing_voice">Appel vocal sortant</string>
+    <string name="call_outgoing_video">Appel vidéo sortant</string>
+    <string name="call_incoming_voice">Appel vocal entrant</string>
+    <string name="call_incoming_video">Appel vidéo entrant</string>
+    <string name="call_back">Rappeler</string>
+    <string name="call_start_voice">Appel vocal</string>
+    <string name="call_start_video">Appel vidéo</string>
+    <string name="call_status_calling">Appel en cours…</string>
+    <string name="call_status_ringing">Sonnerie…</string>
+    <string name="call_status_connecting">Connexion…</string>
+    <string name="call_status_reconnecting">Reconnexion…</string>
+    <string name="call_status_ended">Appel terminé</string>
+    <string name="call_status_busy">Occupé</string>
+    <string name="call_status_no_answer">Pas de réponse</string>
+    <string name="call_status_declined">Refusé</string>
+    <string name="call_status_failed">L’appel a échoué</string>
+    <string name="call_status_answered_elsewhere">Décroché sur un autre appareil</string>
+    <string name="call_status_declined_elsewhere">Refusé sur un autre appareil</string>
+    <string name="call_status_identity">Le numéro de sécurité a changé. Vérifiez-le dans Signal sur votre téléphone avant d’appeler.</string>
+    <string name="call_incoming_title">%s Signal</string>
+    <string name="call_answer">Répondre</string>
+    <string name="call_answer_video">Répondre en vidéo</string>
+    <string name="call_decline">Refuser</string>
+    <string name="call_hang_up">Raccrocher</string>
+    <string name="call_mute">Couper le micro</string>
+    <string name="call_unmute">Rétablir le micro</string>
+    <string name="call_speaker">Haut-parleur</string>
+    <string name="call_camera_on">Activer la caméra</string>
+    <string name="call_camera_off">Désactiver la caméra</string>
+    <string name="call_flip">Changer de caméra</string>
+    <string name="call_remote_muted">%s a coupé son micro</string>
+    <string name="call_permission_microphone">Messenfeur a besoin du micro pour les appels.</string>
+    <string name="call_permission_camera">Messenfeur a besoin de la caméra pour les appels vidéo.</string>
+    <string name="call_channel_incoming">Appels entrants</string>
+    <string name="call_channel_ongoing">Appels en cours</string>
+    <string name="call_ongoing">Appel en cours</string>
+    <string name="call_end_to_end">Chiffré de bout en bout</string>
+    <!-- Paiements -->
+    <string name="payment_title">Paiement</string>
+    <string name="payment_sent_title">Vous avez envoyé un paiement</string>
+    <string name="payment_amount_hidden">Le montant reste dans le portefeuille de Signal sur votre téléphone.</string>
+    <string name="payment_activation_request">Vous demande d’activer les paiements</string>
+    <string name="payment_activation_request_mine">Vous lui avez demandé d’activer les paiements</string>
+    <string name="payment_activated">A activé les paiements</string>
+    <!-- Demandes -->
+    <string name="conversation_request_block">Bloquer</string>
+    <string name="conversation_request_signal_body">Cette personne ne saura pas que vous avez vu sa demande tant que vous ne l’acceptez pas. Accepter lui montre votre nom et votre photo de profil.</string>
+    <!-- Stories -->
+    <string name="stories_title">Stories</string>
+    <string name="stories_open">Stories</string>
+    <string name="stories_empty">Aucune story ces dernières 24 heures</string>
+    <string name="stories_mine">Ma story</string>
+    <string name="stories_add">Ajouter à ma story</string>
+    <string name="stories_add_text">Texte</string>
+    <string name="stories_add_photo">Photo</string>
+    <string name="stories_text_hint">Écrivez quelque chose</string>
+    <string name="stories_post">Partager</string>
+    <string name="stories_posting">Partage de votre story…</string>
+    <string name="stories_posted">Partagée avec vos contacts Signal</string>
+    <string name="stories_reply_hint">Répondre à %s</string>
+    <string name="stories_replied">Réponse envoyée</string>
+    <string name="stories_no_replies">Les réponses sont désactivées pour cette story</string>
+    <string name="stories_unseen">Nouveau</string>
+    <string name="stories_in_group">Dans %s</string>
+    <string name="stories_close">Fermer</string>
+    <string name="stories_audience">Votre story est visible 24 heures par vos contacts Signal.</string>
+    <string name="stories_color">Couleur du fond</string>
+    <!-- Nouveau message : Signal -->
+    <string name="new_signal_find_hint">Numéro de téléphone ou nom d’utilisateur</string>
+    <string name="new_signal_find">Chercher sur Signal</string>
+    <string name="new_signal_not_found">Aucun compte Signal pour « %s »</string>
+    <string name="new_signal_find_explanation">Les numéros sont vérifiés de façon privée par la découverte de contacts de Signal. Les noms d’utilisateur ressemblent à nom.01.</string>
+    <string name="new_signal_group_name">Nom du groupe</string>
+    <string name="new_signal_group_create">Créer le groupe</string>
+    <string name="new_signal_group_invited">Les personnes qui ne vous ont pas partagé leur profil sont invitées et rejoignent le groupe en acceptant.</string>
+    <!-- Gestion des groupes -->
+    <string name="details_admin">Admin</string>
+    <string name="details_invited">Invité·e</string>
+    <string name="details_you">Vous</string>
+    <string name="details_make_admin">Nommer admin</string>
+    <string name="details_remove_admin">Retirer des admins</string>
+    <string name="details_remove_member">Retirer du groupe</string>
+    <string name="details_remove_member_confirm">Retirer %s du groupe ?</string>
+    <string name="details_description">Description</string>
+    <string name="details_description_hint">Ajouter une description du groupe</string>
+    <string name="details_change_photo">Changer la photo du groupe</string>
+    <string name="details_remove_photo">Retirer la photo du groupe</string>
+    <string name="details_edit_group">Modifier le groupe</string>
+    <string name="details_group_invitation">Vous avez été invité·e dans ce groupe</string>
+    <!-- Transfert de l’historique -->
+    <string name="history_waiting">Choisissez « Transférer l’historique des messages » sur votre téléphone pour retrouver vos messages récents ici.</string>
+    <string name="history_downloading">Téléchargement de votre historique…</string>
+    <plurals name="history_importing">
+        <item quantity="one">%d message importé</item>
+        <item quantity="many">%d messages importés</item>
+        <item quantity="other">%d messages importés</item>
+    </plurals>
+    <plurals name="history_done">
+        <item quantity="one">Historique transféré : %d message</item>
+        <item quantity="many">Historique transféré : %d messages</item>
+        <item quantity="other">Historique transféré : %d messages</item>
+    </plurals>
+    <string name="history_skipped">Lié sans l’historique des messages</string>
+    <string name="history_failed">L’historique des messages n’a pas pu être transféré</string>
 </resources>
