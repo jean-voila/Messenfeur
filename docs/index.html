@@ -1,0 +1,146 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Messenfeur: Signal, Instagram and SMS in one open-source app for Android and iOS</title>
+    <meta name="description" content="Messenfeur is a free, open-source messaging app for Android and iOS. Signal, Instagram direct messages and SMS in one inbox, with each service's own protocol, no server and no tracking.">
+    <meta name="keywords" content="Signal client, Molly, Instagram direct messages, SMS app, unified inbox, Android, iOS, open source, Material 3 Expressive, Liquid Glass, privacy">
+    <meta name="robots" content="index, follow, max-image-preview:large">
+    <meta name="theme-color" content="#05061C">
+    <link rel="canonical" href="https://jean-voila.github.io/Messenfeur/">
+    <link rel="icon" type="image/png" href="assets/img/icon.png">
+    <link rel="icon" type="image/svg+xml" href="assets/img/logo.svg">
+
+    <meta property="og:type" content="website">
+    <meta property="og:site_name" content="Messenfeur">
+    <meta property="og:url" content="https://jean-voila.github.io/Messenfeur/">
+    <meta property="og:title" content="Messenfeur: Signal, Instagram and SMS in one open-source app">
+    <meta property="og:description" content="One inbox for Signal, Instagram and SMS, on Android and iOS. Each service's own protocol, no server, no tracking.">
+    <meta property="og:image" content="https://jean-voila.github.io/Messenfeur/assets/img/banner.png">
+    <meta property="og:locale" content="en_US">
+    <meta name="twitter:card" content="summary_large_image">
+    <meta name="twitter:title" content="Messenfeur: Signal, Instagram and SMS in one open-source app">
+    <meta name="twitter:description" content="One inbox for Signal, Instagram and SMS, on Android and iOS. No server, no tracking.">
+    <meta name="twitter:image" content="https://jean-voila.github.io/Messenfeur/assets/img/banner.png">
+
+    <script type="application/ld+json">
+    [{
+        "@context": "https://schema.org",
+        "@type": "SoftwareApplication",
+        "name": "Messenfeur",
+        "operatingSystem": "Android 10 or later, iOS 26 or later",
+        "applicationCategory": "CommunicationApplication",
+        "description": "Free, open-source messaging app for Android and iOS: Signal, Instagram direct messages and SMS in one inbox, with each service's own protocol, no server and no tracking.",
+        "license": "https://www.gnu.org/licenses/agpl-3.0.html",
+        "isAccessibleForFree": true,
+        "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" },
+        "url": "https://jean-voila.github.io/Messenfeur/",
+        "codeRepository": "https://github.com/jean-voila/Messenfeur",
+        "screenshot": "https://jean-voila.github.io/Messenfeur/assets/img/screens/inbox.jpg",
+        "author": { "@type": "Person", "name": "jean-voila", "url": "https://github.com/jean-voila" }
+    }, {
+        "@context": "https://schema.org",
+        "@type": "FAQPage",
+        "mainEntity": [
+            { "@type": "Question", "name": "Does Messenfeur replace the Signal app?", "acceptedAnswer": { "@type": "Answer", "text": "No, unless you want it to. By default it links to your account as a new device, like Signal Desktop: Signal keeps working on your phone." } },
+            { "@type": "Question", "name": "Is there a Messenfeur server?", "acceptedAnswer": { "@type": "Answer", "text": "No. The app talks to Signal and Instagram directly, and messages stay encrypted on your phone." } },
+            { "@type": "Question", "name": "Can Instagram restrict my account?", "acceptedAnswer": { "@type": "Answer", "text": "Using a third-party app is against Meta's terms. Instagram may ask you to confirm it's you, or restrict the account." } },
+            { "@type": "Question", "name": "Which phones are supported?", "acceptedAnswer": { "@type": "Answer", "text": "Android 10 or later. iOS 26 or later through AltStore, once released." } }
+        ]
+    }]
+    </script>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Google+Sans+Flex:opsz,wght,ROND@6..144,400..800,100&display=swap" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Roboto+Flex:opsz,wght@8..144,400..800&display=swap" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Rounded:opsz,wght,FILL,GRAD@24,400,0,0&display=block" rel="stylesheet">
+    <link rel="stylesheet" href="assets/site.css">
+</head>
+<body>
+    <div class="bg" aria-hidden="true"><span class="bubble one"></span><span class="bubble two"></span></div>
+    <header class="hero">
+        <img class="logo" src="assets/img/logo.svg" width="112" height="112" alt="">
+        <h1>Messenfeur</h1>
+        <p class="lead">Signal, Instagram and SMS in one open-source messaging app for Android and iOS.</p>
+        <p class="services"><span class="badge signal">Signal</span><span class="badge instagram">Instagram</span><span class="badge sms">SMS</span></p>
+        <div class="actions">
+            <a class="button primary" href="https://github.com/jean-voila/Messenfeur"><span class="icon" aria-hidden="true">code</span>Source code</a>
+            <a class="button" href="https://github.com/jean-voila/Messenfeur#install"><span class="icon" aria-hidden="true">download</span>Install</a>
+            <a class="button" href="FAQ.md"><span class="icon" aria-hidden="true">help</span>FAQ</a>
+        </div>
+        <p class="note">Early development: no release yet.</p>
+    </header>
+    <main>
+        <section class="screens" aria-label="Screenshots">
+            <figure><img src="assets/img/screens/inbox.jpg" width="540" height="1205" loading="lazy" alt="Messenfeur inbox with Signal, Instagram and SMS conversations"><figcaption>Inbox</figcaption></figure>
+            <figure><img src="assets/img/screens/conversation.jpg" width="540" height="1205" loading="lazy" alt="A Signal conversation with a photo, a reply, a voice message and reactions"><figcaption>Signal</figcaption></figure>
+            <figure><img src="assets/img/screens/group.jpg" width="540" height="1205" loading="lazy" alt="An Instagram group conversation"><figcaption>Instagram group</figcaption></figure>
+            <figure><img src="assets/img/screens/signal-group.jpg" width="540" height="1205" loading="lazy" alt="A Signal group conversation with a poster"><figcaption>Signal group</figcaption></figure>
+            <figure><img src="assets/img/screens/details.jpg" width="540" height="1205" loading="lazy" alt="Conversation details with mute and disappearing messages"><figcaption>Details</figcaption></figure>
+            <figure><img src="assets/img/screens/new.jpg" width="540" height="1205" loading="lazy" alt="New message picker with Signal contacts"><figcaption>New message</figcaption></figure>
+            <figure><img src="assets/img/screens/settings.jpg" width="540" height="1205" loading="lazy" alt="Settings with the Signal, Instagram and SMS accounts"><figcaption>Settings</figcaption></figure>
+        </section>
+        <p class="caption">Screenshots of the demo build: people, messages and pictures are fictional.</p>
+
+        <section id="why">
+            <h2>One inbox, three services</h2>
+            <div class="pair">
+                <div class="card list">
+                    <h3><span class="icon ok" aria-hidden="true">check_circle</span>In Messenfeur</h3>
+                    <ul>
+                        <li>Signal, end-to-end encrypted, with Signal's protocol</li>
+                        <li>Instagram direct messages and groups</li>
+                        <li>SMS and MMS on Android</li>
+                        <li>The service always visible on each conversation</li>
+                    </ul>
+                </div>
+                <div class="card list">
+                    <h3><span class="icon no" aria-hidden="true">block</span>Left out</h3>
+                    <ul>
+                        <li>The Instagram feed, reels and stories</li>
+                        <li>Ads and suggestions</li>
+                        <li>Any Messenfeur server</li>
+                        <li>Analytics and tracking</li>
+                    </ul>
+                </div>
+            </div>
+        </section>
+
+        <section id="features">
+            <h2>Features</h2>
+            <div class="grid">
+                <article class="card"><span class="icon" aria-hidden="true">forum</span><h3>Unified inbox</h3><p>Filters per service, search, pins, archive</p></article>
+                <article class="card"><span class="icon" aria-hidden="true">link</span><h3>Signal linking</h3><p>A linked device, like Signal Desktop</p></article>
+                <article class="card"><span class="icon" aria-hidden="true">reply</span><h3>Replies</h3><p>Swipe to reply, quotes that jump back</p></article>
+                <article class="card"><span class="icon" aria-hidden="true">add_reaction</span><h3>Reactions</h3><p>Edit, unsend, react, wherever allowed</p></article>
+                <article class="card"><span class="icon" aria-hidden="true">mic</span><h3>Voice</h3><p>Record, lock, preview, play at 2×</p></article>
+                <article class="card"><span class="icon" aria-hidden="true">photo_library</span><h3>Media</h3><p>Photos, videos, GIFs, view-once</p></article>
+                <article class="card"><span class="icon" aria-hidden="true">timer</span><h3>Disappearing</h3><p>Signal timers, counted from reading</p></article>
+                <article class="card"><span class="icon" aria-hidden="true">palette</span><h3>Your look</h3><p>Nuit or wallpaper colors, typefaces</p></article>
+            </div>
+        </section>
+
+        <section id="how">
+            <h2>Under the hood</h2>
+            <div class="grid wide">
+                <article class="card"><span class="icon" aria-hidden="true">memory</span><h3>A shared Rust core</h3><p>One implementation of each protocol for Android and iOS, with native interfaces on top: Material 3 Expressive and SwiftUI with Liquid Glass.</p></article>
+                <article class="card"><span class="icon" aria-hidden="true">lock</span><h3>Encrypted on the phone</h3><p>Messages and keys in a SQLCipher database, its key held by the Android Keystore or the iOS Keychain. Pictures from encrypted services stay in memory.</p></article>
+                <article class="card"><span class="icon" aria-hidden="true">shield</span><h3>The services' own security</h3><p>Second factors, captchas and safety numbers appear as the services show them. Messenfeur never works around them.</p></article>
+            </div>
+        </section>
+
+        <section id="faq">
+            <h2>FAQ</h2>
+            <details><summary>Does Messenfeur replace the Signal app?</summary><p>Not by default. It links to your account as a new device, like Signal Desktop, and Signal keeps working on your phone. You can also register a number with Messenfeur as its only Signal app.</p></details>
+            <details><summary>Is there a Messenfeur server?</summary><p>No. The app talks to Signal and Instagram directly, and on Android a foreground service keeps those connections open so messages arrive in time.</p></details>
+            <details><summary>Can Instagram restrict my account?</summary><p>Using a third-party app is against Meta's terms. Instagram may ask you to confirm it's you, or restrict the account. Messenfeur keeps its traffic close to the official app's.</p></details>
+            <details><summary>What is not there yet?</summary><p>Calls, stories, payments, polls, Signal group management and finding people on Signal by phone number. See the <a href="https://github.com/jean-voila/Messenfeur#status">status</a>.</p></details>
+            <p><a href="FAQ.md">All questions</a> · <a href="PRIVACY.md">Privacy</a></p>
+        </section>
+    </main>
+    <footer>
+        <p>Messenfeur is free software under the <a href="https://www.gnu.org/licenses/agpl-3.0.html">AGPL-3.0</a>. It is not made by Signal, Meta or Instagram.</p>
+    </footer>
+</body>
+</html>

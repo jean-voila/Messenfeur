@@ -1,0 +1,3 @@
+User-agent: *
+Allow: /
+Sitemap: https://jean-voila.github.io/Messenfeur/sitemap.xml

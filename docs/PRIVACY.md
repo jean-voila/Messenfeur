@@ -1,0 +1,34 @@
+# Privacy
+
+Messenfeur has no server, no analytics and no tracking.
+
+## What the app talks to
+
+- **Signal's servers**, with Signal's protocol (libsignal), when a Signal account is linked or
+  registered.
+- **Instagram's servers**, the way Instagram's Android app does, when an Instagram account is
+  signed in.
+- **The phone's SMS and MMS provider**, on Android, when Messenfeur is the default SMS app.
+- **Signal's captcha page**, only while registering a number, when Signal asks for it.
+
+## What stays on the phone
+
+- Messages, contacts, keys and sessions, in an encrypted database (SQLCipher). Its key is 32
+  random bytes, sealed by the Android Keystore (StrongBox when available) or kept in the iOS
+  Keychain for this device only. The database is excluded from backups and device transfers.
+- Each Signal account keeps its keys, sessions, contacts and groups in its own encrypted
+  database, opened with a random passphrase stored in the main database.
+- Pictures and files from Signal are downloaded and decrypted in memory when shown; they are not
+  written to disk.
+
+## What is never kept or sent
+
+- Passwords are never stored. The Instagram password goes encrypted to Instagram at sign-in.
+- Tokens, keys and message contents never reach the logs.
+- Nothing is sent to the developers of Messenfeur.
+
+## Deleting your data
+
+Settings → Sign out removes an account and everything Messenfeur kept for it; for a linked
+Signal device, it also unlinks the device from the account. Settings → Delete local data removes
+the database and its key. Messages stay with each service, and SMS stay in the Android provider.

@@ -8,8 +8,10 @@
 - Secrets never touch the disk unprotected and never reach logs: the database key is wrapped by the Android Keystore or kept in the iOS Keychain (this device only), passwords are never stored, tokens and message contents are never logged.
 - Never bypass a service's own security: second factors, checkpoints, safety numbers, registration locks are shown to the person as they are.
 - Instagram goes through `core/instagram-go`, a Go module wrapping the mautrix-meta library (instameow) behind a small C API (`mf_ig_*`, JSON in and out). Event handlers in Go must never take the client's main lock: instameow calls them synchronously while connecting. Sign-in calls use their own long-lived context. On Android the library is built with `-tags netcgo` (bionic resolver).
+- Signal goes through `core/crates/signal`, which runs presage (pinned git revision) on one thread per account with a single-threaded Tokio runtime and a local task set: presage's futures are not `Send`. Each account has its own presage store, `messenfeur-signal-<id>.db` next to `messenfeur.db`, opened with a random passphrase kept in the account's secret. `rusqlite` must stay on the `libsqlite3-sys` version presage's store uses (patched to whisperfish's fork in `core/Cargo.toml`); building needs `SQLX_OFFLINE=true` (set in `core/.cargo/config.toml`).
 - Instagram's protocol reference is the private Direct-Docs repository (`/Volumes/DEV/repos/Direct-Docs` on the maintainer's machine). Do not copy its fixtures or extracts here; write independent test vectors.
 - Keep three things apart in tests and in claims: state machines tested offline, doubles of a transport, and successes against the real services. Do not call a service integration working before it has exchanged real messages both ways.
+- Visuals follow `design/IDENTITY.md` (Nuit palette, Google Sans Flex, the logo from `design/build-logo.py`). Screenshots for the README, the site and the Sketch files come from the demo build (`./gradlew :app:installDemo`, application id `fr.messenfeur.demo`), whose conversations are fictional; never use captures of real accounts, and check each capture for notifications.
 - Include motion in new or changed Android UI. Use Material 3 motion and native gesture progress for panels, navigation, and state changes. Check both entry and exit, reversals and cancellation where applicable, and respect the system's reduced-motion setting. Verify the movement on a device when it is part of the requested behavior.
 
 ## Commands
@@ -76,6 +78,18 @@ ADB, including `input text`. Since then:
 - A live exchange needs the maintainer's go-ahead for that session, and the maintainer performs
   the counterpart's side by hand.
 
+### Signal on the Pixel
+
+- Messenfeur links as a new device of the maintainer's Signal account. Signal on the same phone
+  refuses a `sgnl://linkdevice` address opened from another app: it asks to rescan the code with
+  its camera. Do not work around it (no injected camera image, no automation of the scanner).
+  Share the code to another screen and let the maintainer scan it with the phone.
+- Do not register the maintainer's number as primary: it would sign out the Signal app on that
+  phone. Registration needs a separate test number and the maintainer at hand (captcha, code).
+- Message only the account's own "Note to Self" for live tests, unless the maintainer names a
+  counterpart for that session. Signal Desktop on the Mac is another linked device of the same
+  account and shows those notes.
+
 ### Instagram test accounts
 
 | Handle | Role |
@@ -111,4 +125,5 @@ and contact numbers out of test notes.
 | Real Instagram exchange on the Pixel | The original session verified direct text both ways with `the counterpart account`, thread history pagination, foreground and background arrival with a notification, and a read receipt. It also verified group creation with both test counterparts and a sent group message, replies and reactions in both directions, editing and unsending visible in Instagram, a sent synthetic photo, and a received sticker and GIF. |
 | Android interface on the Pixel | The redesign checks exercised search, light and dark themes, predictive-back blur, reply and reaction controls, gallery scrolling and transitions, voice locking, cancellation and local draft playback, profile enlargement, group details and tab swipes, invitation navigation and badge, archive and unarchive, group picker navigation, and persistent font settings. These are interface checks. |
 | Pending live-service checks | Re-run the affected exchange when changing the transport. Sending a voice message or video, accepting or deleting invitations, and server-side mute, blocking or group membership changes still need live coverage. Camera capture and view-once sending are outside the current Android UI. |
+| Signal | Offline: the mapping tests in `core/crates/signal` (texts, media, stickers, view-once, previews, quotes, reactions, edits, deletions, receipts, reads elsewhere, typing, timers) and the core's handling of them in `core/crates/ffi/src/tests.rs`. On the Pixel (2026-11-30): the link screen reached Signal's provisioning service and showed its code; Signal's own app refused the address opened from ADB and asked for its camera, so no account was linked yet. Pending: link by scanning, then receive and send a note to self both ways, a reaction, an edit, a deletion, an attachment and a disappearing timer, and check Signal Desktop. Registration as primary is untested. |
 | SMS and iOS | The original Pixel tests left the default SMS role with the user's existing app. Arrange a separate SMS test before changing the role, since doing so affects Google Messages RCS on that phone. Confirm Android and iOS behavior independently. An iOS build is build evidence. |

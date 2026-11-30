@@ -18,7 +18,7 @@ the conversations of every service; each platform has its own native interface o
 │  engine  outgoing attempts, sequenced streams (pure, tested)     │
 │  ffi     the interface both apps call                            │
 │  instagram  wrapper of instagram-go (mautrix instameow, Go, C API)│
-│  (next)  signal (libsignal + presage)                            │
+│  signal  presage + libsignal-service, one thread per account     │
 └──────────────────────────────────────────────────────────────────┘
 ```
 
@@ -29,7 +29,8 @@ the conversations of every service; each platform has its own native interface o
 | Shared code | Rust core with UniFFI bindings; native interfaces | The only reusable Signal client stack is in Rust (`libsignal`, `presage`). Protocols are written and tested once for both platforms. |
 | License | AGPL-3.0 | Required by `libsignal` and `presage`. |
 | Servers | None, ever | Android keeps its connections open in the foreground; iOS fetches when the app runs or the system grants background time. |
-| Signal | Messenfeur registers as the primary device | It replaces the official Signal app on that number. |
+| Signal | Messenfeur links as a new device by default, as Signal Desktop and Molly do; registering a number as primary is offered too | Linking keeps the official app on the phone. Signal accepts a link only from its own camera scanner, so the code can be shared to another screen. |
+| Signal stack | presage (pinned revision) without contact discovery; its SQLCipher store per account, next to Messenfeur's database | presage's store needs sqlx; both stores link whisperfish's libsqlite3-sys, so `rusqlite` follows its version. Discovery (CDSI) would bring BoringSSL, which conflicts with SQLCipher's OpenSSL. |
 | Instagram | The library of the mautrix-meta bridge (instameow, Go, AGPL-3.0), built from `core/instagram-go` and linked into the core | It reimplements Instagram's Android client: the account center (CAA/Bloks) sign-in with Instagram's own second factors, the inbox, and the real-time stream. mautrix updates it as Instagram changes. Static archive on iOS, shared object on Android (Go has no static archives there). |
 | Instagram traffic | Sync like the official app, from the local cache; every request through a limiter in `instagram-go` that persists across restarts and pauses after refusals | Bursts of requests at a fixed rhythm got an account flagged as automated. The cache already holds what was loaded once. |
 | SMS/MMS | Android only, as the default SMS app | The system provider stays the source of truth; Messenfeur mirrors it into the core. RCS is not available to third-party apps. |
@@ -45,6 +46,14 @@ the conversations of every service; each platform has its own native interface o
   without an answer before its deadline becomes `Uncertain` until its echo shows up.
 - Incoming data from a platform store (the Android SMS provider) is imported by remote id
   (`sms:<id>`, `mms:<id>`), so re-imports and echoes of our own messages are recognized.
+- Signal identifies a message by its author and sent timestamp; Messenfeur stores that pair as the
+  remote id (`aci:timestamp`), chosen before sending, so quotes, reactions, receipts, edits and
+  deletions find their target. A group's remote id is its public identifier
+  (`group:<hex>`), never its master key. presage's futures are not `Send`: each account runs on
+  its own thread with a single-threaded runtime, and its events are applied in order by one
+  worker, as Instagram's are.
+- Disappearing messages count down from when they are read (received) or sent (the account's
+  own); a thread in the core deletes them when their time is up.
 - A sequenced service stream applies only contiguous changes and commits its cursor with
   them; a gap is fetched before the held changes are applied; an older snapshot generation
   is dropped.
@@ -60,7 +69,8 @@ If the key can no longer be read, the apps offer to delete the local data. Messa
 each service and SMS stay in the Android provider.
 
 Media (photos, GIFs, stickers, voice, video) are stored as the service's references, not as
-files. The apps load them on demand and keep them in memory only: there is no unencrypted
+files. Signal's references hold the attachment pointer and its key (`signal-attachment:`); the
+core downloads and decrypts them on demand and hands the bytes to Coil and Media3 in memory. The apps load them on demand and keep them in memory only: there is no unencrypted
 disk cache. The core names what each message is (`ContentKind`); the apps put it into words in
 the person's language.
 
@@ -68,8 +78,9 @@ the person's language.
 
 | Path | Content |
 | --- | --- |
-| `core/` | Rust workspace: `model`, `store`, `engine`, `instagram`, `ffi`, and the `uniffi-bindgen` helper; `instagram-go/` is the Go module wrapping instameow behind a C API |
+| `core/` | Rust workspace: `model`, `store`, `engine`, `instagram`, `signal`, `ffi`, and the `uniffi-bindgen` helper; `instagram-go/` is the Go module wrapping instameow behind a C API |
 | `android/` | Gradle project: `app`, `core` (bindings + Keystore), `designsystem`, `sms` |
 | `ios/` | `project.yml` for XcodeGen, the `Messenfeur` app sources, the `MessenfeurCore` Swift package |
 | `scripts/` | Core builds for Android and iOS, iOS app build |
-| `design/` | Identity and design system sources (to come) |
+| `design/` | Identity (`IDENTITY.md`), logo geometry, Sketch sources and their build scripts |
+| `docs/` | Website (GitHub Pages), FAQ, privacy, screenshots and README artwork |

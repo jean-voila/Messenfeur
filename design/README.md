@@ -1,0 +1,76 @@
+# Design
+
+- [IDENTITY.md](IDENTITY.md): typeface, Nuit palette, logo, depth, shapes and rules for every visual.
+- [`build-logo.py`](build-logo.py): the logo's geometry. It writes `logo.svg` (master on its night
+  squircle), `logo-glyph.svg`, `logo-mono.svg`, the Android launcher and notification icons, and
+  `docs/assets/img/logo.svg`. Run it with `python3 design/build-logo.py`; it needs nothing else.
+- `logo.png`: 1024 × 1024 export of the master, made by `build-artwork.js`.
+- [`build-artwork.js`](build-artwork.js): rebuilds the three Sketch documents below from native
+  layers, the logo and the screenshots, and exports their PNGs.
+- [`embed-font.py`](embed-font.py): embeds Google Sans Flex in a `.sketch` file, so the text
+  renders with the right font on a Mac without the font installed.
+- [`build-demo-pictures.js`](build-demo-pictures.js): draws the pictures of the demo build
+  (`android/app/src/demo/assets/demo/`), saved as `messenfeur-demo-pictures.sketch`.
+
+The Sketch documents are source files tracked in Git. They embed their screenshot layers and the
+vector logo. Keep the fonts, the palette, the phone frames and the frame sizes when replacing a
+screenshot or a text.
+
+## Screenshots
+
+`docs/assets/img/screens/` holds the app's screens, also used by the website: `inbox`,
+`conversation` (a Signal conversation), `group` (an Instagram group), `signal-group`, `details`,
+`new` (new message) and `settings`. They come from the **demo build**, which has its own
+application id (`fr.messenfeur.demo`), fills its own database with fictional conversations and
+never connects to a service:
+
+```sh
+cd android && ./gradlew :app:installDemo
+adb shell cmd locale set-app-locales fr.messenfeur.demo --locales en-US
+adb shell am start -n fr.messenfeur.demo/fr.messenfeur.app.MainActivity
+adb exec-out screencap -p > inbox.png
+```
+
+The status bar is then repainted in the app background with a neutral "9:41", so nothing of the
+phone it was taken on remains. Check every capture for notifications before using it.
+
+## README artwork
+
+[`messenfeur-preview.sketch`](messenfeur-preview.sketch) contains three exportable frames:
+
+| Frame | Size | Export |
+| --- | --- | --- |
+| `banner` | 1280 × 640 | [banner.png](../docs/assets/img/banner.png), also the GitHub social preview |
+| `preview-conversations`: inbox, Signal conversation, Instagram group, details | 2400 × 1350 | [preview-conversations.png](../docs/assets/img/preview-conversations.png) |
+| `preview-everywhere`: Signal group, new message, settings | 2400 × 1350 | [preview-everywhere.png](../docs/assets/img/preview-everywhere.png) |
+
+## Instagram artwork
+
+[`messenfeur-instagram.sketch`](messenfeur-instagram.sketch) contains a 1080 × 1920 `story` and
+four 1080 × 1350 carousel slides (`carousel-01` to `carousel-04`: one inbox, Signal natively,
+Instagram without the feed, yours). The carousel background is a single `container` → `night`
+gradient; the story keeps the bubble shapes and the lime accent. Social exports go outside the
+repository, with `--context.output`.
+
+## Logo exports
+
+[`messenfeur-logo.sketch`](messenfeur-logo.sketch) exports `design/logo.png`, the iOS icon
+(`ios/Messenfeur/Resources/Assets.xcassets/AppIcon.appiconset/icon-1024.png`) and the round icon
+of the README and website (`docs/assets/img/icon.png`).
+
+## Rebuilding
+
+From Sketch 2025.3 or later, with the repository path:
+
+```sh
+python3 design/build-logo.py
+/Applications/Sketch.app/Contents/MacOS/sketchtool run-script \
+  'eval(String(NSString.stringWithContentsOfFile_encoding_error(context.repository + "/design/build-artwork.js", 4, null)))' \
+  --context='{"repository":"/path/to/Messenfeur","output":"/path/to/exports"}' \
+  --without-activating=YES
+python3 design/embed-font.py design/messenfeur-preview.sketch design/messenfeur-instagram.sketch
+```
+
+For direct edits, open the tracked Sketch source, duplicate a frame, replace its screenshot
+layer or live text, and save it back here. To keep a direct edit when rebuilding, apply the same
+change in the script.
