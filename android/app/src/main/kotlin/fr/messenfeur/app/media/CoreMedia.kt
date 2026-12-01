@@ -25,7 +25,7 @@ import kotlin.math.min
  * fetched and decrypted by the core, then kept in memory: nothing is written to disk.
  */
 object CoreMedia {
-    private val schemes = setOf("signal-attachment", "signal-avatar", "signal-group-avatar")
+    private val schemes = setOf("signal-attachment", "signal-avatar", "signal-group-avatar", "telegram-file")
 
     fun handles(reference: String?): Boolean = reference != null && reference.substringBefore(':') in schemes
 

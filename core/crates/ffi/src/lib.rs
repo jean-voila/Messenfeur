@@ -12,6 +12,7 @@ mod instagram_stickers;
 mod records;
 mod signal;
 mod signal_features;
+mod telegram;
 
 use messenfeur_model::{
     Account, AccountId, Conversation, ConversationKey, Message, MessageBody, MessageId, MessageState, Sender, Service,
@@ -26,6 +27,7 @@ pub use instagram::{ContactRecord, LoginFieldRecord, LoginOptionRecord, LoginPro
 pub use instagram_share::*;
 pub use records::*;
 pub use signal_features::*;
+pub use telegram::TelegramLoginStep;
 
 uniffi::setup_scaffolding!();
 
@@ -85,6 +87,7 @@ pub struct MessenfeurCore {
     transports: Mutex<HashMap<Service, Arc<dyn PlatformTransport>>>,
     instagram: instagram::Instagram,
     signal: signal::Signal,
+    telegram: telegram::Telegram,
     this: OnceLock<Weak<MessenfeurCore>>,
 }
 
@@ -275,6 +278,7 @@ impl MessenfeurCore {
         match key.service() {
             Service::Instagram => self.mark_instagram_read(&key),
             Service::Signal => self.mark_signal_read(&key, unread),
+            Service::Telegram => self.mark_telegram_read(&key),
             Service::Sms => {}
         }
         self.notify(&[CoreChange::Inbox]);
@@ -457,6 +461,12 @@ impl MessenfeurCore {
                     core.signal.pending_media.lock().unwrap_or_else(|p| p.into_inner()).insert(id.clone(), pending);
                 })
             }
+            Service::Telegram => {
+                let pending = Arc::new(media.data);
+                self.send_with(reference, body, reply_to, |core, id| {
+                    core.telegram.pending_media.lock().unwrap_or_else(|p| p.into_inner()).insert(id.clone(), pending);
+                })
+            }
             Service::Sms => Err(CoreError::InvalidArgument { detail: "this service cannot send media from Messenfeur yet".into() }),
         }?;
         // The recording's own levels are the waveform of the sent voice message.
@@ -567,6 +577,7 @@ impl MessenfeurCore {
 
 impl MessenfeurCore {
     fn with_store(store: Store, locale: String, directory: PathBuf) -> Arc<MessenfeurCore> {
+        let telegram = telegram::Telegram::new(directory.clone(), locale.clone());
         let (instagram, events) = instagram::Instagram::new(locale);
         let (signal, signal_events) = signal::Signal::new(directory);
         let core = Arc::new(MessenfeurCore {
@@ -575,12 +586,14 @@ impl MessenfeurCore {
             transports: Mutex::new(HashMap::new()),
             instagram,
             signal,
+            telegram,
             this: OnceLock::new(),
         });
         let _ = core.this.set(Arc::downgrade(&core));
         instagram::start_worker(Arc::downgrade(&core), events);
         signal::start_worker(Arc::downgrade(&core), signal_events);
         signal::start_expiry(Arc::downgrade(&core));
+        telegram::start_worker(Arc::downgrade(&core));
         core
     }
 
@@ -652,6 +665,8 @@ impl MessenfeurCore {
                     let remote = messenfeur_signal::MessageKey::new(key.account.local().to_owned(), sent_at_ms as u64).remote_id();
                     (MessageId(format!("signal:{remote}")), Some(remote))
                 }
+                // Telegram numbers a message once it reaches the server; the core's id stands until then.
+                Service::Telegram => (MessageId(format!("telegram:out:{}", uuid::Uuid::new_v4().simple())), None),
                 Service::Sms => (MessageId(uuid::Uuid::new_v4().to_string()), None),
             };
             let message = Message {
@@ -679,13 +694,16 @@ impl MessenfeurCore {
     /// its result before returning.
     fn dispatch(&self, message: Message) -> CoreResult<()> {
         let service = message.conversation.service();
-        if service == Service::Instagram || service == Service::Signal {
+        if matches!(service, Service::Instagram | Service::Signal | Service::Telegram) {
             self.store().update_message_state(&message.id, &MessageState::Sending)?;
             let reference = ConversationRef::from(&message.conversation);
-            if service == Service::Instagram {
-                self.send_instagram(message);
-            } else {
-                self.send_signal(message);
+            match service {
+                Service::Instagram => self.send_instagram(message),
+                Service::Signal => self.send_signal(message),
+                _ => {
+                    let media = self.telegram.pending_media.lock().unwrap_or_else(|p| p.into_inner()).remove(&message.id);
+                    self.send_telegram(message, media);
+                }
             }
             self.notify(&[CoreChange::Inbox, CoreChange::Conversation { reference }]);
             return Ok(());

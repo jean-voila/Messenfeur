@@ -86,7 +86,7 @@ class ConversationViewModel(
 
     /** Tells the other side whether a message is being written, at most every 10 seconds. */
     fun composing(active: Boolean) {
-        if (service != ServiceKind.SIGNAL) return
+        if (service != ServiceKind.SIGNAL && service != ServiceKind.TELEGRAM) return
         val now = System.currentTimeMillis()
         if (active && now - typingSentAt < 10_000) return
         if (!active && typingSentAt == 0L) return

@@ -50,8 +50,9 @@ shapes, and an acid lime that appears once.
 | `outline` | `#2C3170` | `#C5C7E3` | Hairlines, borders |
 | `bezel` | `#474C86` | `#75789C` | Phone frame border on visuals |
 
-The app uses a deeper variant of Nuit, for long reading on a phone: darker night surfaces
-(`#040517` background), a deeper periwinkle (`#7C86F2` dark, `#2A2DC0` light) and the account's
+The app uses a quieter variant of Nuit, for long reading on a phone: in dark mode the surfaces
+are a neutral graphite (`#111114` background, containers `#19191D` to `#333338`), not night
+blue; the blue stays in a deeper periwinkle (`#7C86F2` dark, `#2A2DC0` light) and the account's
 own bubbles in a dark ultramarine (`#2125AE` dark). The full Material 3 schemes are in
 `android/designsystem/src/main/kotlin/fr/messenfeur/designsystem/Color.kt` (`NuitDark`,
 `NuitLight`); iOS uses the `Nuit`, `AccentColor`, `BubbleMine` and `LaunchBackground` assets.

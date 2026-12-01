@@ -12,25 +12,28 @@ import androidx.compose.ui.graphics.SolidColor
 enum class ServiceStyle(@DrawableRes val glyph: Int?) {
     Instagram(R.drawable.ic_service_instagram),
     Signal(R.drawable.ic_service_signal),
+    Telegram(R.drawable.ic_service_telegram),
     /** SMS has no brand: it uses the Material "sms" symbol and a deep teal. */
     Sms(null),
 }
 
 /**
  * Badge fills. Each service keeps the colours people know it by, with a white glyph: the
- * Instagram gradient, Signal blue, and a deep teal for SMS. They read the same on light and
+ * Instagram gradient, Signal blue, Telegram's sky blue, and a deep teal for SMS. They read the same on light and
  * dark surfaces, so both themes share them.
  */
 @Immutable
 data class ServiceColors(
     val instagram: Brush,
     val signal: Brush,
+    val telegram: Brush,
     val sms: Brush,
     val onBadge: Color,
 ) {
     fun of(service: ServiceStyle): Brush = when (service) {
         ServiceStyle.Instagram -> instagram
         ServiceStyle.Signal -> signal
+        ServiceStyle.Telegram -> telegram
         ServiceStyle.Sms -> sms
     }
 }
@@ -50,6 +53,7 @@ private val InstagramGradient = Brush.linearGradient(
 internal fun serviceColors(dark: Boolean) = ServiceColors(
     instagram = InstagramGradient,
     signal = SolidColor(Color(0xFF3A76F0)),
+    telegram = SolidColor(Color(0xFF2AABEE)),
     sms = SolidColor(Color(0xFF0E7C86)),
     onBadge = Color.White,
 )

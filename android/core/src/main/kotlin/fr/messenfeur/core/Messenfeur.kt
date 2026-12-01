@@ -22,6 +22,7 @@ import fr.messenfeur.core.ffi.PlatformMessage
 import fr.messenfeur.core.ffi.PlatformTransport
 import fr.messenfeur.core.ffi.ServiceCapabilities
 import fr.messenfeur.core.ffi.ServiceKind
+import fr.messenfeur.core.ffi.TelegramLoginStep
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.channels.BufferOverflow
@@ -229,6 +230,34 @@ class Messenfeur private constructor(private val core: MessenfeurCore) {
 
     suspend fun signalConversationWith(accountId: String, contact: ContactRecord): ConversationRef =
         io { core.signalConversationWith(accountId, contact) }
+
+    // Telegram
+
+    /** Gives the app's Telegram API credentials; Telegram stays unavailable without them. */
+    fun telegramConfigure(apiId: Int, apiHash: String) = core.telegramConfigure(apiId, apiHash)
+
+    /** Whether this build can use Telegram (TDLib shipped, API credentials set). */
+    val telegramAvailable: Boolean get() = core.telegramAvailable()
+
+    suspend fun telegramLoginBegin(): TelegramLoginStep = io { core.telegramLoginBegin() }
+
+    suspend fun telegramLoginPhone(phoneNumber: String): TelegramLoginStep = io { core.telegramLoginPhone(phoneNumber) }
+
+    suspend fun telegramLoginCode(code: String): TelegramLoginStep = io { core.telegramLoginCode(code) }
+
+    suspend fun telegramLoginPassword(password: String): TelegramLoginStep = io { core.telegramLoginPassword(password) }
+
+    suspend fun telegramLoginResend(): TelegramLoginStep = io { core.telegramLoginResend() }
+
+    suspend fun telegramLoginCancel() = io { core.telegramLoginCancel() }
+
+    /** Opens the stored Telegram accounts; TDLib keeps them in sync. */
+    suspend fun connectTelegram() = io { core.connectTelegram() }
+
+    suspend fun telegramSearch(accountId: String, query: String): List<ContactRecord> = io { core.telegramSearch(accountId, query) }
+
+    suspend fun telegramConversationWith(accountId: String, contact: ContactRecord): ConversationRef =
+        io { core.telegramConversationWith(accountId, contact) }
 
     /** The bytes of an encrypted attachment or picture, in memory only. Blocks on the network. */
     fun loadMediaBlocking(reference: String): ByteArray = core.loadMedia(reference)

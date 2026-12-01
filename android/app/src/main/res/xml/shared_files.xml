@@ -1,4 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <paths>
     <cache-path name="shared" path="shared/" />
+    <!-- A photo the camera app writes for the composer, deleted once read. -->
+    <cache-path name="camera" path="camera/" />
 </paths>

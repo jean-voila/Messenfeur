@@ -87,13 +87,14 @@ import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-fun SettingsScreen(app: MessenfeurApp, onBack: () -> Unit, onInstagramLogin: () -> Unit, onSignalLogin: () -> Unit) {
+fun SettingsScreen(app: MessenfeurApp, onBack: () -> Unit, onInstagramLogin: () -> Unit, onSignalLogin: () -> Unit, onTelegramLogin: () -> Unit) {
     val context = LocalContext.current
     val colorSource by app.preferences.colorSource.collectAsStateWithLifecycle()
     var confirmReset by remember { mutableStateOf(false) }
     val accounts by app.messenfeur.accounts.collectAsStateWithLifecycle(initialValue = emptyList())
     val instagram = accounts.firstOrNull { it.service == ServiceKind.INSTAGRAM }
     val signal = accounts.firstOrNull { it.service == ServiceKind.SIGNAL }
+    val telegram = accounts.firstOrNull { it.service == ServiceKind.TELEGRAM }
     var confirmSignOut by remember { mutableStateOf<AccountRecord?>(null) }
     val scope = rememberCoroutineScope()
     var refresh by remember { mutableIntStateOf(0) }
@@ -144,9 +145,23 @@ fun SettingsScreen(app: MessenfeurApp, onBack: () -> Unit, onInstagramLogin: () 
                     action = if (instagram == null || instagram.status !is AccountStatus.Active) onInstagramLogin else ({ confirmSignOut = instagram }),
                     actionLabel = stringResource(if (instagram == null || instagram.status !is AccountStatus.Active) R.string.settings_sign_in else R.string.settings_sign_out),
                 )
+                if (telegram != null || app.messenfeur.telegramAvailable) {
+                    HorizontalDivider(Modifier.padding(horizontal = 16.dp))
+                    AccountRow(
+                        service = ServiceStyle.Telegram,
+                        name = telegram?.handle ?: stringResource(R.string.service_telegram),
+                        status = when (telegram?.status) {
+                            null -> stringResource(R.string.settings_not_signed_in)
+                            is AccountStatus.Active -> telegram.displayName
+                            else -> stringResource(R.string.settings_needs_attention)
+                        },
+                        action = if (telegram == null || telegram.status !is AccountStatus.Active) onTelegramLogin else ({ confirmSignOut = telegram }),
+                        actionLabel = stringResource(if (telegram == null || telegram.status !is AccountStatus.Active) R.string.settings_sign_in else R.string.settings_sign_out),
+                    )
+                }
             }
 
-            if (instagram != null || signal != null) {
+            if (instagram != null || signal != null || telegram != null) {
                 val power = context.getSystemService(PowerManager::class.java)
                 val exempt = remember(refresh) { power.isIgnoringBatteryOptimizations(context.packageName) }
                 SectionLabel(stringResource(R.string.settings_background))

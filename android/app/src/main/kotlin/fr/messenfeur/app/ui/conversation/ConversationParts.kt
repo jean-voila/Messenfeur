@@ -1,6 +1,14 @@
 package fr.messenfeur.app.ui.conversation
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.expandHorizontally
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.shrinkHorizontally
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -36,7 +44,6 @@ import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.EmojiEmotions
-import androidx.compose.material.icons.rounded.Poll
 import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.PhotoCamera
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
@@ -60,6 +67,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.stringResource
@@ -89,8 +97,9 @@ internal sealed interface ComposerMode {
 }
 
 /**
- * The message field, with what the service allows around it: a photo or video, a voice
- * message when the field is empty, and the answered or edited message above it.
+ * The message field, with what the service allows around it: the camera, the gallery and
+ * stickers inside the field while it is empty, a voice message or the send button after it,
+ * and the answered or edited message above it. It floats on the conversation's own surface.
  */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
@@ -107,11 +116,11 @@ internal fun ComposerBar(
     recordingLevel: Float,
     voicePreview: OutgoingMedia?,
     recordingElapsedMs: () -> Long,
+    /** Takes a photo with the camera and sends it. */
+    onCamera: () -> Unit,
     onGallery: () -> Unit,
     /** Opens the sticker tray; `null` where the service has none. */
     onStickers: (() -> Unit)?,
-    /** Writes a poll; `null` where the service has none. */
-    onPoll: (() -> Unit)? = null,
     onStartRecording: () -> Boolean,
     onLockRecording: () -> Unit,
     onStopRecording: () -> Unit,
@@ -131,13 +140,30 @@ internal fun ComposerBar(
         }
     }
     val colors = MaterialTheme.colorScheme
-    Surface(color = colors.surface) {
-        Column(Modifier.fillMaxWidth().navigationBarsPadding().imePadding()) {
-            when (mode) {
+    val motion = MaterialTheme.motionScheme
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .background(colors.surface)
+            .navigationBarsPadding()
+            .imePadding()
+            .padding(start = 10.dp, end = 10.dp, top = 4.dp, bottom = 10.dp),
+    ) {
+        AnimatedContent(
+            targetState = mode,
+            contentKey = { it::class },
+            transitionSpec = {
+                (fadeIn(motion.defaultEffectsSpec()) + expandVertically(motion.defaultSpatialSpec(), expandFrom = Alignment.Bottom)) togetherWith
+                    (fadeOut(motion.fastEffectsSpec()) + shrinkVertically(motion.defaultSpatialSpec(), shrinkTowards = Alignment.Bottom)) using
+                    SizeTransform(clip = false)
+            },
+            label = "Composer mode",
+        ) { shown ->
+            when (shown) {
                 is ComposerMode.Replying -> ModeBanner(
                     icon = { Icon(Icons.AutoMirrored.Rounded.Reply, contentDescription = null, modifier = Modifier.size(18.dp)) },
-                    title = stringResource(R.string.conversation_replying_to, mode.name),
-                    detail = mode.to.content.let { previewLine(LocalContext.current, it.kindOf(), it.textOf()) },
+                    title = stringResource(R.string.conversation_replying_to, shown.name),
+                    detail = shown.to.content.let { previewLine(LocalContext.current, it.kindOf(), it.textOf()) },
                     cancel = stringResource(R.string.conversation_reply_cancel),
                     onCancel = onCancelMode,
                 )
@@ -148,81 +174,106 @@ internal fun ComposerBar(
                     cancel = stringResource(R.string.conversation_edit_cancel),
                     onCancel = onCancelMode,
                 )
-                ComposerMode.Typing -> Unit
+                ComposerMode.Typing -> Box(Modifier.fillMaxWidth())
             }
-            AnimatedContent(
-                targetState = voicePreview,
-                transitionSpec = {
-                    (fadeIn() + slideInVertically { it / 3 }) togetherWith (fadeOut() + slideOutVertically { it / 4 })
-                },
-                label = "Voice draft",
-            ) { preview ->
-                if (preview != null) {
-                    VoicePreviewBar(preview, onDiscardRecording, onSendRecording, onVoicePlaybackError)
-                } else Row(
-                    verticalAlignment = Alignment.Bottom,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 7.dp),
-                ) {
-                    val media = canAttach && mode !is ComposerMode.Editing
-                    val voice = canRecord && mode !is ComposerMode.Editing && (draft.text.isBlank() || recording)
-                    if (media) {
-                        FilledTonalIconButton(
-                            onClick = {},
-                            enabled = false,
-                            shapes = IconButtonDefaults.shapes(),
-                        ) {
-                            Icon(Icons.Rounded.PhotoCamera, stringResource(R.string.conversation_camera))
-                        }
+        }
+        AnimatedContent(
+            targetState = voicePreview,
+            transitionSpec = {
+                (fadeIn(motion.defaultEffectsSpec()) + scaleIn(motion.defaultSpatialSpec(), initialScale = 0.92f)) togetherWith
+                    (fadeOut(motion.fastEffectsSpec()) + scaleOut(motion.fastSpatialSpec(), targetScale = 0.92f))
+            },
+            label = "Voice draft",
+        ) { preview ->
+            if (preview != null) {
+                VoicePreviewBar(preview, onDiscardRecording, onSendRecording, onVoicePlaybackError)
+            } else Row(
+                verticalAlignment = Alignment.Bottom,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                val media = canAttach && mode !is ComposerMode.Editing
+                val voice = canRecord && mode !is ComposerMode.Editing && (draft.text.isBlank() || recording)
+                if (media) {
+                    FilledTonalIconButton(
+                        onClick = { keyboard?.hide(); onCamera() },
+                        enabled = !recording,
+                        shapes = IconButtonDefaults.shapes(),
+                        colors = IconButtonDefaults.filledTonalIconButtonColors(
+                            containerColor = colors.surfaceContainerHigh,
+                            contentColor = colors.onSurface,
+                        ),
+                        modifier = Modifier.size(44.dp),
+                    ) {
+                        Icon(Icons.Rounded.PhotoCamera, stringResource(R.string.conversation_camera))
                     }
+                }
+                Surface(
+                    shape = RoundedCornerShape(22.dp),
+                    color = colors.surfaceContainerHigh,
+                    modifier = Modifier.weight(1f).heightIn(min = 44.dp),
+                ) {
                     AnimatedContent(
                         targetState = recordingMode,
-                        modifier = Modifier.weight(1f),
                         transitionSpec = {
-                            (fadeIn() + slideInVertically { it / 4 }) togetherWith (fadeOut() + slideOutVertically { -it / 4 })
+                            (fadeIn(motion.defaultEffectsSpec()) + slideInVertically(motion.defaultSpatialSpec()) { it / 2 }) togetherWith
+                                (fadeOut(motion.fastEffectsSpec()) + slideOutVertically(motion.fastSpatialSpec()) { -it / 2 })
                         },
                         label = "Voice recording",
                     ) { activeMode ->
                         if (activeMode != null) {
                             RecordingHint(activeMode, recordingElapsedMs, recordingLevel, onDiscardRecording)
-                        } else {
-                            Surface(
-                                shape = RoundedCornerShape(26.dp),
-                                color = colors.surfaceContainerHigh,
-                                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                        } else Row(verticalAlignment = Alignment.CenterVertically) {
+                            Box(
+                                Modifier.weight(1f).padding(start = 16.dp, end = 8.dp, top = 10.dp, bottom = 10.dp),
+                                contentAlignment = Alignment.CenterStart,
                             ) {
-                                Box(Modifier.padding(horizontal = 14.dp, vertical = 12.dp), contentAlignment = Alignment.CenterStart) {
-                                    if (draft.text.isEmpty()) {
-                                        Text(hint, style = BubbleTextStyle, color = colors.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                if (draft.text.isEmpty()) {
+                                    Text(hint, style = BubbleTextStyle, color = colors.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                }
+                                BasicTextField(
+                                    state = draft,
+                                    textStyle = BubbleTextStyle.copy(color = colors.onSurface),
+                                    cursorBrush = SolidColor(colors.primary),
+                                    lineLimits = TextFieldLineLimits.MultiLine(maxHeightInLines = 6),
+                                    keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
+                                    modifier = Modifier.fillMaxWidth().focusRequester(focus).semantics { contentDescription = hint },
+                                )
+                            }
+                            // Inside the field while it is empty; they make room for the text as it grows.
+                            AnimatedVisibility(
+                                visible = draft.text.isBlank() && mode !is ComposerMode.Editing && (media || onStickers != null),
+                                enter = fadeIn(motion.defaultEffectsSpec()) + expandHorizontally(motion.defaultSpatialSpec(), expandFrom = Alignment.Start) +
+                                    scaleIn(motion.defaultSpatialSpec(), initialScale = 0.6f),
+                                exit = fadeOut(motion.fastEffectsSpec()) + shrinkHorizontally(motion.fastSpatialSpec(), shrinkTowards = Alignment.Start) +
+                                    scaleOut(motion.fastSpatialSpec(), targetScale = 0.6f),
+                            ) {
+                                Row(Modifier.padding(end = 2.dp)) {
+                                    if (onStickers != null) {
+                                        IconButton(onClick = { keyboard?.hide(); onStickers() }, shapes = IconButtonDefaults.shapes(), modifier = Modifier.size(40.dp)) {
+                                            Icon(Icons.Rounded.EmojiEmotions, stringResource(R.string.conversation_stickers), tint = colors.onSurfaceVariant)
+                                        }
                                     }
-                                    BasicTextField(
-                                        state = draft,
-                                        textStyle = BubbleTextStyle.copy(color = colors.onSurface),
-                                        cursorBrush = SolidColor(colors.primary),
-                                        lineLimits = TextFieldLineLimits.MultiLine(maxHeightInLines = 6),
-                                        keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
-                                        modifier = Modifier.fillMaxWidth().focusRequester(focus).semantics { contentDescription = hint },
-                                    )
+                                    if (media) {
+                                        IconButton(onClick = { keyboard?.hide(); onGallery() }, shapes = IconButtonDefaults.shapes(), modifier = Modifier.size(40.dp)) {
+                                            Icon(Icons.Rounded.Image, stringResource(R.string.conversation_gallery), tint = colors.onSurfaceVariant)
+                                        }
+                                    }
                                 }
                             }
                         }
                     }
-                    if (media && (recording || draft.text.isBlank())) {
-                        IconButton(onClick = { keyboard?.hide(); onGallery() }, enabled = !recording) {
-                            Icon(Icons.Rounded.Image, stringResource(R.string.conversation_gallery))
-                        }
-                    }
-                    if (onStickers != null && mode !is ComposerMode.Editing && (recording || draft.text.isBlank())) {
-                        IconButton(onClick = { keyboard?.hide(); onStickers() }, enabled = !recording) {
-                            Icon(Icons.Rounded.EmojiEmotions, stringResource(R.string.conversation_stickers))
-                        }
-                    }
-                    if (onPoll != null && mode is ComposerMode.Typing && !recording && draft.text.isBlank()) {
-                        IconButton(onClick = { keyboard?.hide(); onPoll() }) {
-                            Icon(Icons.Rounded.Poll, stringResource(R.string.poll_create))
-                        }
-                    }
-                    if (voice) {
+                }
+                AnimatedContent(
+                    targetState = voice,
+                    transitionSpec = {
+                        (fadeIn(motion.fastEffectsSpec()) + scaleIn(motion.fastSpatialSpec(), initialScale = 0.5f)) togetherWith
+                            (fadeOut(motion.fastEffectsSpec()) + scaleOut(motion.fastSpatialSpec(), targetScale = 0.5f)) using
+                            SizeTransform(clip = false)
+                    },
+                    label = "Send or record",
+                ) { showVoice ->
+                    if (showVoice) {
                         VoiceHoldButton(
                             mode = recordingMode,
                             level = recordingLevel,
@@ -236,7 +287,11 @@ internal fun ComposerBar(
                             onClick = onSend,
                             enabled = draft.text.isNotBlank(),
                             shapes = IconButtonDefaults.shapes(),
-                            modifier = Modifier.size(48.dp),
+                            colors = IconButtonDefaults.filledIconButtonColors(
+                                containerColor = sendContainerColor(),
+                                contentColor = sendContentColor(),
+                            ),
+                            modifier = Modifier.size(44.dp),
                         ) {
                             val editing = mode is ComposerMode.Editing
                             Icon(
@@ -251,13 +306,14 @@ internal fun ComposerBar(
     }
 }
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun ModeBanner(icon: @Composable () -> Unit, title: String, detail: String?, cancel: String, onCancel: () -> Unit) {
     Surface(
         color = MaterialTheme.colorScheme.secondaryContainer,
         contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
-        shape = MaterialTheme.shapes.large,
-        modifier = Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = 8.dp),
+        shape = RoundedCornerShape(22.dp),
+        modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(start = 14.dp, end = 4.dp)) {
             icon()
@@ -267,7 +323,7 @@ private fun ModeBanner(icon: @Composable () -> Unit, title: String, detail: Stri
                     Text(detail, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
-            IconButton(onClick = onCancel) { Icon(Icons.Rounded.Close, contentDescription = cancel) }
+            IconButton(onClick = onCancel, shapes = IconButtonDefaults.shapes()) { Icon(Icons.Rounded.Close, contentDescription = cancel) }
         }
     }
 }
@@ -284,7 +340,7 @@ private fun RecordingHint(mode: VoiceRecording, elapsedMs: () -> Long, level: Fl
     }
     val colors = MaterialTheme.colorScheme
     val amplitude by animateFloatAsState(level, MaterialTheme.motionScheme.fastSpatialSpec(), label = "Voice level")
-    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().heightIn(min = 44.dp).padding(start = 16.dp)) {
         Box(
             Modifier.size(10.dp).graphicsLayer {
                 scaleX = 0.72f + amplitude * 0.6f
@@ -420,4 +476,17 @@ internal fun MessageContent.textOf(): String? = when (this) {
     is MessageContent.Unsupported -> description
     is MessageContent.Ephemeral -> null
     is MessageContent.Notice -> text
+}
+
+/** The send and record buttons: a light periwinkle on dark surfaces, the brand blue on light ones. */
+@Composable
+internal fun sendContainerColor(): androidx.compose.ui.graphics.Color {
+    val colors = MaterialTheme.colorScheme
+    return if (colors.surface.luminance() < 0.5f) colors.primaryFixedDim else colors.primary
+}
+
+@Composable
+internal fun sendContentColor(): androidx.compose.ui.graphics.Color {
+    val colors = MaterialTheme.colorScheme
+    return if (colors.surface.luminance() < 0.5f) colors.onPrimaryFixed else colors.onPrimary
 }

@@ -15,17 +15,19 @@ pub use ids::{AccountId, ConversationKey, MessageId};
 pub enum Service {
     Instagram,
     Signal,
+    Telegram,
     Sms,
 }
 
 impl Service {
-    pub const ALL: [Service; 3] = [Service::Instagram, Service::Signal, Service::Sms];
+    pub const ALL: [Service; 4] = [Service::Instagram, Service::Signal, Service::Telegram, Service::Sms];
 
     /// Stable identifier used in storage and account ids. Never shown to the user.
     pub fn code(self) -> &'static str {
         match self {
             Service::Instagram => "instagram",
             Service::Signal => "signal",
+            Service::Telegram => "telegram",
             Service::Sms => "sms",
         }
     }
@@ -115,9 +117,10 @@ impl Conversation {
         if names.is_empty() { String::new() } else { names.join(", ") }
     }
 
-    /// The account's conversation with itself: Signal's Note to Self.
+    /// The account's conversation with itself: Signal's Note to Self, Telegram's Saved
+    /// Messages (a private chat's id is its user's id).
     pub fn is_note_to_self(&self) -> bool {
-        self.key.account.service() == Service::Signal
+        matches!(self.key.account.service(), Service::Signal | Service::Telegram)
             && self.kind == ConversationKind::Direct
             && self.key.remote_id == self.key.account.local()
     }

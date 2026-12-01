@@ -58,7 +58,7 @@ struct ConversationView: View {
                 VStack(spacing: 1) {
                     Text(conversation?.shownTitle ?? "").font(.headline).lineLimit(1)
                     Label {
-                        Text(service.securityLabel)
+                        Text(service.name)
                     } icon: {
                         Image(systemName: messenfeur.core.capabilities(service: service).endToEndEncrypted ? "lock.fill" : "lock.open.fill")
                     }

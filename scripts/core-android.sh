@@ -30,6 +30,14 @@ for pair in arm64-v8a:aarch64-linux-android x86_64:x86_64-linux-android; do
     triple="${pair##*:}"
     cp "target/$triple/release/libmessenfeur_instagram_go.so" "$jni_out/$abi/"
     cp "$sysroot/usr/lib/$triple/libc++_shared.so" "$jni_out/$abi/"
+    # TDLib for Telegram, built by scripts/tdlib-android.sh. Without it, Telegram is unavailable.
+    tdjson="${TDLIB_ANDROID_DIR:-$root/core/target/tdlib/android}/$abi/libtdjson.so"
+    if [[ -f "$tdjson" ]]; then
+        cp "$tdjson" "$jni_out/$abi/"
+    else
+        rm -f "$jni_out/$abi/libtdjson.so"
+        echo "warning: $tdjson is missing; run scripts/tdlib-android.sh for Telegram" >&2
+    fi
 done
 rm -rf "$kotlin_out"
 cargo run --quiet -p uniffi-bindgen -- generate \

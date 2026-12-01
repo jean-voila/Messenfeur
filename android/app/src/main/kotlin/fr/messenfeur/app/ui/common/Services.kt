@@ -22,6 +22,7 @@ val ServiceKind.style: ServiceStyle
     get() = when (this) {
         ServiceKind.INSTAGRAM -> ServiceStyle.Instagram
         ServiceKind.SIGNAL -> ServiceStyle.Signal
+        ServiceKind.TELEGRAM -> ServiceStyle.Telegram
         ServiceKind.SMS -> ServiceStyle.Sms
     }
 
@@ -30,16 +31,8 @@ val ServiceKind.labelRes: Int
     get() = when (this) {
         ServiceKind.INSTAGRAM -> R.string.service_instagram
         ServiceKind.SIGNAL -> R.string.service_signal
+        ServiceKind.TELEGRAM -> R.string.service_telegram
         ServiceKind.SMS -> R.string.service_sms
-    }
-
-/** Service name with what it means for privacy, shown under conversation titles. */
-@get:StringRes
-val ServiceKind.securityLabelRes: Int
-    get() = when (this) {
-        ServiceKind.INSTAGRAM -> R.string.service_instagram_security
-        ServiceKind.SIGNAL -> R.string.service_signal_security
-        ServiceKind.SMS -> R.string.service_sms_security
     }
 
 /** The service, read from the account id (`service:id`). */
@@ -47,6 +40,7 @@ val ConversationRef.service: ServiceKind?
     get() = when (accountId.substringBefore(':')) {
         "instagram" -> ServiceKind.INSTAGRAM
         "signal" -> ServiceKind.SIGNAL
+        "telegram" -> ServiceKind.TELEGRAM
         "sms" -> ServiceKind.SMS
         else -> null
     }
@@ -93,7 +87,7 @@ fun MessageContent.previewText(context: Context): String = when (this) {
 
 /** Services whose messages the core sends itself, with replies, reactions and media. */
 val ServiceKind.sendsThroughCore: Boolean
-    get() = this == ServiceKind.INSTAGRAM || this == ServiceKind.SIGNAL
+    get() = this == ServiceKind.INSTAGRAM || this == ServiceKind.SIGNAL || this == ServiceKind.TELEGRAM
 
 /** The conversation's name as shown: the account's conversation with itself is Note to Self. */
 /** Signal's Note to Self shows a note instead of the account's photo or initials. */

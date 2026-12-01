@@ -10,6 +10,7 @@ use messenfeur_store::ConversationSummary;
 pub enum ServiceKind {
     Instagram,
     Signal,
+    Telegram,
     Sms,
 }
 
@@ -18,6 +19,7 @@ impl From<model::Service> for ServiceKind {
         match service {
             model::Service::Instagram => ServiceKind::Instagram,
             model::Service::Signal => ServiceKind::Signal,
+            model::Service::Telegram => ServiceKind::Telegram,
             model::Service::Sms => ServiceKind::Sms,
         }
     }
@@ -28,6 +30,7 @@ impl From<ServiceKind> for model::Service {
         match service {
             ServiceKind::Instagram => model::Service::Instagram,
             ServiceKind::Signal => model::Service::Signal,
+            ServiceKind::Telegram => model::Service::Telegram,
             ServiceKind::Sms => model::Service::Sms,
         }
     }

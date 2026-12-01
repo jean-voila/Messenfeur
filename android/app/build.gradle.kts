@@ -1,8 +1,21 @@
+import java.util.Properties
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
     alias(libs.plugins.kotlin.serialization)
 }
+
+// Telegram's API credentials (my.telegram.org), from local.properties (telegram.apiId,
+// telegram.apiHash) or the environment (TELEGRAM_API_ID, TELEGRAM_API_HASH). Never committed;
+// without them the build has no Telegram.
+val localProperties = Properties().also { properties ->
+    rootProject.file("local.properties").takeIf { it.isFile }?.inputStream()?.use { properties.load(it) }
+}
+fun telegramSetting(property: String, variable: String): String =
+    localProperties.getProperty(property) ?: System.getenv(variable) ?: ""
+val telegramApiId = telegramSetting("telegram.apiId", "TELEGRAM_API_ID").toIntOrNull() ?: 0
+val telegramApiHash = telegramSetting("telegram.apiHash", "TELEGRAM_API_HASH")
 
 android {
     namespace = "fr.messenfeur.app"
@@ -16,6 +29,8 @@ android {
         versionName = "0.1.0"
         ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
         buildConfigField("boolean", "DEMO", "false")
+        buildConfigField("int", "TELEGRAM_API_ID", telegramApiId.toString())
+        buildConfigField("String", "TELEGRAM_API_HASH", "\"$telegramApiHash\"")
     }
 
     buildTypes {

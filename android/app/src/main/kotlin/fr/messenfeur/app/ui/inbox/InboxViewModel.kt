@@ -136,6 +136,6 @@ class InboxViewModel(private val messenfeur: Messenfeur, private val archived: B
     }
 
     private companion object {
-        val SERVICE_ORDER = listOf(ServiceKind.SIGNAL, ServiceKind.INSTAGRAM, ServiceKind.SMS)
+        val SERVICE_ORDER = listOf(ServiceKind.SIGNAL, ServiceKind.TELEGRAM, ServiceKind.INSTAGRAM, ServiceKind.SMS)
     }
 }

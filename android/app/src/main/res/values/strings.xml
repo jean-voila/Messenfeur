@@ -5,10 +5,9 @@
     <!-- Services -->
     <string name="service_instagram" translatable="false">Instagram</string>
     <string name="service_signal" translatable="false">Signal</string>
+    <string name="service_telegram" translatable="false">Telegram</string>
+    <string name="login_telegram_title" translatable="false">Telegram</string>
     <string name="service_sms" translatable="false">SMS</string>
-    <string name="service_sms_security">SMS · not encrypted</string>
-    <string name="service_signal_security">Signal · end-to-end encrypted</string>
-    <string name="service_instagram_security" translatable="false">Instagram</string>
 
     <!-- Inbox -->
     <string name="inbox_search">Search conversations</string>
@@ -30,10 +29,10 @@
 
     <!-- Setup -->
     <string name="setup_sms_title">Use Messenfeur for SMS</string>
-    <string name="setup_sms_body">Make Messenfeur your default SMS app to read, receive and send your text messages. Android then lets only Messenfeur send SMS; RCS chats of Google Messages stop.</string>
+    <string name="setup_sms_body">Read and send your SMS here. Google Messages’ RCS chats stop while Messenfeur is the default.</string>
     <string name="setup_sms_action">Make default SMS app</string>
     <string name="setup_instagram_title">Connect Instagram</string>
-    <string name="setup_instagram_body">Your direct messages, in the same inbox. Instagram may ask you to confirm it’s you.</string>
+    <string name="setup_instagram_body">Your direct messages, in the same inbox.</string>
 
     <!-- Conversation -->
     <string name="conversation_back">Back</string>
@@ -79,12 +78,12 @@
     <string name="conversation_edit_cancel">Cancel editing</string>
     <string name="conversation_unsend">Unsend</string>
     <string name="conversation_unsend_title">Unsend this message?</string>
-    <string name="conversation_unsend_body">It will be removed for everyone in the conversation.</string>
+    <string name="conversation_unsend_body">It will be removed for everyone.</string>
     <string name="conversation_cancel">Cancel</string>
     <string name="conversation_react">React with %1$s</string>
     <string name="conversation_reactions">Reactions: %1$s</string>
     <string name="conversation_recording_cancel">Discard the recording</string>
-    <string name="conversation_microphone_needed">Messenfeur needs the microphone to record voice messages.</string>
+    <string name="conversation_microphone_needed">Allow the microphone to record voice messages.</string>
     <string name="conversation_media_too_large">This file is too large to send</string>
     <string name="conversation_media_unreadable">This file could not be read</string>
     <string name="conversation_action_failed">It did not work: %1$s</string>
@@ -92,6 +91,8 @@
     <string name="conversation_rename_hint">Group name</string>
     <string name="conversation_save">Save</string>
     <string name="conversation_camera">Camera</string>
+    <string name="conversation_camera_unavailable">Camera unavailable.</string>
+    <string name="conversation_camera_needed">Allow the camera to take photos.</string>
     <string name="conversation_gallery">Photos and videos</string>
     <string name="conversation_gallery_send">Send (%1$d)</string>
     <string name="conversation_pin">Pin</string>
@@ -106,14 +107,14 @@
     <string name="compose_contacts_permission">Allow access to contacts to find people by name.</string>
     <string name="compose_first_message">First message to @%1$s</string>
     <string name="compose_allow">Allow</string>
-    <string name="compose_needs_sms">New conversations are SMS for now. Make Messenfeur your default SMS app first.</string>
+    <string name="compose_needs_sms">Make Messenfeur your default SMS app first.</string>
     <string name="compose_new_group">New group</string>
     <string name="compose_create_group">Create the group</string>
     <string name="compose_group_hint">Choose at least two people</string>
     <string name="compose_remove_person">Remove %1$s</string>
     <string name="requests_title">Message requests</string>
     <string name="requests_empty">No message requests</string>
-    <string name="requests_explanation">People you don’t follow or who aren’t in your contacts can ask to message you. They won’t know you saw their request until you accept it.</string>
+    <string name="requests_explanation">They won’t know you saw their request until you accept it.</string>
     <string name="conversation_request_title">%1$s wants to send you a message</string>
     <string name="conversation_request_body">They won’t know you saw it until you accept.</string>
     <string name="conversation_request_accept">Accept</string>
@@ -126,14 +127,14 @@
     <string name="details_people">People</string>
     <string name="details_media">Media</string>
     <string name="details_links">Links</string>
-    <string name="details_media_empty">Photos and videos shared in this conversation appear here.</string>
-    <string name="details_links_empty">Posts, reels and links shared in this conversation appear here.</string>
+    <string name="details_media_empty">No photos or videos yet.</string>
+    <string name="details_links_empty">No links yet.</string>
     <string name="details_leave">Leave the group</string>
     <string name="details_leave_title">Leave this group?</string>
     <string name="details_leave_body">You will no longer receive its messages.</string>
     <string name="details_block">Block</string>
     <string name="details_block_title">Block %1$s?</string>
-    <string name="details_block_body">They won’t be able to message you or find your profile on Instagram.</string>
+    <string name="details_block_body">They won’t be able to message you.</string>
     <string name="details_remove">Remove from the group</string>
     <string name="details_add_people">Add people</string>
     <string name="details_add_confirm">Add (%1$d)</string>
@@ -149,19 +150,19 @@
     <string name="settings_colors_brand">Nuit</string>
     <string name="settings_colors_wallpaper">Wallpaper</string>
     <string name="settings_privacy">Privacy</string>
-    <string name="settings_encrypted_storage">Messages stored on this phone are encrypted, with a key kept in the Android Keystore. Nothing is backed up to the cloud and there is no Messenfeur server.</string>
+    <string name="settings_encrypted_storage">Encrypted on this phone. No cloud, no server.</string>
     <string name="settings_reset">Delete local data</string>
-    <string name="settings_reset_body">Deletes Messenfeur’s copy of your conversations and its key. Messages stay with each service, and SMS stay on the phone.</string>
+    <string name="settings_reset_body">Messages stay with each service, SMS on the phone.</string>
     <string name="settings_reset_confirm">Delete</string>
     <string name="settings_cancel">Cancel</string>
     <string name="settings_about">About</string>
     <string name="settings_version">Version %1$s</string>
-    <string name="settings_license">Free software under the GNU Affero General Public License v3.0</string>
+    <string name="settings_license">AGPL-3.0</string>
     <string name="settings_source">Source code</string>
 
     <!-- Sign-in -->
     <string name="login_instagram_title" translatable="false">Instagram</string>
-    <string name="login_instagram_credentials">Sign in with your Instagram account. Instagram may ask you to confirm it’s you.</string>
+    <string name="login_instagram_credentials">Sign in with your Instagram account.</string>
     <string name="login_field_username">Username, email or phone number</string>
     <string name="login_field_password">Password</string>
     <string name="login_show_password">Show password</string>
@@ -172,25 +173,33 @@
     <string name="signal_error_service">Signal could not complete this step.</string>
     <string name="signal_error_link_expired">No code was scanned in time. Start the link again.</string>
     <string name="login_continue">Continue</string>
+    <string name="compose_search_telegram">Name, @username or phone number</string>
+    <string name="telegram_phone_label">Phone number</string>
+    <string name="telegram_code_in_app">Code sent in Telegram</string>
+    <string name="telegram_code_sms">Code sent by SMS</string>
+    <string name="telegram_resend">Send again</string>
+    <string name="telegram_password_hint">Hint: %1$s</string>
+    <string name="telegram_password_label">Cloud password</string>
+    <string name="telegram_unsupported">Finish this step in Telegram, then try again.</string>
     <string name="login_waiting">Waiting for your confirmation…</string>
-    <string name="login_unsupported_step">Instagram asks for a step Messenfeur cannot show. Finish it in the Instagram app or on instagram.com, then try again.</string>
-    <string name="login_instagram_privacy">Messenfeur signs in the way Instagram’s Android app does. Your password goes encrypted to Instagram and is never stored; the session stays encrypted on this phone. Instagram does not allow third-party apps: your account may be asked to confirm its identity, or be restricted.</string>
+    <string name="login_unsupported_step">Finish this step in Instagram, then try again.</string>
+    <string name="login_instagram_privacy">Your password is never stored. Instagram doesn’t allow third-party apps and may restrict your account.</string>
     <string name="settings_sign_in">Sign in</string>
     <string name="settings_sign_out">Sign out</string>
     <string name="settings_sign_out_title">Sign out of %1$s?</string>
-    <string name="settings_sign_out_body">The session ends on Instagram and Messenfeur deletes its copy of the conversations from this phone.</string>
+    <string name="settings_sign_out_body">Messenfeur deletes its copy of these conversations.</string>
     <string name="settings_not_signed_in">Not signed in</string>
     <string name="settings_needs_attention">Sign in again</string>
 
     <!-- Errors -->
     <string name="error_database_title">Your local data cannot be opened</string>
-    <string name="error_database_body">The key that protects Messenfeur’s database is no longer available on this phone. Delete the local data to start again: your SMS stay on the phone and other messages stay with their services.</string>
+    <string name="error_database_body">The database key is gone from this phone. Delete the local data to start again; messages stay with their services.</string>
 
     <string name="connection_channel">Connection</string>
     <string name="connection_channel_description">Keeps Messenfeur connected to receive messages while it’s closed</string>
     <string name="connection_notification">Messenfeur is connected</string>
     <string name="settings_background">Background connection</string>
-    <string name="settings_background_body">Allow Messenfeur to stay connected when the battery saver would cut it off. Without it, Instagram messages can arrive late.</string>
+    <string name="settings_background_body">Stay connected despite battery saving, so messages arrive on time.</string>
     <string name="settings_background_allow">Allow</string>
     <!-- Notifications -->
     <string name="notification_channel_messages">Messages</string>
@@ -241,7 +250,7 @@
     <string name="instagram_share_generic">Instagram share</string>
     <string name="instagram_share_post">Instagram post</string>
     <string name="instagram_share_reel">Instagram reel</string>
-    <string name="instagram_share_unavailable">This share is no longer available or your account cannot access it.</string>
+    <string name="instagram_share_unavailable">This share is no longer available.</string>
     <string name="instagram_share_position">%1$d / %2$d</string>
     <string name="instagram_share_caption">Caption</string>
     <string name="instagram_share_expand_caption">Read the full caption</string>
@@ -269,19 +278,19 @@
     <string name="login_signal_title" translatable="false">Signal</string>
     <string name="signal_device_name">Messenfeur on %1$s</string>
     <string name="setup_signal_title">Connect Signal</string>
-    <string name="setup_signal_body">Your Signal chats, in the same inbox. Messenfeur links to your account as a new device, like Signal Desktop: Signal keeps working on your phone.</string>
+    <string name="setup_signal_body">Linked like Signal Desktop: Signal keeps working on your phone.</string>
     <string name="signal_link_title">Link to your Signal account</string>
-    <string name="signal_link_body">Messenfeur becomes one of your linked devices. Signal stays on your phone, and new messages appear in both.</string>
+    <string name="signal_link_body">Signal stays on your phone; messages arrive on both.</string>
     <string name="signal_link_action">Link Signal</string>
     <string name="signal_register_title">Register a phone number</string>
-    <string name="signal_register_body">Messenfeur becomes the Signal app of this number. Signal on the phone that had it stops working.</string>
+    <string name="signal_register_body">Signal stops working on the phone that had this number.</string>
     <string name="signal_register_action">Register</string>
-    <string name="signal_register_warning">Signal will send a code to this number. If Signal is set up on it elsewhere, that app will be signed out, and its messages stay there.</string>
-    <string name="signal_link_scan">In Signal on your phone, open Settings, then Linked devices, then Link a new device, and scan this code.</string>
+    <string name="signal_register_warning">Signal sends a code to this number and signs out its other app.</string>
+    <string name="signal_link_scan">In Signal: Settings › Linked devices › Link a new device.</string>
     <string name="signal_link_qr_description">Code to link Messenfeur to Signal</string>
     <string name="signal_link_share">Share the code</string>
-    <string name="signal_link_renewed">Signal ended the previous code before it was scanned: this is a new one. Share it again if you show it on another screen.</string>
-    <string name="signal_link_same_phone">Signal on this same phone? Its camera has to scan the code: share it to another screen, such as a computer, and scan it there.</string>
+    <string name="signal_link_renewed">New code. Share it again if needed.</string>
+    <string name="signal_link_same_phone">Signal on this phone? Share the code to another screen and scan it there.</string>
     <string name="signal_link_waiting">Waiting for Signal to confirm…</string>
     <string name="signal_phone_label">Phone number, with country code</string>
     <string name="signal_voice_call">Call me instead of sending an SMS</string>
@@ -290,7 +299,7 @@
     <string name="signal_code_sent">Signal sent a code to %1$s.</string>
     <string name="signal_confirm">Confirm</string>
     <string name="signal_captcha_title">Signal asks you to confirm you are a person.</string>
-    <string name="signal_privacy">Messenfeur talks to Signal’s servers directly, with Signal’s own protocol. Keys and messages stay encrypted on this phone. Messenfeur is not made by Signal.</string>
+    <string name="signal_privacy">Not made by Signal. Keys and messages stay on this phone.</string>
     <string name="compose_search_signal">Name or phone number</string>
     <string name="conversation_typing">typing…</string>
     <string name="conversation_typing_named">%1$s is typing…</string>
@@ -331,8 +340,7 @@
         <item quantity="other">%d votes</item>
     </plurals>
     <string name="poll_end">End poll</string>
-    <string name="poll_end_confirm">End this poll? No one will be able to vote anymore.</string>
-    <string name="poll_create">Poll</string>
+    <string name="poll_end_confirm">End this poll?</string>
     <string name="poll_new_title">New poll</string>
     <string name="poll_question">Question</string>
     <string name="poll_option">Option %d</string>
@@ -367,7 +375,7 @@
     <string name="call_status_failed">Call failed</string>
     <string name="call_status_answered_elsewhere">Answered on another device</string>
     <string name="call_status_declined_elsewhere">Declined on another device</string>
-    <string name="call_status_identity">Safety number changed. Check it in Signal on your phone before calling.</string>
+    <string name="call_status_identity">Safety number changed. Check it in Signal.</string>
     <string name="call_incoming_title">Signal %s</string>
     <string name="call_answer">Answer</string>
     <string name="call_answer_video">Answer with video</string>
@@ -385,25 +393,24 @@
     <string name="call_channel_incoming">Incoming calls</string>
     <string name="call_channel_ongoing">Ongoing calls</string>
     <string name="call_ongoing">Call in progress</string>
-    <string name="call_end_to_end">End-to-end encrypted</string>
     <!-- Payments -->
     <string name="payment_title">Payment</string>
     <string name="payment_sent_title">You sent a payment</string>
-    <string name="payment_amount_hidden">The amount stays in Signal\'s wallet on your phone.</string>
+    <string name="payment_amount_hidden">Amount shown in Signal on your phone.</string>
     <string name="payment_activation_request">Asked you to turn on payments</string>
     <string name="payment_activation_request_mine">You asked them to turn on payments</string>
     <string name="payment_activated">Turned on payments</string>
     <!-- Requests -->
     <string name="conversation_request_block">Block</string>
-    <string name="conversation_request_signal_body">They won’t know you saw it until you accept. Accepting shares your name and profile picture with them.</string>
+    <string name="conversation_request_signal_body">Accepting shares your name and photo.</string>
     <!-- New message: Signal -->
     <string name="new_signal_find_hint">Phone number or username</string>
     <string name="new_signal_find">Find on Signal</string>
     <string name="new_signal_not_found">No Signal account for “%s”</string>
-    <string name="new_signal_find_explanation">Phone numbers are checked privately through Signal’s contact discovery. Usernames look like name.01.</string>
+    <string name="new_signal_find_explanation">Phone number or username (name.01).</string>
     <string name="new_signal_group_name">Group name</string>
     <string name="new_signal_group_create">Create group</string>
-    <string name="new_signal_group_invited">People who haven’t shared their profile with you are invited and join when they accept.</string>
+    <string name="new_signal_group_invited">Some people will be invited and join when they accept.</string>
     <!-- Group management -->
     <string name="details_admin">Admin</string>
     <string name="details_invited">Invited</string>
@@ -419,7 +426,7 @@
     <string name="details_edit_group">Edit group</string>
     <string name="details_group_invitation">You were invited to this group</string>
     <!-- History transfer -->
-    <string name="history_waiting">Choose “Transfer message history” on your phone to bring your recent messages here.</string>
+    <string name="history_waiting">Choose “Transfer message history” on your phone.</string>
     <string name="history_downloading">Downloading your message history…</string>
     <plurals name="history_importing">
         <item quantity="one">%d message imported</item>

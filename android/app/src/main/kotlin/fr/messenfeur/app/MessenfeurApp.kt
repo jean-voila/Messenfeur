@@ -101,6 +101,8 @@ class MessenfeurApp : Application(), SmsHost, SingletonImageLoader.Factory {
                 watchIncoming(messenfeur)
                 scope.launch { runCatching { messenfeur.connectInstagram() } }
                 scope.launch { runCatching { messenfeur.connectSignal() } }
+                messenfeur.telegramConfigure(BuildConfig.TELEGRAM_API_ID, BuildConfig.TELEGRAM_API_HASH)
+                scope.launch { runCatching { messenfeur.connectTelegram() } }
                 CoreState.Ready(messenfeur, sms).also { sms.start() }
             }
         } catch (_: DatabaseUnreadableException) {
@@ -128,13 +130,13 @@ class MessenfeurApp : Application(), SmsHost, SingletonImageLoader.Factory {
     fun mediaSourceFactory(): MediaSource.Factory =
         DefaultMediaSourceFactory(CoreMediaDataSource.Factory(this) { readyMessenfeur() })
 
-    /** Notifies new messages of services whose transport lives in the core (Instagram). */
+    /** Notifies new messages of services whose transport lives in the core. */
     private fun watchIncoming(messenfeur: Messenfeur) {
         scope.launch {
             // The connection service runs while an account needs a permanent connection, and
             // while a Signal link waits for the phone.
             combine(messenfeur.accounts, signalLinking) { accounts, linking ->
-                linking || accounts.any { it.service == ServiceKind.INSTAGRAM || it.service == ServiceKind.SIGNAL }
+                linking || accounts.any { it.service == ServiceKind.INSTAGRAM || it.service == ServiceKind.SIGNAL || it.service == ServiceKind.TELEGRAM }
             }
                 .distinctUntilChanged()
                 .collect { needed -> ConnectionService.update(this@MessenfeurApp, needed) }

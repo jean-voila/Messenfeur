@@ -95,9 +95,11 @@ fun NewConversationScreen(app: MessenfeurApp, onBack: () -> Unit, onOpen: (Conve
     val accounts by app.messenfeur.accounts.collectAsStateWithLifecycle(initialValue = emptyList())
     val instagram = accounts.firstOrNull { it.service == ServiceKind.INSTAGRAM && it.status is AccountStatus.Active }
     val signal = accounts.firstOrNull { it.service == ServiceKind.SIGNAL && it.status is AccountStatus.Active }
+    val telegram = accounts.firstOrNull { it.service == ServiceKind.TELEGRAM && it.status is AccountStatus.Active }
     var service by rememberSaveable { mutableStateOf<ServiceKind?>(null) }
     val selected = service ?: when {
         signal != null -> ServiceKind.SIGNAL
+        telegram != null -> ServiceKind.TELEGRAM
         instagram != null && !app.sms.isDefaultSmsApp -> ServiceKind.INSTAGRAM
         else -> ServiceKind.SMS
     }
@@ -139,9 +141,27 @@ fun NewConversationScreen(app: MessenfeurApp, onBack: () -> Unit, onOpen: (Conve
         }
     }
 
-    LaunchedEffect(query, hasContacts, selected, instagram?.id) {
+    LaunchedEffect(query, hasContacts, selected, instagram?.id, telegram?.id) {
         error = null
-        if (selected == ServiceKind.INSTAGRAM && instagram != null) {
+        if (selected == ServiceKind.TELEGRAM && telegram != null) {
+            contacts = emptyList()
+            people = emptyList()
+            if (query.isBlank()) {
+                searching = false
+                return@LaunchedEffect
+            }
+            searching = true
+            try {
+                delay(400)
+                people = app.messenfeur.telegramSearch(telegram.id, query.trim())
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                error = failure.message
+            } finally {
+                searching = false
+            }
+        } else if (selected == ServiceKind.INSTAGRAM && instagram != null) {
             contacts = emptyList()
             people = emptyList()
             if (query.isBlank()) {
@@ -175,6 +195,14 @@ fun NewConversationScreen(app: MessenfeurApp, onBack: () -> Unit, onOpen: (Conve
         scope.launch {
             runCatching { app.messenfeur.instagramConversationWith(account.id, contact) }
                 .onSuccess { reference -> if (reference != null) onOpen(reference) else firstMessageTo = contact }
+                .onFailure { error = it.message }
+        }
+    }
+    fun openTelegram(contact: ContactRecord) {
+        val account = telegram ?: return
+        scope.launch {
+            runCatching { app.messenfeur.telegramConversationWith(account.id, contact) }
+                .onSuccess(onOpen)
                 .onFailure { error = it.message }
         }
     }
@@ -236,10 +264,11 @@ fun NewConversationScreen(app: MessenfeurApp, onBack: () -> Unit, onOpen: (Conve
         },
     ) { padding ->
         Column(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding).imePadding()) {
-            if ((instagram != null || signal != null) && !groupMode) {
+            if ((instagram != null || signal != null || telegram != null) && !groupMode) {
                 Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     listOfNotNull(
                         ServiceKind.SIGNAL.takeIf { signal != null },
+                        ServiceKind.TELEGRAM.takeIf { telegram != null },
                         ServiceKind.INSTAGRAM.takeIf { instagram != null },
                         ServiceKind.SMS,
                     ).forEach { kind ->
@@ -260,6 +289,7 @@ fun NewConversationScreen(app: MessenfeurApp, onBack: () -> Unit, onOpen: (Conve
                     when (selected) {
                         ServiceKind.INSTAGRAM -> R.string.compose_search_instagram
                         ServiceKind.SIGNAL -> R.string.compose_search_signal
+                        ServiceKind.TELEGRAM -> R.string.compose_search_telegram
                         ServiceKind.SMS -> R.string.compose_search
                     },
                 ),
@@ -315,6 +345,27 @@ fun NewConversationScreen(app: MessenfeurApp, onBack: () -> Unit, onOpen: (Conve
                         }
                     }
                     instagramResults(people, selected = if (groupMode) members.mapTo(mutableSetOf()) { it.id } else null, onPick = ::pick)
+                } else if (selected == ServiceKind.TELEGRAM && telegram != null) {
+                    if (searching) {
+                        item(key = "telegram-searching") {
+                            Box(Modifier.fillMaxWidth().padding(16.dp), contentAlignment = Alignment.Center) { LoadingIndicator() }
+                        }
+                    } else if (people.isEmpty() && query.isNotBlank() && error == null) {
+                        item(key = "no-telegram-recipients") {
+                            EmptyState(Icons.Rounded.PersonSearch, stringResource(R.string.compose_no_results))
+                        }
+                    }
+                    itemsIndexed(people, key = { _, contact -> "telegram/" + contact.id }) { index, contact ->
+                        RecipientRow(
+                            name = contact.name.ifBlank { contact.username },
+                            subtitle = contact.username,
+                            shape = groupedItemShape(index == 0, index == people.lastIndex),
+                            onClick = { openTelegram(contact) },
+                            avatar = {
+                                ConversationAvatar(contact.name, ServiceStyle.Telegram, isGroup = false, imageUrl = contact.avatarUrl, size = 44.dp)
+                            },
+                        )
+                    }
                 } else if (selected == ServiceKind.SIGNAL && signal != null) {
                     if (!groupMode && query.isBlank()) {
                         item(key = "signal-new-group") {

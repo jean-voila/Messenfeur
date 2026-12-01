@@ -99,12 +99,12 @@ internal fun VoiceHoldButton(
     val motion = MaterialTheme.motionScheme
     var lockProgress by remember { mutableFloatStateOf(0f) }
     val container by animateColorAsState(
-        if (mode == null) colors.secondaryContainer else colors.error,
+        if (mode == null) sendContainerColor() else colors.error,
         motion.fastEffectsSpec(),
         label = "Record color",
     )
     val foreground by animateColorAsState(
-        if (mode == null) colors.onSecondaryContainer else colors.onError,
+        if (mode == null) sendContentColor() else colors.onError,
         motion.fastEffectsSpec(),
         label = "Record icon color",
     )
@@ -119,7 +119,7 @@ internal fun VoiceHoldButton(
         true
     }
     Box(
-        modifier = Modifier.size(48.dp)
+        modifier = Modifier.size(44.dp)
             .semantics {
                 role = Role.Button
                 contentDescription = label
@@ -264,12 +264,12 @@ internal fun VoicePreviewBar(media: OutgoingMedia, onDiscard: () -> Unit, onSend
     Row(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp),
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
+        modifier = Modifier.fillMaxWidth(),
     ) {
         Surface(
             shape = CircleShape,
             color = MaterialTheme.colorScheme.surfaceContainerHigh,
-            modifier = Modifier.weight(1f).heightIn(min = 52.dp),
+            modifier = Modifier.weight(1f).heightIn(min = 44.dp),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(horizontal = 2.dp)) {
                 FilledTonalIconButton(onClick = ::togglePlayback, enabled = !preparing) {

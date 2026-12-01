@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A paper plane, drawn for Messenfeur to name Telegram (a trademark of Telegram FZ-LLC). -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">
+    <path android:fillColor="#FF000000" android:pathData="M2.9 11.1 20.4 4.3c.85-.33 1.6.2 1.33 1.4l-2.98 14c-.22 1.02-.83 1.27-1.68.8l-4.62-3.4-2.22 2.14c-.25.24-.45.44-.92.44l.33-4.7 8.55-7.72c.37-.33-.08-.51-.58-.2L7.08 13.7 2.6 12.3c-.97-.3-.98-.97.3-1.2z" />
+</vector>

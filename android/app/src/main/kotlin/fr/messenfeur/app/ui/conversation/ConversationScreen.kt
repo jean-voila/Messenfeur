@@ -14,7 +14,9 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
@@ -54,7 +56,8 @@ import androidx.compose.material.icons.rounded.Forum
 import androidx.compose.material.icons.rounded.Videocam
 import androidx.compose.material.icons.rounded.Call
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
-import androidx.compose.material.icons.rounded.MoreHoriz
+import androidx.compose.material.icons.rounded.MoreVert
+import androidx.compose.material.icons.rounded.Poll
 import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.NotificationsOff
 import androidx.compose.material.icons.rounded.PushPin
@@ -122,7 +125,6 @@ import fr.messenfeur.app.ui.common.dayLabel
 import fr.messenfeur.app.ui.common.label
 import fr.messenfeur.app.ui.common.labelRes
 import fr.messenfeur.app.ui.common.localDate
-import fr.messenfeur.app.ui.common.securityLabelRes
 import fr.messenfeur.app.ui.common.sendsThroughCore
 import fr.messenfeur.app.ui.common.style
 import fr.messenfeur.app.ui.common.timeOfDay
@@ -140,7 +142,7 @@ import fr.messenfeur.core.ffi.instagramShareLink
 import fr.messenfeur.core.ffi.instagramSharesInText
 import fr.messenfeur.designsystem.BubbleTextStyle
 import fr.messenfeur.designsystem.ConversationAvatar
-import fr.messenfeur.designsystem.ServiceBadge
+import java.io.File
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.launch
 
@@ -220,17 +222,47 @@ fun ConversationScreen(
             Toast.makeText(context, resources.getString(R.string.conversation_action_failed, reason), Toast.LENGTH_LONG).show()
         }
     }
-    fun sendPicked(uris: List<Uri>) {
+    fun sendPicked(uris: List<Uri>, afterRead: () -> Unit = {}) {
         scope.launch {
-            for (uri in uris) {
-                runCatching { OutgoingMediaReader.read(context, uri) }
-                    .onSuccess(viewModel::sendMedia)
-                    .onFailure { error ->
-                        val reason = if ((error as? MediaRejected)?.tooLarge == true) R.string.conversation_media_too_large else R.string.conversation_media_unreadable
-                        viewModel.fail(resources.getString(reason))
-                    }
+            try {
+                for (uri in uris) {
+                    runCatching { OutgoingMediaReader.read(context, uri) }
+                        .onSuccess(viewModel::sendMedia)
+                        .onFailure { error ->
+                            val reason = if ((error as? MediaRejected)?.tooLarge == true) R.string.conversation_media_too_large else R.string.conversation_media_unreadable
+                            viewModel.fail(resources.getString(reason))
+                        }
+                }
+            } finally {
+                afterRead()
             }
         }
+    }
+    // A photo taken with the camera app: written to a private file for the time it takes to
+    // read it, then deleted; only the core keeps the message.
+    var cameraFile by rememberSaveable { mutableStateOf<String?>(null) }
+    val camera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { taken ->
+        val file = cameraFile?.let(::File) ?: return@rememberLauncherForActivityResult
+        cameraFile = null
+        if (taken && file.length() > 0) sendPicked(listOf(CameraCapture.uriFor(context, file))) { file.delete() }
+        else file.delete()
+    }
+    fun openCamera() {
+        val file = CameraCapture.newFile(context)
+        cameraFile = file.path
+        runCatching { camera.launch(CameraCapture.uriFor(context, file)) }.onFailure {
+            file.delete()
+            cameraFile = null
+            viewModel.fail(resources.getString(R.string.conversation_camera_unavailable))
+        }
+    }
+    val cameraPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) openCamera() else viewModel.fail(resources.getString(R.string.conversation_camera_needed))
+    }
+    fun takePhoto() {
+        // The app declares the camera for video calls, so the camera app may only be asked once it is granted.
+        if (context.checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) openCamera()
+        else cameraPermission.launch(Manifest.permission.CAMERA)
     }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(10)) { uris -> sendPicked(uris) }
     var galleryOpen by remember { mutableStateOf(false) }
@@ -316,7 +348,7 @@ fun ConversationScreen(
 
     Box(Modifier.fillMaxSize()) {
         Scaffold(
-            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+            containerColor = MaterialTheme.colorScheme.surface,
             topBar = {
                 TopAppBar(
                     navigationIcon = { BackButton(onBack) },
@@ -333,26 +365,38 @@ fun ConversationScreen(
                             ) {
                                 ConversationAvatar(
                                     name = conversation.title,
-                                    service = null,
+                                    service = viewModel.service.style,
                                     isGroup = conversation.kind == ConversationKind.GROUP,
                                     imageUrl = conversation.avatarUrl,
                                     icon = conversation.avatarIcon,
-                                    size = 40.dp,
+                                    size = 42.dp,
                                 )
-                                Column(Modifier.padding(start = 10.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                    Text(conversation.shownTitle, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                                        ServiceBadge(viewModel.service.style, size = 15.dp)
-                                        val typingNames = typing.map { id -> conversation.participants.firstOrNull { it.remoteId == id }?.let { it.displayName ?: it.handle } ?: "" }
+                                Column(Modifier.padding(start = 12.dp)) {
+                                    Text(
+                                        conversation.shownTitle,
+                                        style = MaterialTheme.typography.titleMediumEmphasized,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    val typingNames = typing.map { id -> conversation.participants.firstOrNull { it.remoteId == id }?.let { it.displayName ?: it.handle } ?: "" }
+                                    val status = when {
+                                        typing.isEmpty() -> null
+                                        conversation.kind == ConversationKind.GROUP && typingNames.size == 1 && typingNames[0].isNotBlank() ->
+                                            stringResource(R.string.conversation_typing_named, typingNames[0])
+                                        else -> stringResource(R.string.conversation_typing)
+                                    }
+                                    val motion = MaterialTheme.motionScheme
+                                    AnimatedVisibility(
+                                        visible = status != null,
+                                        enter = fadeIn(motion.defaultEffectsSpec()) + expandVertically(motion.defaultSpatialSpec()),
+                                        exit = fadeOut(motion.fastEffectsSpec()) + shrinkVertically(motion.fastSpatialSpec()),
+                                    ) {
+                                        var shown by remember { mutableStateOf("") }
+                                        if (status != null) shown = status
                                         Text(
-                                            when {
-                                                typing.isEmpty() -> stringResource(viewModel.service.securityLabelRes)
-                                                conversation.kind == ConversationKind.GROUP && typingNames.size == 1 && typingNames[0].isNotBlank() ->
-                                                    stringResource(R.string.conversation_typing_named, typingNames[0])
-                                                else -> stringResource(R.string.conversation_typing)
-                                            },
+                                            shown,
                                             style = MaterialTheme.typography.labelMedium,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            color = MaterialTheme.colorScheme.primary,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis,
                                         )
@@ -366,40 +410,51 @@ fun ConversationScreen(
                         val canCall = startCall != null && viewModel.service == ServiceKind.SIGNAL &&
                             conversation?.kind == ConversationKind.DIRECT && conversation.request != true && !conversation.noteToSelf
                         if (canCall && startCall != null) {
-                            IconButton(onClick = { startCall(false) }) {
-                                Icon(Icons.Rounded.Call, stringResource(R.string.call_start_voice))
-                            }
-                            IconButton(onClick = { startCall(true) }) {
-                                Icon(Icons.Rounded.Videocam, stringResource(R.string.call_start_video))
+                            // Voice and video side by side, as one connected group.
+                            Surface(shape = CircleShape, color = MaterialTheme.colorScheme.surfaceContainerHigh) {
+                                Row {
+                                    IconButton(onClick = { startCall(false) }, shapes = IconButtonDefaults.shapes()) {
+                                        Icon(Icons.Rounded.Call, stringResource(R.string.call_start_voice))
+                                    }
+                                    IconButton(onClick = { startCall(true) }, shapes = IconButtonDefaults.shapes()) {
+                                        Icon(Icons.Rounded.Videocam, stringResource(R.string.call_start_video))
+                                    }
+                                }
                             }
                         }
                         if (conversation != null && !conversation.request) {
-                            Box {
-                                FilledTonalIconButton(
-                                    onClick = { conversationMenu = true },
-                                    shapes = IconButtonDefaults.shapes(),
-                                    modifier = Modifier.padding(end = 8.dp),
-                                ) {
-                                    Icon(Icons.Rounded.MoreHoriz, stringResource(R.string.inbox_conversation_actions))
+                            Box(Modifier.padding(start = 4.dp, end = 6.dp)) {
+                                IconButton(onClick = { conversationMenu = true }, shapes = IconButtonDefaults.shapes()) {
+                                    Icon(Icons.Rounded.MoreVert, stringResource(R.string.inbox_conversation_actions))
                                 }
                                 ContextActionsMenu(
                                     expanded = conversationMenu,
                                     onDismiss = { conversationMenu = false },
-                                    actions = listOf(
-                                        MessageAction(
-                                            Icons.Rounded.PushPin,
-                                            stringResource(if (conversation.pinned) R.string.conversation_unpin else R.string.conversation_pin),
-                                        ) { viewModel.togglePin() },
-                                        MessageAction(
-                                            if (conversation.muted) Icons.Rounded.Notifications else Icons.Rounded.NotificationsOff,
-                                            stringResource(if (conversation.muted) R.string.conversation_unmute else R.string.conversation_mute),
-                                        ) { viewModel.toggleMute() },
-                                    ),
+                                    actions = buildList {
+                                        add(
+                                            MessageAction(
+                                                Icons.Rounded.PushPin,
+                                                stringResource(if (conversation.pinned) R.string.conversation_unpin else R.string.conversation_pin),
+                                            ) { viewModel.togglePin() },
+                                        )
+                                        add(
+                                            MessageAction(
+                                                if (conversation.muted) Icons.Rounded.Notifications else Icons.Rounded.NotificationsOff,
+                                                stringResource(if (conversation.muted) R.string.conversation_unmute else R.string.conversation_mute),
+                                            ) { viewModel.toggleMute() },
+                                        )
+                                        if (viewModel.service == ServiceKind.SIGNAL) {
+                                            add(MessageAction(Icons.Rounded.Poll, stringResource(R.string.poll_new_title)) { pollOpen = true })
+                                        }
+                                    },
                                 )
                             }
                         }
                     },
-                    colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface),
+                    colors = TopAppBarDefaults.topAppBarColors(
+                        containerColor = MaterialTheme.colorScheme.surface,
+                        scrolledContainerColor = MaterialTheme.colorScheme.surfaceContainer,
+                    ),
                 )
             },
             bottomBar = {
@@ -434,6 +489,7 @@ fun ConversationScreen(
                     recordingLevel = recordingLevel,
                     voicePreview = voicePreview,
                     recordingElapsedMs = { recorder.elapsedMs },
+                    onCamera = ::takePhoto,
                     onGallery = {
                         if (embeddedPickerAvailable) galleryOpen = true
                         else launchSystemPicker()
@@ -441,7 +497,6 @@ fun ConversationScreen(
                     onStickers = if (viewModel.service == ServiceKind.INSTAGRAM && viewModel.capabilities.media) {
                         { viewModel.loadStickers(); stickersOpen = true }
                     } else null,
-                    onPoll = if (viewModel.service == ServiceKind.SIGNAL) ({ pollOpen = true }) else null,
                     onStartRecording = {
                         if (context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
                             startRecording()
@@ -549,13 +604,14 @@ fun ConversationScreen(
                         }
                         AnimatedVisibility(
                             visible = awayFromLatest,
-                            enter = scaleIn() + fadeIn(),
-                            exit = scaleOut() + fadeOut(),
+                            enter = scaleIn(MaterialTheme.motionScheme.fastSpatialSpec(), initialScale = 0.4f) + fadeIn(MaterialTheme.motionScheme.fastEffectsSpec()),
+                            exit = scaleOut(MaterialTheme.motionScheme.fastSpatialSpec(), targetScale = 0.4f) + fadeOut(MaterialTheme.motionScheme.fastEffectsSpec()),
                             modifier = Modifier.align(Alignment.BottomEnd).padding(end = 14.dp, bottom = 12.dp),
                         ) {
                             FilledTonalIconButton(
                                 onClick = { scope.launch { listState.animateScrollToItem(0) } },
                                 shapes = IconButtonDefaults.shapes(),
+                                modifier = Modifier.size(48.dp),
                             ) {
                                 Icon(Icons.Rounded.KeyboardArrowDown, stringResource(R.string.conversation_latest))
                             }

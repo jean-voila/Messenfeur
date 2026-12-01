@@ -30,6 +30,7 @@ import fr.messenfeur.app.ui.inbox.InboxScreen
 import fr.messenfeur.app.ui.inbox.MessageRequestsScreen
 import fr.messenfeur.app.ui.login.InstagramLoginScreen
 import fr.messenfeur.app.ui.login.SignalLoginScreen
+import fr.messenfeur.app.ui.login.TelegramLoginScreen
 import fr.messenfeur.app.ui.settings.SettingsScreen
 import kotlinx.coroutines.flow.Flow
 
@@ -147,7 +148,11 @@ fun MessenfeurNavigation(app: MessenfeurApp, openRequests: Flow<Conversation>) {
                     onBack = { backStack.removeAt(backStack.lastIndex) },
                     onInstagramLogin = { backStack.add(InstagramLogin) },
                     onSignalLogin = { backStack.add(SignalLogin) },
+                    onTelegramLogin = { backStack.add(TelegramLogin) },
                 )
+            }
+            entry<TelegramLogin> {
+                TelegramLoginScreen(app = app, onDone = { backStack.removeAt(backStack.lastIndex) })
             }
             entry<SignalLogin> {
                 SignalLoginScreen(app = app, onDone = { backStack.removeAt(backStack.lastIndex) })

@@ -497,16 +497,6 @@
     "SMS": {
       "shouldTranslate": false
     },
-    "SMS · not encrypted": {
-      "localizations": {
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "SMS · non chiffré"
-          }
-        }
-      }
-    },
     "Search": {
       "localizations": {
         "fr": {
@@ -596,16 +586,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Signal et Instagram arrivent ensuite. Sur iPhone, les SMS restent dans Messages."
-          }
-        }
-      }
-    },
-    "Signal · end-to-end encrypted": {
-      "localizations": {
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Signal · chiffré de bout en bout"
           }
         }
       }

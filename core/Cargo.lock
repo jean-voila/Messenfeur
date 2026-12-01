@@ -3056,6 +3056,7 @@ dependencies = [
  "messenfeur-model",
  "messenfeur-signal",
  "messenfeur-store",
+ "messenfeur-telegram",
  "serde",
  "serde_json",
  "tempfile",
@@ -3113,6 +3114,17 @@ dependencies = [
  "tempfile",
  "thiserror 2.0.21",
  "zeroize",
+]
+
+[[package]]
+name = "messenfeur-telegram"
+version = "0.1.0"
+dependencies = [
+ "base64 0.22.1",
+ "libloading",
+ "messenfeur-model",
+ "serde_json",
+ "thiserror 2.0.21",
 ]
 
 [[package]]

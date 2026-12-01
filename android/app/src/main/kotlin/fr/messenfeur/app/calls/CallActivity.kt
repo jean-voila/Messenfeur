@@ -45,7 +45,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Call
 import androidx.compose.material.icons.rounded.CallEnd
 import androidx.compose.material.icons.rounded.Cameraswitch
-import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.MicOff
 import androidx.compose.material.icons.rounded.Videocam
@@ -152,12 +151,7 @@ private fun CallScreen(state: CallState, calls: SignalCalls, answerNow: Boolean)
             horizontalAlignment = Alignment.CenterHorizontally,
             modifier = Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(24.dp),
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Rounded.Lock, null, tint = Color.White.copy(alpha = 0.7f), modifier = Modifier.size(14.dp))
-                Spacer(Modifier.width(6.dp))
-                Text(stringResource(R.string.call_end_to_end), style = MaterialTheme.typography.labelMedium, color = Color.White.copy(alpha = 0.7f))
-            }
-            Spacer(Modifier.height(if (state.remoteVideo && connected) 12.dp else 56.dp))
+            Spacer(Modifier.height(if (state.remoteVideo && connected) 12.dp else 76.dp))
             if (!(state.remoteVideo && connected)) {
                 val pulse = rememberInfiniteTransition(label = "Ringing")
                 val scale by pulse.animateFloat(

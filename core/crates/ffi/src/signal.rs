@@ -377,6 +377,9 @@ impl MessenfeurCore {
     /// `signal-avatar:`, `signal-group-avatar:` references). They stay in memory: the app
     /// must not write them to disk. Blocks on the network.
     pub fn load_media(&self, reference: String) -> CoreResult<Vec<u8>> {
+        if reference.starts_with(messenfeur_telegram::FILE_PREFIX) {
+            return self.telegram_load_media(&reference);
+        }
         let clients = self.signal.all_clients();
         if clients.is_empty() {
             return Err(CoreError::Network { detail: "Signal is not connected".into() });
@@ -399,8 +402,11 @@ impl MessenfeurCore {
         let key = crate::conversation_key(&reference)?;
         if key.service() == Service::Signal {
             if let Some(client) = self.signal.client(&key.account) {
-                client.typing(key.remote_id, typing);
+                client.typing(key.remote_id.clone(), typing);
             }
+        }
+        if key.service() == Service::Telegram {
+            self.telegram_typing(&key, typing);
         }
         Ok(())
     }

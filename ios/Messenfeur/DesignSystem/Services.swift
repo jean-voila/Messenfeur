@@ -6,16 +6,8 @@ extension ServiceKind {
         switch self {
         case .instagram: "Instagram"
         case .signal: "Signal"
+        case .telegram: "Telegram"
         case .sms: "SMS"
-        }
-    }
-
-    /// Service name with what it means for privacy, under conversation titles.
-    var securityLabel: LocalizedStringResource {
-        switch self {
-        case .instagram: "Instagram"
-        case .signal: "Signal · end-to-end encrypted"
-        case .sms: "SMS · not encrypted"
         }
     }
 
@@ -23,6 +15,7 @@ extension ServiceKind {
         switch self {
         case .instagram: Color("ServiceInstagram")
         case .signal: Color("ServiceSignal")
+        case .telegram: Color(red: 0x2A / 255, green: 0xAB / 255, blue: 0xEE / 255)
         case .sms: Color("ServiceSms")
         }
     }
@@ -31,6 +24,7 @@ extension ServiceKind {
         switch self {
         case .instagram: Image("ServiceGlyphInstagram")
         case .signal: Image("ServiceGlyphSignal")
+        case .telegram: Image(systemName: "paperplane.fill")
         case .sms: Image(systemName: "message.fill")
         }
     }
@@ -41,6 +35,7 @@ extension ConversationRef {
         switch accountId.split(separator: ":", maxSplits: 1).first {
         case "instagram": .instagram
         case "signal": .signal
+        case "telegram": .telegram
         case "sms": .sms
         default: nil
         }

@@ -29,6 +29,8 @@ val buildRustCore = tasks.register<Exec>("buildRustCore") {
     inputs.dir(rustCore.dir("vendor"))
     inputs.dir(rustCore.dir("instagram-go"))
     inputs.file(rootProject.layout.projectDirectory.file("../scripts/core-android.sh"))
+    // TDLib, when scripts/tdlib-android.sh built it.
+    inputs.files(fileTree(rustCore.dir("target/tdlib/android")))
     outputs.dir(generated)
     environment("ANDROID_NDK_HOME", ndkDirectory.get().asFile.absolutePath)
     commandLine(

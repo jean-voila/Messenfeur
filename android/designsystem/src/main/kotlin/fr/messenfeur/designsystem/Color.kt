@@ -7,8 +7,9 @@ import androidx.compose.ui.graphics.Color
 
 /**
  * Nuit, the Messenfeur palette: an acid night blue. The identity's tokens are below and in
- * `design/IDENTITY.md`; the app's color schemes use a deeper variant of them, with darker
- * night surfaces, a deeper periwinkle and the outgoing bubbles in a dark ultramarine.
+ * `design/IDENTITY.md`. In the app, the dark scheme sets the brand blue on neutral graphite
+ * surfaces (no blue background), with a deeper periwinkle and the account's own bubbles in a
+ * dark ultramarine.
  */
 object Nuit {
     /** Electric ultramarine: logo base, filled shapes. */
@@ -26,10 +27,10 @@ val NuitDark: ColorScheme = darkColorScheme(
     primaryContainer = Color(0xFF2125AE),
     onPrimaryContainer = Color(0xFFE3E5FF),
     inversePrimary = Color(0xFF2A2DC0),
-    secondary = Color(0xFFA9AED6),
-    onSecondary = Color(0xFF1F2350),
-    secondaryContainer = Color(0xFF1F2254),
-    onSecondaryContainer = Color(0xFFDADDFF),
+    secondary = Color(0xFFC3C5DD),
+    onSecondary = Color(0xFF2C2F42),
+    secondaryContainer = Color(0xFF2B2D3D),
+    onSecondaryContainer = Color(0xFFDFE1F9),
     tertiary = Color(0xFFD6FF3D),
     onTertiary = Color(0xFF1E2600),
     tertiaryContainer = Color(0xFF3B4A00),
@@ -38,25 +39,25 @@ val NuitDark: ColorScheme = darkColorScheme(
     onError = Color(0xFF690005),
     errorContainer = Color(0xFF93000A),
     onErrorContainer = Color(0xFFFFDAD6),
-    background = Color(0xFF040517),
-    onBackground = Color(0xFFECEEFB),
-    surface = Color(0xFF040517),
-    onSurface = Color(0xFFECEEFB),
-    surfaceVariant = Color(0xFF262A62),
-    onSurfaceVariant = Color(0xFFADB1D6),
+    background = Color(0xFF111114),
+    onBackground = Color(0xFFE5E4EA),
+    surface = Color(0xFF111114),
+    onSurface = Color(0xFFE5E4EA),
+    surfaceVariant = Color(0xFF45464F),
+    onSurfaceVariant = Color(0xFFC6C5D0),
     surfaceTint = Color(0xFF7C86F2),
-    inverseSurface = Color(0xFFECEEFB),
-    inverseOnSurface = Color(0xFF15183F),
-    outline = Color(0xFF60659A),
-    outlineVariant = Color(0xFF262A62),
+    inverseSurface = Color(0xFFE5E4EA),
+    inverseOnSurface = Color(0xFF2F3036),
+    outline = Color(0xFF90909A),
+    outlineVariant = Color(0xFF45464F),
     scrim = Color(0xFF000000),
-    surfaceBright = Color(0xFF23275A),
-    surfaceDim = Color(0xFF040517),
-    surfaceContainerLowest = Color(0xFF02030E),
-    surfaceContainerLow = Color(0xFF080A24),
-    surfaceContainer = Color(0xFF0B0D2C),
-    surfaceContainerHigh = Color(0xFF12153E),
-    surfaceContainerHighest = Color(0xFF1A1D4C),
+    surfaceBright = Color(0xFF37373D),
+    surfaceDim = Color(0xFF111114),
+    surfaceContainerLowest = Color(0xFF0C0C0F),
+    surfaceContainerLow = Color(0xFF19191D),
+    surfaceContainer = Color(0xFF1D1D22),
+    surfaceContainerHigh = Color(0xFF28282D),
+    surfaceContainerHighest = Color(0xFF333338),
     primaryFixed = Color(0xFFDFE1FF),
     primaryFixedDim = Color(0xFFBCC2FF),
     onPrimaryFixed = Color(0xFF000569),

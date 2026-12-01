@@ -325,7 +325,7 @@ impl MessenfeurCore {
 
     /// Whether some account needs a permanent connection (no push channel reaches the app).
     pub fn needs_connection(&self) -> bool {
-        !lock(&self.instagram.clients).is_empty() || self.signal.has_clients()
+        !lock(&self.instagram.clients).is_empty() || self.signal.has_clients() || self.telegram.has_sessions()
     }
 
     /// Signs out of a service account and deletes everything Messenfeur kept for it.
@@ -338,6 +338,9 @@ impl MessenfeurCore {
         }
         if id.service() == Service::Signal {
             self.sign_out_signal(&id);
+        }
+        if id.service() == Service::Telegram {
+            self.sign_out_telegram(&id);
         }
         self.store().remove_account(&id)?;
         self.notify(&[CoreChange::Accounts, CoreChange::Inbox]);
@@ -398,6 +401,26 @@ impl MessenfeurCore {
     /// Sets the account's reaction to a message, or removes it with `None`. Shown at once,
     /// undone if the service refuses. Blocks on the network.
     pub fn react(&self, message_id: String, emoji: Option<String>) -> CoreResult<()> {
+        if let Some(message) = self.service_message(&message_id, Service::Telegram)? {
+            let (session, chat, id) = self.telegram_message(&message)?;
+            let account = message.conversation.account.clone();
+            let remote_id = message.remote_id.clone().unwrap_or_default();
+            let previous = message.reactions.iter().find(|reaction| reaction.sender == Sender::Me).map(|r| r.emoji.clone());
+            let reference: ConversationRef = (&message.conversation).into();
+            self.store().set_reaction(&account, &remote_id, &Sender::Me, emoji.as_deref())?;
+            self.notify(&[CoreChange::Conversation { reference: reference.clone() }]);
+            let result = match (&emoji, &previous) {
+                (Some(emoji), _) => session.client_react(chat, id, emoji, false),
+                (None, Some(previous)) => session.client_react(chat, id, previous, true),
+                (None, None) => Ok(()),
+            };
+            if let Err(error) = result {
+                self.store().set_reaction(&account, &remote_id, &Sender::Me, previous.as_deref())?;
+                self.notify(&[CoreChange::Conversation { reference }]);
+                return Err(crate::telegram::telegram_error(error));
+            }
+            return Ok(());
+        }
         if let Some(message) = self.signal_message(&message_id)? {
             let account = message.conversation.account.clone();
             let remote_id = message.remote_id.clone().unwrap_or_default();
@@ -437,6 +460,16 @@ impl MessenfeurCore {
 
     /// Removes one of the account's messages for everyone. Blocks on the network.
     pub fn unsend(&self, message_id: String) -> CoreResult<()> {
+        if let Some(message) = self.service_message(&message_id, Service::Telegram)? {
+            if message.sender != Sender::Me {
+                return Err(CoreError::InvalidArgument { detail: "only your own messages can be removed for everyone".into() });
+            }
+            let (session, chat, id) = self.telegram_message(&message)?;
+            session.client_delete(chat, id).map_err(crate::telegram::telegram_error)?;
+            self.store().delete_message(&message.id)?;
+            self.notify(&[CoreChange::Inbox, CoreChange::Conversation { reference: (&message.conversation).into() }]);
+            return Ok(());
+        }
         if let Some(message) = self.signal_message(&message_id)? {
             if message.sender != Sender::Me {
                 return Err(CoreError::InvalidArgument { detail: "only your own messages can be removed for everyone".into() });
@@ -462,6 +495,17 @@ impl MessenfeurCore {
     pub fn edit_message(&self, message_id: String, text: String) -> CoreResult<()> {
         if text.trim().is_empty() {
             return Err(CoreError::InvalidArgument { detail: "empty message".into() });
+        }
+        if let Some(message) = self.service_message(&message_id, Service::Telegram)? {
+            if message.sender != Sender::Me || !matches!(message.body, MessageBody::Text { .. }) {
+                return Err(CoreError::InvalidArgument { detail: "only your own texts can be edited".into() });
+            }
+            let (session, chat, id) = self.telegram_message(&message)?;
+            session.client_edit(chat, id, &text).map_err(crate::telegram::telegram_error)?;
+            let remote_id = message.remote_id.clone().unwrap_or_default();
+            self.store().edit_text(&message.conversation.account, &remote_id, &text)?;
+            self.notify(&[CoreChange::Inbox, CoreChange::Conversation { reference: (&message.conversation).into() }]);
+            return Ok(());
         }
         if let Some(message) = self.signal_message(&message_id)? {
             if message.sender != Sender::Me || !matches!(message.body, MessageBody::Text { .. }) {
@@ -532,6 +576,11 @@ impl MessenfeurCore {
             self.instagram_client(&reference.account_id)?
                 .call::<serde_json::Value>("thread.mute", &serde_json::json!({ "thread": key.remote_id, "muted": muted }))
                 .map_err(instagram_error)?;
+        }
+        if key.service() == Service::Telegram {
+            let session = self.telegram_session(&reference.account_id)?;
+            let chat: i64 = key.remote_id.parse().map_err(|_| CoreError::InvalidArgument { detail: key.remote_id.clone() })?;
+            session.client_mute(chat, muted).map_err(crate::telegram::telegram_error)?;
         }
         let store = self.store();
         if let Some(conversation) = store.conversation(&key)? {
@@ -681,6 +730,11 @@ impl MessenfeurCore {
     /// were new. Blocks on the network.
     pub fn load_older_messages(&self, reference: ConversationRef) -> CoreResult<u32> {
         let key = crate::conversation_key(&reference)?;
+        if key.service() == Service::Telegram {
+            let inserted = self.load_older_telegram(&key)?;
+            self.notify(&[CoreChange::Conversation { reference }]);
+            return Ok(inserted);
+        }
         if key.service() != Service::Instagram {
             return Ok(0);
         }
@@ -715,6 +769,15 @@ impl MessenfeurCore {
     pub(crate) fn instagram_client(&self, account_id: &str) -> CoreResult<Arc<GoClient>> {
         let id = AccountId::parse(account_id).ok_or_else(|| CoreError::InvalidArgument { detail: account_id.to_owned() })?;
         self.instagram.client(&id).ok_or_else(|| CoreError::Network { detail: "Instagram is not connected".into() })
+    }
+
+    /// The message, if it belongs to a conversation of this service.
+    fn service_message(&self, message_id: &str, service: Service) -> CoreResult<Option<messenfeur_model::Message>> {
+        let message = self
+            .store()
+            .message(&MessageId(message_id.to_owned()))?
+            .ok_or_else(|| CoreError::NotFound { detail: format!("message {message_id}") })?;
+        Ok((message.conversation.service() == service).then_some(message))
     }
 
     /// The message, if it belongs to a Signal conversation.

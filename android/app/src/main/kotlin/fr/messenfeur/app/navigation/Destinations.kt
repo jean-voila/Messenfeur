@@ -30,6 +30,9 @@ data object InstagramLogin : NavKey
 data object SignalLogin : NavKey
 
 @Serializable
+data object TelegramLogin : NavKey
+
+@Serializable
 data object MessageRequests : NavKey
 
 @Serializable

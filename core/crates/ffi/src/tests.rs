@@ -579,3 +579,60 @@ fn recorder_levels_become_a_waveform() {
     let long: Vec<f32> = (0..300).map(|i| (i % 10) as f32 / 10.0).collect();
     assert_eq!(crate::waveform_levels(&long).unwrap().len(), crate::WAVEFORM_BARS);
 }
+
+#[test]
+fn telegram_updates_become_conversations_and_messages() {
+    use serde_json::json;
+    let core = core();
+    let account = messenfeur_model::AccountId::new(messenfeur_model::Service::Telegram, "1001");
+    let stored_account = messenfeur_model::Account {
+        id: account.clone(),
+        service: messenfeur_model::Service::Telegram,
+        display_name: "Test".into(),
+        handle: None,
+        state: messenfeur_model::AccountState::Active,
+    };
+    core.store().upsert_account(&stored_account, 0).unwrap();
+    let apply = |update: serde_json::Value| crate::telegram::apply_update_for_test(&core, &account, update).unwrap();
+    apply(json!({ "@type": "updateUser", "user": { "id": 42, "first_name": "Ada", "last_name": "Example", "usernames": { "active_usernames": ["ada_ex"] } } }));
+    apply(json!({ "@type": "updateNewChat", "chat": {
+        "id": 42, "type": { "@type": "chatTypePrivate", "user_id": 42 }, "title": "Ada Example",
+        "positions": [{ "list": { "@type": "chatListMain" }, "order": "100", "is_pinned": false }],
+        "unread_count": 0, "notification_settings": { "mute_for": 0 }
+    } }));
+    let changes = apply(json!({ "@type": "updateNewMessage", "message": {
+        "id": 2048, "chat_id": 42, "date": 1764547200, "is_outgoing": false,
+        "sender_id": { "@type": "messageSenderUser", "user_id": 42 },
+        "content": { "@type": "messageText", "text": { "text": "TG-CORE-1" } }
+    } }));
+    assert!(changes.iter().any(|change| matches!(change, CoreChange::Incoming { .. })));
+    apply(json!({ "@type": "updateChatReadInbox", "chat_id": 42, "last_read_inbox_message_id": 0, "unread_count": 1 }));
+
+    let reference = ConversationRef { account_id: account.to_string(), remote_id: "42".into() };
+    let conversation = core.conversation(reference.clone()).unwrap().unwrap();
+    assert_eq!(conversation.title, "Ada Example");
+    assert_eq!(conversation.unread_count, 1);
+    assert_eq!(conversation.participants[0].handle.as_deref(), Some("@ada_ex"));
+
+    // A message sent from Messenfeur: stored first, then named by TDLib's temporary id, then
+    // by the server's.
+    let sent = core.send_text(reference.clone(), "TG-CORE-2".into(), None).unwrap();
+    let local = MessageId(sent.id.clone());
+    let session = core.telegram.session(&account).unwrap();
+    core.apply_telegram_response(&session, &format!("send:{}", sent.id), &json!({ "@type": "message", "id": 1, "chat_id": 42 })).unwrap();
+    assert_eq!(core.store().message(&local).unwrap().unwrap().remote_id.as_deref(), Some("42:1"));
+    apply(json!({ "@type": "updateMessageSendSucceeded", "old_message_id": 1, "message": {
+        "id": 3072, "chat_id": 42, "date": 1764547300, "is_outgoing": true,
+        "sender_id": { "@type": "messageSenderUser", "user_id": 1001 },
+        "content": { "@type": "messageText", "text": { "text": "TG-CORE-2" } }
+    } }));
+    let stored = core.store().message(&local).unwrap().unwrap();
+    assert_eq!((stored.remote_id.as_deref(), stored.state.clone()), (Some("42:3072"), MessageState::Sent));
+    apply(json!({ "@type": "updateChatReadOutbox", "chat_id": 42, "last_read_outbox_message_id": 3072 }));
+    assert_eq!(core.store().message(&local).unwrap().unwrap().state, MessageState::Read);
+
+    apply(json!({ "@type": "updateDeleteMessages", "chat_id": 42, "message_ids": [2048], "is_permanent": true, "from_cache": false }));
+    let messages = core.messages(reference, None, 10).unwrap();
+    assert_eq!(messages.len(), 1);
+    assert_eq!(messages[0].id, sent.id);
+}
