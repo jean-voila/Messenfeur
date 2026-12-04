@@ -67,7 +67,7 @@ jobs:
       - run: cargo install cargo-ndk --locked
       - name: Build tools
         run: sudo apt-get update -q && sudo apt-get install -y -q protobuf-compiler ninja-build gperf
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@v7
         with:
           go-version-file: core/instagram-go/go.mod
           cache-dependency-path: core/instagram-go/go.sum

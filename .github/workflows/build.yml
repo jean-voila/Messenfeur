@@ -28,7 +28,7 @@ jobs:
           workspaces: core
       - name: Protocol Buffers compiler
         run: sudo apt-get update -q && sudo apt-get install -y -q protobuf-compiler
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@v7
         with:
           go-version-file: core/instagram-go/go.mod
           cache-dependency-path: core/instagram-go/go.sum
@@ -41,7 +41,7 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@v7
         with:
           go-version-file: core/instagram-go/go.mod
           cache-dependency-path: core/instagram-go/go.sum
@@ -69,7 +69,7 @@ jobs:
       - run: cargo install cargo-ndk --locked
       - name: Protocol Buffers compiler
         run: sudo apt-get update -q && sudo apt-get install -y -q protobuf-compiler
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@v7
         with:
           go-version-file: core/instagram-go/go.mod
           cache-dependency-path: core/instagram-go/go.sum
@@ -95,7 +95,7 @@ jobs:
         with:
           workspaces: core
       - run: brew install xcodegen protobuf
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@v7
         with:
           go-version-file: core/instagram-go/go.mod
           cache-dependency-path: core/instagram-go/go.sum
