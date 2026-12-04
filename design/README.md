@@ -47,11 +47,12 @@ phone it was taken on remains. Check every capture for notifications before usin
 
 ## Instagram artwork
 
-[`messenfeur-instagram.sketch`](messenfeur-instagram.sketch) contains a 1080 × 1920 `story` and
-four 1080 × 1350 carousel slides (`carousel-01` to `carousel-04`: one inbox, Signal natively,
-Instagram without the feed, yours). The carousel background is a single `container` → `night`
-gradient; the story keeps the bubble shapes and the lime accent. Social exports go outside the
-repository, with `--context.output`.
+[`messenfeur-instagram.sketch`](messenfeur-instagram.sketch) holds the same six panels in two
+formats: `Stories` (1080 × 1920, text kept out of Instagram's top and bottom bars) and `Carousel`
+(1080 × 1350 posts). The panels present the app, then the inbox, conversations, themes and
+wallpapers, accounts, and availability: a plain description each, screenshots in phone frames
+that bleed off the bottom edge, no numbering. Social exports go outside the repository, with
+`--context.output` (in `Stories/` and `Carousel/`).
 
 ## Logo board
 

@@ -1,7 +1,8 @@
 # Contributing
 
-Thank you for helping. Messenfeur is in early development, so open an issue before starting a
-large change.
+Thank you for helping. Messenfeur is in beta, so open an issue before starting a large change.
+The iOS app (`ios/`) builds but has not been tested on a device: testers and pull requests for it
+are especially welcome.
 
 - Read [AGENTS.md](AGENTS.md) (working rules and commands),
   [docs/architecture.md](docs/architecture.md) (how the core, the apps and the services fit) and

@@ -102,11 +102,11 @@ fun NewConversationScreen(app: MessenfeurApp, onBack: () -> Unit, onOpen: (Conve
     val whatsapp = accounts.firstOrNull { it.service == ServiceKind.WHATS_APP && it.status is AccountStatus.Active }
     var service by rememberSaveable { mutableStateOf<ServiceKind?>(null) }
     val selected = service ?: when {
-        signal != null -> ServiceKind.SIGNAL
-        telegram != null -> ServiceKind.TELEGRAM
-        whatsapp != null -> ServiceKind.WHATS_APP
-        messenger != null && !app.sms.isDefaultSmsApp -> ServiceKind.MESSENGER
         instagram != null && !app.sms.isDefaultSmsApp -> ServiceKind.INSTAGRAM
+        signal != null -> ServiceKind.SIGNAL
+        whatsapp != null -> ServiceKind.WHATS_APP
+        telegram != null -> ServiceKind.TELEGRAM
+        messenger != null && !app.sms.isDefaultSmsApp -> ServiceKind.MESSENGER
         else -> ServiceKind.SMS
     }
     // Instagram and Messenger share their search, conversations and groups.
@@ -316,11 +316,11 @@ fun NewConversationScreen(app: MessenfeurApp, onBack: () -> Unit, onOpen: (Conve
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     listOfNotNull(
-                        ServiceKind.SIGNAL.takeIf { signal != null },
-                        ServiceKind.TELEGRAM.takeIf { telegram != null },
-                        ServiceKind.WHATS_APP.takeIf { whatsapp != null },
-                        ServiceKind.MESSENGER.takeIf { messenger != null },
                         ServiceKind.INSTAGRAM.takeIf { instagram != null },
+                        ServiceKind.SIGNAL.takeIf { signal != null },
+                        ServiceKind.WHATS_APP.takeIf { whatsapp != null },
+                        ServiceKind.TELEGRAM.takeIf { telegram != null },
+                        ServiceKind.MESSENGER.takeIf { messenger != null },
                         ServiceKind.SMS,
                     ).forEach { kind ->
                         FilterChip(

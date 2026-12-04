@@ -7,7 +7,7 @@
 // Rebuilds, from native layers, the logo renders, the screenshots in docs/assets/img/screens/
 // and the palette of design/IDENTITY.md:
 //   design/messenfeur-preview.sketch    banner and two mockups -> docs/assets/img/*.png
-//   design/messenfeur-instagram.sketch  story and carousel     -> exported only with context.output
+//   design/messenfeur-instagram.sketch  stories and carousel   -> exported only with context.output
 //   design/messenfeur-logo.sketch       logo board (renders of design/build-logo.py, run it first)
 // Then run design/embed-font.py on each document.
 (() => {
@@ -93,9 +93,15 @@ function phone(parent, label, file, x, y, screenWidth) {
     frame: R(bezel, bezel, screenWidth, h)});
   return g;
 }
+// A label under a phone, as the app's filled buttons look in the dark theme: light periwinkle,
+// night blue text, centered on the pill's height.
 function pill(parent, label, x, y, w) {
-  rectangle(parent, 'Label background / ' + label, x, y, w, 64, 32, C.acid);
-  text(parent, 'Label / ' + label, label, x, y + 9, 32, C.night, 650, w, 'center');
+  const h = 64;
+  rectangle(parent, 'Label background / ' + label, x, y, w, h, h / 2, C.bright);
+  const layer = text(parent, 'Label / ' + label, label, x, y, 30, C.container, 650, w, 'center');
+  // One line: its box is the line height, centered on the pill.
+  const line = Math.round(30 * 1.22);
+  layer.frame = R(x, y + (h - line) / 2, w, line);
 }
 function backgroundShapes(b, w, h, mirrored) {
   const bg = new sketch.Group({parent: b, name: 'Background / Bubbles'});
@@ -142,37 +148,86 @@ preview.save(root + '/design/messenfeur-preview.sketch', error => {
   page.layers.forEach(b => sketch.export(b, {output: root + '/docs/assets/img', formats: 'png', scales: '1', overwriting: true}));
 });
 
-// Instagram story and carousel
+// Instagram stories and carousel: the same panels, in story (1080 x 1920) and post (1080 x 1350)
+// formats. Plain descriptions and screenshots; no numbering.
 
-const social = newDocument('Instagram');
-const socialPage = social.pages[0];
-const story = board(socialPage, 'story', 1080, 1920, 0, 0);
-backgroundShapes(story, 1080, 1920, false);
-logo(story, 80, 150, 120);
-text(story, 'Name', 'Messenfeur', 222, 162, 76, C.text, 780);
-text(story, 'Description', 'Six messaging services\nin one open-source app', 80, 330, 64, C.text, 700, 920);
-text(story, 'Platforms', 'Android · iOS · no server, no tracking', 80, 510, 34, C.acid, 550, 920);
-phone(story, 'Inbox', 'inbox', 108, 650, 400);
-phone(story, 'Signal', 'conversation', 560, 760, 400);
-rectangle(story, 'Lime accent', 860, 1760, 160, 48, 24, C.lime).transform.rotation = -18;
-
-const slides = [
-  ['One inbox', 'Signal, WhatsApp, Telegram, Messenger, Instagram and SMS side by side. Each conversation shows its service.', ['inbox']],
-  ['Signal, natively', 'Messenfeur links to your account like Signal Desktop, with Signal’s own protocol. Replies, reactions, edits, voice and disappearing messages.', ['conversation']],
-  ['Instagram, without the feed', 'Direct messages and groups, nothing else.', ['group']],
-  ['Yours', 'Encrypted on the phone, no server, no analytics. Open source under AGPL-3.0.', ['settings']],
+const panels = [
+  {name: 'intro', title: 'Messenfeur', body: 'An open-source messaging app for Android and iOS.',
+    services: true, files: ['inbox', 'conversation']},
+  {name: 'inbox', title: 'One inbox', body: 'Conversations from every service in one list, with a filter per service and your own spaces.',
+    files: ['inbox']},
+  {name: 'conversations', title: 'Conversations', body: 'Replies, reactions, photos, voice messages, polls and groups, on every service that has them.',
+    files: ['signal-group', 'group']},
+  {name: 'themes', title: 'Themes and wallpapers', body: 'Each conversation can have its own theme, bubble colors or wallpaper.',
+    files: ['conversation', 'details']},
+  {name: 'accounts', title: 'Accounts', body: 'Each service connects from the app. There is no Messenfeur account and no Messenfeur server: messages stay encrypted on the phone.',
+    files: ['settings', 'new']},
+  {name: 'availability', title: 'Free and open source', body: 'Android: beta, on GitHub. iOS: coming soon. Licensed under the AGPL-3.0.',
+    link: 'github.com/jean-voila/Messenfeur', files: []},
 ];
-slides.forEach(([title, body, files], i) => {
-  const b = board(socialPage, 'carousel-0' + (i + 1), 1080, 1350, 1200 + i * 1180, 0, gradient(C.container, C.night, {x: 0, y: 0}, {x: 1, y: 1}));
-  text(b, 'Title', title, 74, 96, 74, C.text, 720, 932);
-  text(b, 'Body', body, 74, 210, 31, C.secondary, 450, 900, 'left', 0);
-  phone(b, title, files[0], 351, 380, 360);
-  text(b, 'Page', (i + 1) + ' / ' + slides.length, 74, 1262, 26, C.acid, 600);
-  text(b, 'Repository', 'Messenfeur', 790, 1262, 26, C.secondary, 600, 216, 'right');
+const SERVICES = 'Instagram · Signal · WhatsApp · Telegram · Messenger · SMS';
+
+function socialPanel(page, panel, i, story, x) {
+  const w = 1080, h = story ? 1920 : 1350;
+  const b = board(page, (story ? 'story-' : 'post-') + panel.name, w, h, x, 0);
+  backgroundShapes(b, w, h, i % 2 === 1);
+  // Stories keep their text out of Instagram's top and bottom bars.
+  const top = story ? 250 : 88, margin = 80;
+  let y = top;
+  if (panel.name === 'intro') {
+    logo(b, margin, y, story ? 132 : 112);
+    y += story ? 172 : 144;
+    text(b, 'Name', panel.title, margin - 4, y, story ? 104 : 92, C.text, 780);
+    y += story ? 140 : 122;
+  } else {
+    logo(b, margin, y, 56);
+    text(b, 'Brand', 'Messenfeur', margin + 72, y + 8, 32, C.text, 750);
+    y += story ? 110 : 92;
+    text(b, 'Title', panel.title, margin - 2, y, story ? 76 : 64, C.text, 700, w - 2 * margin);
+    y += story ? 104 : 88;
+  }
+  const body = text(b, 'Description', panel.body, margin, y, story ? 36 : 31, C.secondary, 450, w - 2 * margin, 'left', 0);
+  y += body.frame.height + (story ? 28 : 22);
+  if (panel.services) {
+    text(b, 'Services', SERVICES, margin, y, story ? 30 : 27, C.acid, 600, w - 2 * margin);
+    y += story ? 70 : 56;
+  }
+  if (panel.link) {
+    const link = text(b, 'Link', panel.link, margin, y, story ? 34 : 30, C.bright, 600);
+    y += link.frame.height + (story ? 40 : 30);
+  }
+  y += story ? 40 : 30;
+  // Phones bleed off the bottom edge: one large, or two staggered. Without one, the logo.
+  if (panel.files.length === 0) {
+    const size = story ? 440 : 340;
+    logo(b, (w - size) / 2, y + ((story ? h - 250 : h) - y - size) / 2 - 20, size);
+  } else if (panel.files.length === 1) {
+    const width = story ? 560 : 480;
+    phone(b, panel.title, panel.files[0], (w - width - 24 * width / 440) / 2, y, width);
+  } else {
+    const width = story ? 440 : 390, outer = width + 24 * width / 440, gap = story ? 40 : 34;
+    const left = (w - 2 * outer - gap) / 2;
+    panel.files.forEach((file, k) => phone(b, panel.title + ' ' + (k + 1), file, left + k * (outer + gap), y + (k === 1 ? (story ? 90 : 70) : 0), width));
+  }
+  // The lime accent, once, beside the header, where nothing else goes.
+  const lime = rectangle(b, 'Lime accent', w - 200, top + (panel.name === 'intro' ? 40 : 8), 120, 38, 19, C.lime);
+  lime.transform.rotation = -20;
+  return b;
+}
+
+const social = newDocument('Stories');
+const storyPage = social.pages[0];
+const postPage = social.pages.length > 1 ? social.pages[1] : new sketch.Page({parent: social, name: 'Carousel'});
+panels.forEach((panel, i) => {
+  socialPanel(storyPage, panel, i, true, i * 1180);
+  socialPanel(postPage, panel, i, false, i * 1180);
 });
 social.save(root + '/design/messenfeur-instagram.sketch', error => {
   if (error) throw error;
-  if (context.output) socialPage.layers.forEach(b => sketch.export(b, {output: context.output, formats: 'png', scales: '1', overwriting: true}));
+  if (context.output) {
+    [[storyPage, '/Stories'], [postPage, '/Carousel']].forEach(([page, folder]) =>
+      page.layers.forEach(b => sketch.export(b, {output: context.output + folder, formats: 'png', scales: '1', overwriting: true})));
+  }
 });
 
 // Logo board: the renders of design/build-logo.py, side by side, for reference.

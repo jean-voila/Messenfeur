@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Builds TDLib, Telegram's official client library, as libtdjson.so for Android (arm64-v8a and
 # x86_64), following TDLib's own example/android scripts with its JSON interface.
-# Usage: scripts/tdlib-android.sh [work dir]
+# Usage: scripts/tdlib-android.sh [work dir]   (ANDROID_ABIS narrows the ABIs)
 #   The work dir (default core/target/tdlib) receives the TDLib checkout at the pinned commit,
 #   OpenSSL, the builds and android/<abi>/libtdjson.so, which the Android build packages.
 # Needs: git, cmake, ninja, gperf, perl, an Android NDK (ANDROID_NDK_HOME).
@@ -10,7 +10,7 @@ set -euo pipefail
 TDLIB_COMMIT=b29c8c09a51ca05c7e74b075be5a275c597a0e32   # TDLib 1.8.71
 OPENSSL_VERSION=openssl-3.5.4
 API=29
-ABIS=(arm64-v8a x86_64)
+read -r -a ABIS <<< "${ANDROID_ABIS:-arm64-v8a x86_64}"
 
 root="$(cd "$(dirname "$0")/.." && pwd)"
 work="${1:-$root/core/target/tdlib}"

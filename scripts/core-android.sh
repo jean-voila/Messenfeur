@@ -2,7 +2,8 @@
 # Builds the Rust core for Android (with the Instagram Go library) and generates its Kotlin
 # bindings.
 # Usage: scripts/core-android.sh <jniLibs output dir> <Kotlin output dir>
-# Needs cargo, cargo-ndk, Go and an NDK (ANDROID_NDK_HOME).
+# Needs cargo, cargo-ndk, Go and an NDK (ANDROID_NDK_HOME). ANDROID_ABIS narrows the ABIs
+# (default: "arm64-v8a x86_64").
 set -euo pipefail
 
 root="$(cd "$(dirname "$0")/.." && pwd)"
@@ -20,14 +21,21 @@ for triple in aarch64-linux-android x86_64-linux-android; do
     bindgen_args+=("BINDGEN_EXTRA_CLANG_ARGS_$triple=--target=${triple}29 --sysroot=$sysroot -isystem $sysroot/usr/include/$triple")
 done
 
+read -r -a abis <<< "${ANDROID_ABIS:-arm64-v8a x86_64}"
+targets=()
+for abi in "${abis[@]}"; do targets+=(-t "$abi"); done
+
 cd "$root/core"
-env "${bindgen_args[@]}" cargo ndk -t arm64-v8a -t x86_64 --platform 29 -o "$jni_out" build --release -p messenfeur-ffi
+env "${bindgen_args[@]}" cargo ndk "${targets[@]}" --platform 29 -o "$jni_out" build --release -p messenfeur-ffi
 # The Instagram library is a shared object of its own on Android (Go has no static archives
 # there); ship it next to the core.
 # BoringSSL is C++ built against the NDK's shared C++ runtime: ship it too.
-for pair in arm64-v8a:aarch64-linux-android x86_64:x86_64-linux-android; do
-    abi="${pair%%:*}"
-    triple="${pair##*:}"
+for abi in "${abis[@]}"; do
+    case "$abi" in
+        arm64-v8a) triple=aarch64-linux-android ;;
+        x86_64) triple=x86_64-linux-android ;;
+        *) echo "unsupported ABI: $abi" >&2; exit 1 ;;
+    esac
     cp "target/$triple/release/libmessenfeur_instagram_go.so" "$jni_out/$abi/"
     cp "$sysroot/usr/lib/$triple/libc++_shared.so" "$jni_out/$abi/"
     # TDLib for Telegram, built by scripts/tdlib-android.sh. Without it, Telegram is unavailable.

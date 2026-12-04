@@ -32,3 +32,6 @@ DerivedData/
 # Go build output
 /core/instagram-go/instagram
 
+
+# Maintainer-only agent notes
+CLAUDE.local.md

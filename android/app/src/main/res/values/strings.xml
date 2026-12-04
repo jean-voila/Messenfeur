@@ -627,4 +627,7 @@
     <string name="appearance_crop_done">Use</string>
     <string name="conversation_media_retry">Tap to retry</string>
     <string name="conversation_file_unavailable">Couldn’t open this file</string>
+    <string name="update_channel">Updates</string>
+    <string name="update_available">Update available</string>
+    <string name="update_version" translatable="false">Messenfeur %1$s</string>
 </resources>

@@ -7,7 +7,8 @@ Do not include real account data, tokens or message contents.
 
 ## Supported versions
 
-Messenfeur is in early development: fixes go into the latest commit of `main` only.
+Messenfeur is in beta: fixes go into `main` and the next release only. Update to the latest
+release.
 
 Messenfeur keeps messages, keys and sessions in an encrypted database on the device, its key
 sealed by the Android Keystore or kept in the iOS Keychain. Issues in Signal's protocol

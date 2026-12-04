@@ -9,14 +9,17 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -41,7 +44,6 @@ import androidx.compose.material.icons.rounded.Poll
 import androidx.compose.material.icons.rounded.Videocam
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -49,7 +51,6 @@ import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -64,6 +65,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -77,18 +80,23 @@ import fr.messenfeur.core.ffi.MessageContent
 import fr.messenfeur.core.ffi.PaymentKindRecord
 
 /**
- * A poll: its question, its options with how many chose each, and the account's choice. Until
- * the poll ends a tap votes (or takes the vote back); its author may end it.
+ * A poll: its question, its options with how many chose each, and the account's choice. Each
+ * option is one rounded row that fills with its share of the votes. Until the poll ends a tap
+ * votes (or takes the vote back); its author may end it.
  */
 @Composable
 internal fun PollBubble(poll: MessageContent.Poll, mine: Boolean, onVote: (List<Int>) -> Unit, onEnd: () -> Unit) {
     val total = poll.options.sumOf { it.voters.size }
     val chosen = poll.options.mapIndexedNotNull { index, option -> index.takeIf { option.voters.contains(null) } }
     val accent = LocalContentColor.current
+    val secondary = accent.copy(alpha = 0.72f)
     var confirmEnd by remember { mutableStateOf(false) }
-    Column(Modifier.widthIn(min = 220.dp, max = 300.dp).animateContentSize()) {
+    Column(
+        Modifier.widthIn(min = 240.dp, max = 300.dp).animateContentSize(),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Icon(Icons.Rounded.Poll, null, modifier = Modifier.size(16.dp))
+            Icon(Icons.Rounded.Poll, null, tint = secondary, modifier = Modifier.size(14.dp))
             Spacer(Modifier.width(6.dp))
             Text(
                 stringResource(
@@ -99,9 +107,14 @@ internal fun PollBubble(poll: MessageContent.Poll, mine: Boolean, onVote: (List<
                     },
                 ),
                 style = MaterialTheme.typography.labelMedium,
+                color = secondary,
             )
         }
-        Text(poll.question, style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 4.dp, bottom = 8.dp))
+        Text(
+            poll.question,
+            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+            modifier = Modifier.padding(bottom = 4.dp),
+        )
         poll.options.forEachIndexed { index, option ->
             val count = option.voters.size
             val fraction by animateFloatAsState(
@@ -113,10 +126,11 @@ internal fun PollBubble(poll: MessageContent.Poll, mine: Boolean, onVote: (List<
             val votes = pluralStringResource(R.plurals.poll_votes, count, count)
             val description = if (selected) stringResource(R.string.poll_voted_option, option.text, votes)
                 else stringResource(R.string.poll_option_votes, option.text, votes)
-            Column(
+            Box(
                 Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(10.dp))
+                    .clip(PollOptionShape)
+                    .background(accent.copy(alpha = 0.07f))
                     .selectable(
                         selected = selected,
                         enabled = !poll.ended,
@@ -131,40 +145,43 @@ internal fun PollBubble(poll: MessageContent.Poll, mine: Boolean, onVote: (List<
                             onVote(next)
                         },
                     )
-                    .padding(vertical = 4.dp)
                     .semantics { contentDescription = description },
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    if (!poll.ended) {
-                        if (poll.multiple) Checkbox(checked = selected, onCheckedChange = null, modifier = Modifier.size(32.dp))
-                        else RadioButton(selected = selected, onClick = null, modifier = Modifier.size(32.dp))
-                    } else if (selected) {
-                        Icon(Icons.Rounded.Check, null, modifier = Modifier.size(32.dp).padding(6.dp))
-                    }
+                // The option's share of the votes, behind its row.
+                Box(Modifier.matchParentSize()) {
+                    Box(
+                        Modifier
+                            .fillMaxHeight()
+                            .fillMaxWidth(fraction)
+                            .background(accent.copy(alpha = if (selected) 0.24f else 0.12f)),
+                    )
+                }
+                Row(
+                    Modifier.fillMaxWidth().heightIn(min = 44.dp).padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    PollMark(selected = selected, multiple = poll.multiple, ended = poll.ended, accent = accent)
+                    Spacer(Modifier.width(10.dp))
                     Text(
                         option.text,
                         style = androidx.compose.ui.text.TextStyle.Default.merge(fr.messenfeur.designsystem.BubbleTextStyle)
                             .copy(fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal),
-                        modifier = Modifier.weight(1f).padding(start = 4.dp),
+                        modifier = Modifier.weight(1f),
                     )
-                    Text("$count", style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(start = 8.dp))
-                }
-                Box(
-                    Modifier
-                        .padding(start = 36.dp, top = 4.dp)
-                        .fillMaxWidth()
-                        .height(6.dp)
-                        .clip(CircleShape)
-                        .background(accent.copy(alpha = 0.18f)),
-                ) {
-                    Box(Modifier.fillMaxWidth(fraction).height(6.dp).clip(CircleShape).background(accent))
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        "$count",
+                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                        color = if (selected) accent else secondary,
+                    )
                 }
             }
         }
-        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 6.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.heightIn(min = 32.dp)) {
             Text(
                 pluralStringResource(R.plurals.poll_votes, total, total),
                 style = MaterialTheme.typography.labelMedium,
+                color = secondary,
                 modifier = Modifier.weight(1f),
             )
             if (mine && !poll.ended) {
@@ -179,6 +196,27 @@ internal fun PollBubble(poll: MessageContent.Poll, mine: Boolean, onVote: (List<
             confirmButton = { ConfirmButton(destructive = false, onClick = { confirmEnd = false; onEnd() }) { Text(stringResource(R.string.poll_end)) } },
             dismissButton = { TextButton(onClick = { confirmEnd = false }) { Text(stringResource(android.R.string.cancel)) } },
         )
+    }
+}
+
+private val PollOptionShape = RoundedCornerShape(14.dp)
+
+/** The option's mark: a circle for one answer, a rounded square for several; checked when chosen. */
+@Composable
+private fun PollMark(selected: Boolean, multiple: Boolean, ended: Boolean, accent: Color) {
+    val shape = if (multiple) RoundedCornerShape(6.dp) else CircleShape
+    val modifier = Modifier.size(20.dp).clip(shape)
+    when {
+        selected -> Box(modifier.background(accent), contentAlignment = Alignment.Center) {
+            Icon(
+                Icons.Rounded.Check,
+                null,
+                tint = if (accent.luminance() > 0.5f) Color(0xFF15161B) else Color.White,
+                modifier = Modifier.size(14.dp),
+            )
+        }
+        ended -> Spacer(Modifier.size(20.dp))
+        else -> Box(modifier.border(2.dp, accent.copy(alpha = 0.55f), shape))
     }
 }
 

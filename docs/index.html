@@ -33,7 +33,9 @@
         "@context": "https://schema.org",
         "@type": "SoftwareApplication",
         "name": "Messenfeur",
-        "operatingSystem": "Android 10 or later, iOS 26 or later",
+        "operatingSystem": "Android 10 or later; iOS coming soon",
+        "softwareVersion": "1.0.0-beta.1",
+        "downloadUrl": "https://github.com/jean-voila/Messenfeur/releases/latest",
         "applicationCategory": "CommunicationApplication",
         "description": "Free, open-source messaging app for Android and iOS: Signal, WhatsApp, Telegram, Messenger, Instagram direct messages and SMS in one inbox, with each service's own protocol, no server and no tracking.",
         "license": "https://www.gnu.org/licenses/agpl-3.0.html",
@@ -50,7 +52,7 @@
             { "@type": "Question", "name": "Does Messenfeur replace the Signal app?", "acceptedAnswer": { "@type": "Answer", "text": "No, unless you want it to. By default it links to your account as a new device, like Signal Desktop: Signal keeps working on your phone." } },
             { "@type": "Question", "name": "Is there a Messenfeur server?", "acceptedAnswer": { "@type": "Answer", "text": "No. The app talks to each service directly, and messages stay encrypted on your phone." } },
             { "@type": "Question", "name": "Can Meta restrict my Instagram, Messenger or WhatsApp account?", "acceptedAnswer": { "@type": "Answer", "text": "Using a third-party app is against Meta's terms. The service may ask you to confirm it's you, or restrict the account." } },
-            { "@type": "Question", "name": "Which phones are supported?", "acceptedAnswer": { "@type": "Answer", "text": "Android 10 or later. iOS 26 or later through AltStore, once released." } }
+            { "@type": "Question", "name": "Which phones are supported?", "acceptedAnswer": { "@type": "Answer", "text": "Android 10 or later, with the APK of the latest GitHub release. The iOS app is coming soon." } }
         ]
     }]
     </script>
@@ -69,21 +71,21 @@
         <p class="lead">Signal, WhatsApp, Telegram, Messenger, Instagram and SMS in one open-source messaging app for Android and iOS.</p>
         <p class="services"><span class="badge signal">Signal</span><span class="badge whatsapp">WhatsApp</span><span class="badge telegram">Telegram</span><span class="badge messenger">Messenger</span><span class="badge instagram">Instagram</span><span class="badge sms">SMS</span></p>
         <div class="actions">
-            <a class="button primary" href="https://github.com/jean-voila/Messenfeur"><span class="icon" aria-hidden="true">code</span>Source code</a>
-            <a class="button" href="https://github.com/jean-voila/Messenfeur#install"><span class="icon" aria-hidden="true">download</span>Install</a>
+            <a class="button primary" href="https://github.com/jean-voila/Messenfeur/releases/latest"><span class="icon" aria-hidden="true">download</span>Download for Android</a>
+            <a class="button" href="https://github.com/jean-voila/Messenfeur"><span class="icon" aria-hidden="true">code</span>Source code</a>
             <a class="button" href="https://github.com/jean-voila/Messenfeur/blob/main/docs/FAQ.md"><span class="icon" aria-hidden="true">help</span>FAQ</a>
         </div>
-        <p class="note">Early development: no release yet.</p>
+        <p class="note">Beta for Android 10 and later. iOS is coming soon: <a href="https://github.com/jean-voila/Messenfeur#ios">testers and pull requests welcome</a>.</p>
     </header>
     <main>
         <section class="screens" aria-label="Screenshots">
-            <figure><img src="assets/img/screens/inbox.jpg" width="540" height="1205" loading="lazy" alt="Messenfeur inbox with Signal, Instagram and SMS conversations"><figcaption>Inbox</figcaption></figure>
-            <figure><img src="assets/img/screens/conversation.jpg" width="540" height="1205" loading="lazy" alt="A Signal conversation with a photo, a reply, a voice message and reactions"><figcaption>Signal</figcaption></figure>
+            <figure><img src="assets/img/screens/inbox.jpg" width="540" height="1205" loading="lazy" alt="Messenfeur inbox with spaces, service filters and Signal, Instagram, Telegram and WhatsApp conversations"><figcaption>Inbox</figcaption></figure>
+            <figure><img src="assets/img/screens/conversation.jpg" width="540" height="1205" loading="lazy" alt="A Signal conversation over a wave wallpaper, with a photo, a reply, a voice message and reactions"><figcaption>Signal</figcaption></figure>
             <figure><img src="assets/img/screens/group.jpg" width="540" height="1205" loading="lazy" alt="An Instagram group conversation"><figcaption>Instagram group</figcaption></figure>
-            <figure><img src="assets/img/screens/signal-group.jpg" width="540" height="1205" loading="lazy" alt="A Signal group conversation with a poster"><figcaption>Signal group</figcaption></figure>
-            <figure><img src="assets/img/screens/details.jpg" width="540" height="1205" loading="lazy" alt="Conversation details with mute and disappearing messages"><figcaption>Details</figcaption></figure>
-            <figure><img src="assets/img/screens/new.jpg" width="540" height="1205" loading="lazy" alt="New message picker with Signal contacts"><figcaption>New message</figcaption></figure>
-            <figure><img src="assets/img/screens/settings.jpg" width="540" height="1205" loading="lazy" alt="Settings with the Signal, Instagram and SMS accounts"><figcaption>Settings</figcaption></figure>
+            <figure><img src="assets/img/screens/signal-group.jpg" width="540" height="1205" loading="lazy" alt="A Signal group conversation with a poster and a poll"><figcaption>Signal group</figcaption></figure>
+            <figure><img src="assets/img/screens/details.jpg" width="540" height="1205" loading="lazy" alt="Conversation details with appearance, space, mute and disappearing messages"><figcaption>Details</figcaption></figure>
+            <figure><img src="assets/img/screens/new.jpg" width="540" height="1205" loading="lazy" alt="New message picker with a tab per service and Signal contacts"><figcaption>New message</figcaption></figure>
+            <figure><img src="assets/img/screens/settings.jpg" width="540" height="1205" loading="lazy" alt="Settings with SMS, Signal, Instagram, Messenger, Telegram and WhatsApp accounts"><figcaption>Settings</figcaption></figure>
         </section>
         <p class="caption">Screenshots of the demo build: people, messages and pictures are fictional.</p>
 
@@ -144,7 +146,7 @@
             <details><summary>Does Messenfeur replace the Signal app?</summary><p>Not by default. It links to your account as a new device, like Signal Desktop, and Signal keeps working on your phone. You can also register a number with Messenfeur as its only Signal app.</p></details>
             <details><summary>Is there a Messenfeur server?</summary><p>No. The app talks to each service directly, and on Android a foreground service keeps those connections open so messages arrive in time.</p></details>
             <details><summary>Can Meta restrict my Instagram, Messenger or WhatsApp account?</summary><p>Using a third-party app is against Meta's terms. The service may ask you to confirm it's you, or restrict the account. Messenfeur keeps its traffic close to the official apps'.</p></details>
-            <details><summary>What is not there yet?</summary><p>Group calls, calls outside Signal, sending payments, invitation links, and the Signal interface on iOS. See the <a href="https://github.com/jean-voila/Messenfeur#status">status</a>.</p></details>
+            <details><summary>What is not there yet?</summary><p>Group calls, calls outside Signal, sending payments, invitation links, and the iOS app. See the <a href="https://github.com/jean-voila/Messenfeur#status">status</a>.</p></details>
             <p><a href="https://github.com/jean-voila/Messenfeur/blob/main/docs/FAQ.md">All questions</a> · <a href="https://github.com/jean-voila/Messenfeur/blob/main/docs/PRIVACY.md">Privacy</a></p>
         </section>
     </main>

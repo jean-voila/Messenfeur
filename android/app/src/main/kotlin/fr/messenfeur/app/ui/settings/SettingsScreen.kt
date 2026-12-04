@@ -139,6 +139,18 @@ fun SettingsScreen(
             Group {
                 val isDefault = remember(refresh) { app.sms.isDefaultSmsApp }
                 AccountRow(
+                    service = ServiceStyle.Instagram,
+                    name = instagram?.handle ?: stringResource(R.string.service_instagram),
+                    status = when (instagram?.status) {
+                        null -> stringResource(R.string.settings_not_signed_in)
+                        is AccountStatus.Active -> instagram.displayName
+                        else -> stringResource(R.string.settings_needs_attention)
+                    },
+                    action = if (instagram == null || instagram.status !is AccountStatus.Active) onInstagramLogin else ({ confirmSignOut = instagram }),
+                    actionLabel = stringResource(if (instagram == null || instagram.status !is AccountStatus.Active) R.string.settings_sign_in else R.string.settings_sign_out),
+                )
+                HorizontalDivider(Modifier.padding(horizontal = 16.dp))
+                AccountRow(
                     service = ServiceStyle.Sms,
                     name = stringResource(R.string.service_sms),
                     status = stringResource(if (isDefault) R.string.settings_sms_default else R.string.settings_sms_not_default),
@@ -157,18 +169,6 @@ fun SettingsScreen(
                     },
                     action = if (signal == null || signal.status !is AccountStatus.Active) onSignalLogin else ({ confirmSignOut = signal }),
                     actionLabel = stringResource(if (signal == null || signal.status !is AccountStatus.Active) R.string.signal_link_action else R.string.settings_sign_out),
-                )
-                HorizontalDivider(Modifier.padding(horizontal = 16.dp))
-                AccountRow(
-                    service = ServiceStyle.Instagram,
-                    name = instagram?.handle ?: stringResource(R.string.service_instagram),
-                    status = when (instagram?.status) {
-                        null -> stringResource(R.string.settings_not_signed_in)
-                        is AccountStatus.Active -> instagram.displayName
-                        else -> stringResource(R.string.settings_needs_attention)
-                    },
-                    action = if (instagram == null || instagram.status !is AccountStatus.Active) onInstagramLogin else ({ confirmSignOut = instagram }),
-                    actionLabel = stringResource(if (instagram == null || instagram.status !is AccountStatus.Active) R.string.settings_sign_in else R.string.settings_sign_out),
                 )
                 HorizontalDivider(Modifier.padding(horizontal = 16.dp))
                 AccountRow(

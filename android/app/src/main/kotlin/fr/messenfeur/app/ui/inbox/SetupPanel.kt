@@ -30,18 +30,18 @@ internal fun SetupPanel(smsAvailable: Boolean, isDefaultSms: Boolean, onMakeDefa
             body = stringResource(R.string.inbox_empty_body),
         )
         SetupService(
-            service = ServiceStyle.Signal,
-            title = stringResource(R.string.setup_signal_title),
-            description = stringResource(R.string.setup_signal_body),
-            action = stringResource(R.string.signal_link_action),
-            onClick = onSignal,
-        )
-        SetupService(
             service = ServiceStyle.Instagram,
             title = stringResource(R.string.setup_instagram_title),
             description = stringResource(R.string.setup_instagram_body),
             action = stringResource(R.string.settings_sign_in),
             onClick = onInstagram,
+        )
+        SetupService(
+            service = ServiceStyle.Signal,
+            title = stringResource(R.string.setup_signal_title),
+            description = stringResource(R.string.setup_signal_body),
+            action = stringResource(R.string.signal_link_action),
+            onClick = onSignal,
         )
         if (smsAvailable && !isDefaultSms) {
             SetupService(

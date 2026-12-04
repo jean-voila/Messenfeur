@@ -161,7 +161,7 @@ struct InboxView: View {
         }
         if let (inbox, accounts) = result {
             conversations = inbox
-            let order: [ServiceKind] = [.signal, .instagram, .sms]
+            let order: [ServiceKind] = [.instagram, .signal, .sms]
             services = order.filter { service in accounts.contains { $0.service == service } }
         }
         loaded = true

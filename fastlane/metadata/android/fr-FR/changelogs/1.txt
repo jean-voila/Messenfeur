@@ -1,1 +1,1 @@
-Première version : Signal, WhatsApp, Telegram, Messenger, Instagram et SMS dans une seule boîte.
+Première bêta : Signal, WhatsApp, Telegram, Instagram, Messenger (expérimental) et SMS dans une seule boîte.

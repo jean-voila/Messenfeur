@@ -1,0 +1,130 @@
+name: Release
+
+# A tag v<version> builds the signed APK and publishes the GitHub release, with the notes of
+# scripts/release-notes.sh (docs/releasing.md). Run by hand, it builds the APK as an artifact
+# only.
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  ANDROID_ABIS: arm64-v8a
+  NDK_VERSION: 30.0.16248370
+
+jobs:
+  apk:
+    name: Signed APK
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Version
+        id: version
+        run: |
+          version="$(sed -n 's/^ *versionName = "\(.*\)"$/\1/p' android/app/build.gradle.kts)"
+          if [[ "$GITHUB_REF_TYPE" == tag && "$GITHUB_REF_NAME" != "v$version" ]]; then
+            echo "::error::The tag $GITHUB_REF_NAME does not match versionName $version"
+            exit 1
+          fi
+          scripts/release-notes.sh "$version"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      - name: Free disk space
+        run: sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/share/boost /opt/hostedtoolcache/CodeQL
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: core
+          key: release
+      - name: Android SDK packages
+        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "platforms;android-37.2" "ndk;$NDK_VERSION" > /dev/null
+      - run: cargo install cargo-ndk --locked
+      - name: Build tools
+        run: sudo apt-get update -q && sudo apt-get install -y -q protobuf-compiler ninja-build gperf
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: core/instagram-go/go.mod
+          cache-dependency-path: core/instagram-go/go.sum
+
+      # TDLib (Telegram) takes long to build: it is cached until scripts/tdlib-android.sh changes.
+      - name: Restore TDLib
+        id: tdlib
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/tdlib/android
+          key: tdlib-${{ hashFiles('scripts/tdlib-android.sh') }}-${{ env.ANDROID_ABIS }}
+      - name: Build TDLib
+        if: steps.tdlib.outputs.cache-hit != 'true'
+        run: |
+          ANDROID_NDK_HOME="$ANDROID_HOME/ndk/$NDK_VERSION" scripts/tdlib-android.sh ~/tdlib
+          find ~/tdlib -mindepth 1 -maxdepth 1 ! -name android -exec rm -rf {} +
+      - name: Save TDLib
+        if: steps.tdlib.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ~/tdlib/android
+          key: ${{ steps.tdlib.outputs.cache-primary-key }}
+
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Release APK
+        working-directory: android
+        env:
+          MESSENFEUR_KEYSTORE_BASE64: ${{ secrets.MESSENFEUR_KEYSTORE_BASE64 }}
+          MESSENFEUR_KEYSTORE_PASSWORD: ${{ secrets.MESSENFEUR_KEYSTORE_PASSWORD }}
+          TELEGRAM_API_ID: ${{ secrets.TELEGRAM_API_ID }}
+          TELEGRAM_API_HASH: ${{ secrets.TELEGRAM_API_HASH }}
+        run: |
+          export MESSENFEUR_KEYSTORE="$RUNNER_TEMP/release.p12"
+          printf '%s' "$MESSENFEUR_KEYSTORE_BASE64" | base64 -d > "$MESSENFEUR_KEYSTORE"
+          export TDLIB_ANDROID_DIR="$HOME/tdlib/android"
+          ./gradlew --no-daemon :app:assembleRelease
+          rm -f "$MESSENFEUR_KEYSTORE"
+
+      - name: Check and name the APK
+        id: apk
+        run: |
+          version="${{ steps.version.outputs.version }}"
+          apk="Messenfeur-$version.apk"
+          cp android/app/build/outputs/apk/release/app-release.apk "$apk"
+          apksigner="$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)/apksigner"
+          expected="$(sed -n 's/^CERT_SHA256=//p' scripts/release-notes.sh)"
+          "$apksigner" verify --print-certs "$apk" | tee signers.txt
+          grep -q "certificate SHA-256 digest: $expected" signers.txt || { echo "::error::Not signed by the release key"; exit 1; }
+          unzip -l "$apk" | grep -q 'lib/arm64-v8a/libtdjson.so' || { echo "::error::TDLib is missing: no Telegram"; exit 1; }
+          sha256sum "$apk" > "$apk.sha256"
+          scripts/release-notes.sh "$version" "$apk" > notes.md
+          echo "file=$apk" >> "$GITHUB_OUTPUT"
+          cat notes.md >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.apk.outputs.file }}
+          path: |
+            ${{ steps.apk.outputs.file }}
+            ${{ steps.apk.outputs.file }}.sha256
+            notes.md
+
+      - name: Publish the release
+        if: github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # Betas are published as full releases too: the latest one is what the README links to.
+          gh release create "$GITHUB_REF_NAME" "${{ steps.apk.outputs.file }}" "${{ steps.apk.outputs.file }}.sha256" \
+            --verify-tag --latest --title "Messenfeur ${{ steps.version.outputs.version }}" --notes-file notes.md

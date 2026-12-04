@@ -640,13 +640,22 @@ private fun ConversationContent(
         ) { padding ->
             // Over a wallpaper, messages scroll under the bars.
             val behindBars = floating
-            // A light smoke at the top, under the floating bar: messages fade as they pass under it.
-            val smoke = if (isDarkInterface()) Color.Black.copy(alpha = 0.34f) else MaterialTheme.colorScheme.surface.copy(alpha = 0.5f)
-            val smokeHeight = padding.calculateTopPadding() + 28.dp
+            // Smoke at the top, under the status bar and the floating bar, and at the bottom, under
+            // the composer: messages fade as they pass under them.
+            val smoke = if (isDarkInterface()) Color(0xFF101014) else MaterialTheme.colorScheme.surface
+            val smokeStops = arrayOf(0f to smoke.copy(alpha = 0.92f), 0.45f to smoke.copy(alpha = 0.6f), 1f to smoke.copy(alpha = 0f))
+            val topSmoke = padding.calculateTopPadding() + 36.dp
+            val bottomSmoke = padding.calculateBottomPadding() + 88.dp
             val smokeModifier = Modifier.drawWithContent {
                 drawContent()
-                val height = smokeHeight.toPx()
-                drawRect(Brush.verticalGradient(listOf(smoke, smoke.copy(alpha = 0f)), startY = 0f, endY = height), size = androidx.compose.ui.geometry.Size(size.width, height))
+                val top = topSmoke.toPx()
+                drawRect(Brush.verticalGradient(*smokeStops, startY = 0f, endY = top), size = androidx.compose.ui.geometry.Size(size.width, top))
+                val bottom = bottomSmoke.toPx()
+                drawRect(
+                    Brush.verticalGradient(*smokeStops.map { (stop, colour) -> 1f - stop to colour }.reversed().toTypedArray(), startY = size.height - bottom, endY = size.height),
+                    topLeft = androidx.compose.ui.geometry.Offset(0f, size.height - bottom),
+                    size = androidx.compose.ui.geometry.Size(size.width, bottom),
+                )
             }
             Box(if (behindBars) Modifier.fillMaxSize().consumeWindowInsets(padding).then(smokeModifier) else Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding)) {
                 when {

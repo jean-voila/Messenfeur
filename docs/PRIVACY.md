@@ -14,6 +14,9 @@ Messenfeur has no server, no analytics and no tracking.
   signed in.
 - **The phone's SMS and MMS provider**, on Android, when Messenfeur is the default SMS app.
 - **Signal's captcha page**, only while registering a number, when Signal asks for it.
+- **GitHub**, once a day when the app opens, to read the list of Messenfeur's releases
+  (`api.github.com`). Nothing about you or your accounts is sent; when a newer version is out,
+  a notification links to its page.
 
 ## What stays on the phone
 

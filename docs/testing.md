@@ -62,13 +62,11 @@ both directions are checked live.
 
 ### Instagram
 
-- Only the dedicated test account, in Messenfeur and in FeurStagram Dev
-  (`com.instagram.android.feurstagram.dev`). Its credentials live in the Mac's keychain (item
-  `FeurStagram Dev Instagram`), never in the repository. The maintainer's own Instagram apps get
-  no automated control.
-- Messenfeur and FeurStagram Dev are the same account: an exchange between them checks both
-  directions of synchronization (a message from Messenfeur shows as sent in FeurStagram Dev; one
-  from FeurStagram Dev arrives in Messenfeur as the account's own message from another device).
+- Only the dedicated test account. Its credentials live in the maintainer's keychain, never in
+  the repository. The official Instagram app gets no automated control.
+- A second client signed in to the same account checks both directions of synchronization (a
+  message from Messenfeur shows as sent there; one sent there arrives in Messenfeur as the
+  account's own message from another device).
   Typing and Seen need a second account: a counterpart the maintainer names for the session,
   acted on by hand.
 - Every request goes through the limiter (`core/instagram-go/ratelimit.go`). Space out live
@@ -171,7 +169,7 @@ codes, tokens, private message content or phone numbers. Use marked synthetic me
 | Scope | Evidence |
 | --- | --- |
 | Offline | Android JVM arrival tests (history, backfilled pages, new messages, delivery states); the Rust workspace; the Go wrapper (Instagram, Messenger, WhatsApp). |
-| Instagram, live | Before 2026-12-01, with the maintainer's main account (no longer used): direct text both ways, history pagination, foreground and background arrival with a notification, a read receipt, group creation and a group message, replies and reactions both ways, edit and unsend, a sent photo, a received sticker and GIF. 2026-12-01, with the test account: history of an existing thread; `MF-TEST-IG-1` sent from Messenfeur shown as sent in FeurStagram Dev; `FS-TEST-IG-2` from FeurStagram Dev arrived in Messenfeur in the background. Pending: voice and video sent, invitations accepted or deleted, server-side mute, blocking and membership changes, typing both ways. |
+| Instagram, live | Before 2026-12-01, with an earlier account (no longer used): direct text both ways, history pagination, foreground and background arrival with a notification, a read receipt, group creation and a group message, replies and reactions both ways, edit and unsend, a sent photo, a received sticker and GIF. 2026-12-01, with the test account: history of an existing thread; `MF-TEST-IG-1` sent from Messenfeur shown as sent in the second client; `FS-TEST-IG-2` from the second client arrived in Messenfeur in the background. Pending: voice and video sent, invitations accepted or deleted, server-side mute, blocking and membership changes, typing both ways. |
 | Messenger | Offline (2026-12-03): Go tests of the inbox page, live updates (messages, reactions, edits, deletions, typing, seen), encrypted group ids, attachments and shares, encrypted messages; the core's handling of a Messenger session, inbox, typing and seen. Nothing exchanged live yet: sign-in needs the maintainer. |
 | Signal | Offline: mappings in `core/crates/signal` and the core's handling in `core/crates/ffi/src/tests.rs`. 2026-11-30, linked to the maintainer's account: Note to Self both ways (text, reactions, edits, deletions both ways, a sent photo surviving a restart, a disappearing timer). Pending: received photo or voice, Signal Desktop, another person (typing, seen), calls, groups, discovery, history transfer, registration as primary. |
 | Telegram | Offline: mappings and an update sequence. 2026-12-01, maintainer's account: chat lists, Saved Messages with a photo, `MF-TEST-TG-1` sent, `TG-TEST-2` received in the open conversation. Pending: media sent, background arrival, groups, another person (typing, seen). |

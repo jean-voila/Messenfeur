@@ -17,31 +17,57 @@ fun telegramSetting(property: String, variable: String): String =
 val telegramApiId = telegramSetting("telegram.apiId", "TELEGRAM_API_ID").toIntOrNull() ?: 0
 val telegramApiHash = telegramSetting("telegram.apiHash", "TELEGRAM_API_HASH")
 
+// The release key (docs/releasing.md), from local.properties (release.storeFile,
+// release.storePassword, release.keyAlias, release.keyPassword) or the environment
+// (MESSENFEUR_KEYSTORE, MESSENFEUR_KEYSTORE_PASSWORD, MESSENFEUR_KEY_ALIAS,
+// MESSENFEUR_KEY_PASSWORD). Without it the release APK is left unsigned.
+fun releaseSetting(property: String, variable: String): String? =
+    localProperties.getProperty(property) ?: System.getenv(variable)?.takeIf(String::isNotEmpty)
+val releaseStoreFile = releaseSetting("release.storeFile", "MESSENFEUR_KEYSTORE")?.let(::file)
+val releaseStorePassword = releaseSetting("release.storePassword", "MESSENFEUR_KEYSTORE_PASSWORD")
+
 
 android {
     namespace = "fr.messenfeur.app"
     compileSdk { version = release(37) { minorApiLevel = 2 } }
+    // The NDK the core is built with; packaging strips the native libraries with it.
+    ndkVersion = "30.0.16248370"
 
     defaultConfig {
         applicationId = "fr.messenfeur"
         minSdk = 29
         targetSdk = 36
         versionCode = 1
-        versionName = "0.1.0"
-        ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
+        versionName = "1.0.0-beta.1"
         buildConfigField("boolean", "DEMO", "false")
         buildConfigField("int", "TELEGRAM_API_ID", telegramApiId.toString())
         buildConfigField("String", "TELEGRAM_API_HASH", "\"$telegramApiHash\"")
     }
 
+    signingConfigs {
+        if (releaseStoreFile != null && releaseStorePassword != null) {
+            create("release") {
+                storeFile = releaseStoreFile
+                storePassword = releaseStorePassword
+                keyAlias = releaseSetting("release.keyAlias", "MESSENFEUR_KEY_ALIAS") ?: "messenfeur"
+                keyPassword = releaseSetting("release.keyPassword", "MESSENFEUR_KEY_PASSWORD") ?: releaseStorePassword
+            }
+        }
+    }
+
     buildTypes {
+        // Phones only (arm64-v8a) in the published APK; development builds also run on x86_64
+        // emulators.
         release {
+            ndk { abiFilters += "arm64-v8a" }
+            signingConfig = signingConfigs.findByName("release")
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
         }
         debug {
             applicationIdSuffix = ".debug"
+            ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
         }
         // Fictional conversations for screenshots (app/src/main/.../demo/DemoContent.kt). It
         // never connects to a service.

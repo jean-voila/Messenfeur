@@ -15,6 +15,7 @@ import androidx.lifecycle.lifecycleScope
 import fr.messenfeur.app.navigation.MessenfeurNavigation
 import fr.messenfeur.app.navigation.destination
 import fr.messenfeur.app.ui.DatabaseErrorScreen
+import fr.messenfeur.app.update.UpdateCheck
 import fr.messenfeur.core.ffi.ConversationRef
 import fr.messenfeur.designsystem.MessenfeurTheme
 import fr.messenfeur.designsystem.ThemeMode
@@ -64,7 +65,10 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
-        if (savedInstanceState == null) handle(intent)
+        if (savedInstanceState == null) {
+            handle(intent)
+            lifecycleScope.launch { UpdateCheck(applicationContext).runIfDue() }
+        }
     }
 
     override fun onNewIntent(intent: Intent) {

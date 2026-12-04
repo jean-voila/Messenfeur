@@ -23,10 +23,9 @@ fit together, and [docs/testing.md](docs/testing.md) before testing.
 
 ## Setup
 
-Tools live on the external disk `/Volumes/DEV` (see its README): JDK 21, Android SDK (platform
-37.2, NDK 30), Rust with the Android and iOS targets, cargo-ndk, Go 1.27, XcodeGen, Xcode 27.
-Load them with `. /Volumes/DEV/env/devenv.sh`. If `/Volumes/DEV` is missing, stop and ask for the
-disk; install nothing on the Mac instead.
+Tools: JDK 21, Android SDK (platform 37.2, NDK 30), Rust with the Android and iOS targets,
+cargo-ndk, Go 1.27, protoc, XcodeGen, Xcode 27. The maintainer's machine-specific notes, when
+present, are in the untracked `CLAUDE.local.md`.
 
 ## Commands
 
@@ -82,9 +81,8 @@ scripts/ios.sh                                      # core for iOS, Xcode projec
 - Voice messages: Opus (Ogg) for Telegram and WhatsApp, AAC for Signal, Instagram and Messenger.
 - No stories, on any service: incoming stories and replies or reactions to them are left out,
   nothing posts one, story links stay plain links.
-- Instagram's protocol reference is the private Direct-Docs repository
-  (`/Volumes/DEV/repos/Direct-Docs` on the maintainer's machine). Copy none of its fixtures or
-  extracts; write independent test vectors.
+- Instagram's protocol notes are private and stay outside the repository. Copy none of their
+  fixtures or extracts; write independent test vectors.
 
 ### Security and private data
 
@@ -124,8 +122,7 @@ and a service is not called working before real messages went both ways.
 The maintainer allows automated use of their Pixel for tests, within these rules:
 
 - Before every input, check that the intended app is focused and that no heads-up notification
-  covers the top of the screen; a tap there opens the app that posted it (on 2026-12-01 a tap
-  meant for Messenfeur opened the official Instagram app this way).
+  covers the top of the screen; a tap there opens the app that posted it.
 - Conversations with real people may be opened to check the interface; send nothing in them
   unless the maintainer names that counterpart for the session.
 - Install the debug build with `adb install -r` to keep sessions. Restart or reinstall a signed-in
@@ -134,19 +131,14 @@ The maintainer allows automated use of their Pixel for tests, within these rules
 
 ### Instagram and Messenger
 
-On 2026-11-29 Instagram flagged the maintainer's main account after a test session restarted
-Messenfeur about seven times in 45 minutes and drove the official app with ADB. Since then:
+Instagram flags accounts whose sessions restart often or whose official app is driven by
+automation. Therefore:
 
-- Instagram tests use only the dedicated test account, the one FeurStagram's development uses. Its
-  credentials are the keychain item `FeurStagram Dev Instagram` (Account: handle, Password:
-  password). Read it with `/usr/bin/security find-generic-password -s 'FeurStagram Dev Instagram'`
-  only, read the password with `-w` only inside the local process that types it, and keep it out
-  of chat, logs, arguments, files and screenshots.
-- The only Instagram app that may be driven is FeurStagram Dev
-  (`com.instagram.android.feurstagram.dev`): check that it is focused before every input, follow no
-  account-switch or single-sign-on prompt, never uninstall it or clear its data. The maintainer's
-  Instagram app (`com.instagram.android`), the main FeurStagram and any other Instagram app get no
-  automated control at all.
+- Instagram tests use only a dedicated test account. Its credentials stay in the maintainer's
+  keychain, read only inside the local process that types them, and out of chat, logs,
+  arguments, files and screenshots.
+- The official Instagram app gets no automated control at all; `CLAUDE.local.md` names the only
+  Instagram build that may be driven. Follow no account-switch or single-sign-on prompt.
 - Every Instagram and Messenger request goes through the limiter
   (`core/instagram-go/ratelimit.go`). Never call around it, raise its limits or clear a pause it
   set.

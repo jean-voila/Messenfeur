@@ -1,47 +1,95 @@
 # Releasing
 
-How a version of Messenfeur is published. Nothing here runs in CI: the release key and the
-Telegram API credentials stay on the maintainer's machine.
+How a version of Messenfeur is published. A tag builds, signs and publishes the Android APK in
+GitHub Actions ([`.github/workflows/release.yml`](../.github/workflows/release.yml)); the
+maintainer prepares the version and pushes the tag.
 
-## Before a release
+## Versions
 
-- The checks of [testing.md](testing.md) pass, and the README's status table says what each
-  service was tested with. A service is not announced as working before real messages went both
-  ways.
-- [CHANGELOG.md](../CHANGELOG.md): the "Unreleased" section becomes the version, with its date.
-- `android/app/build.gradle.kts`: `versionCode` goes up by one, `versionName` follows the
-  changelog. `fastlane/metadata/android/*/changelogs/<versionCode>.txt` gets a short summary in
-  English and French (500 characters at most).
-- The screenshots of `docs/assets/img/screens/` and the README artwork come from the current
-  demo build ([design/README.md](../design/README.md)).
+- `versionName` in `android/app/build.gradle.kts` follows [Semantic Versioning](https://semver.org):
+  `1.0.0` for a release, `1.0.0-beta.1`, `1.0.0-beta.2`… before it. The tag is `v` + `versionName`.
+- `versionCode` goes up by one for every published APK, whatever the name.
+- Betas are published as full GitHub releases: the latest one is what the README and the website
+  link to.
 
-## Android
+## Release notes
 
-The release APK is built with Telegram's API credentials (`telegram.apiId`, `telegram.apiHash`
-in `android/local.properties`) and TDLib (`scripts/tdlib-android.sh`, once per TDLib update):
+[CHANGELOG.md](../CHANGELOG.md) is the source of every release's notes. Each version has a section:
 
-```sh
-cd android && ./gradlew :app:assembleRelease
+```markdown
+## 1.0.0-beta.2 - 2027-01-15
+
+One or two sentences on what the version is about.
+
+### Added
+- A new feature, said from the person's side, one line or two.
+
+### Changed
+- A visible change.
+
+### Fixed
+- What went wrong, and in which case.
+
+### Known limits
+- What is missing or experimental.
 ```
 
-Gradle leaves `app/build/outputs/apk/release/app-release-unsigned.apk`. Sign it with the release
-key, kept outside the repository, and check the signature:
+Rules: the heading is exactly `## <version> - <YYYY-MM-DD>`; only the subsections that have
+entries (the first version, which adds everything, has `Services`, `App` and `Known limits`);
+plain sentences that describe, no marketing; one entry per user-visible change; no issue numbers
+alone. Changes land under `## Unreleased` as they are made, and move to the version's section when
+it is released.
 
-```sh
-apksigner sign --ks <release.jks> --ks-key-alias messenfeur \
-  --out Messenfeur-<version>.apk app/build/outputs/apk/release/app-release-unsigned.apk
-apksigner verify --print-certs Messenfeur-<version>.apk
-```
+[`scripts/release-notes.sh`](../scripts/release-notes.sh) turns a section into the GitHub notes:
+the section, a beta notice for pre-release versions, the install steps, and a table with the
+SHA-256 of the APK and of the signing certificate. The workflow refuses a tag whose version has no
+section.
 
-Every update must be signed with the same key: Android refuses to install an update signed by
-another one. Keep a second copy of the key and its passwords somewhere other than the
-development disk.
+## Steps
 
-## Publishing
+1. Check the version: the checks of [testing.md](testing.md) pass, and the README's status table
+   says what each service was tested with. A service is not announced as working before real
+   messages went both ways.
+2. Move `## Unreleased` to `## <version> - <date>` in CHANGELOG.md, and leave an empty
+   `## Unreleased` above it.
+3. In `android/app/build.gradle.kts`, set `versionName` and raise `versionCode`. Write
+   `fastlane/metadata/android/{en-US,fr-FR}/changelogs/<versionCode>.txt` (500 characters at most).
+4. If the interface changed, retake the screenshots from the demo build and rebuild the artwork
+   ([design/README.md](../design/README.md)).
+5. Commit, then tag and push:
 
-1. Commit the release, tag it `v<version>` and push the tag.
-2. Create the GitHub release from the tag, with the changelog section as notes and the signed
-   APK attached, with its SHA-256.
-3. Update the website's `sitemap.xml` date if the site changed.
+   ```sh
+   git tag v<version>
+   git push origin main v<version>
+   ```
 
-iOS releases go through AltStore and need an Apple developer account to sign the app.
+6. The **Release** workflow builds TDLib (cached), the core and the APK for arm64-v8a, signs it,
+   checks the signing certificate and that Telegram is included, and creates the GitHub release
+   with `Messenfeur-<version>.apk`, its `.sha256` and the notes. Check the release page.
+7. Installed apps see the new release within a day, when they open, and show a notification that
+   opens its page.
+
+Running the workflow by hand (**Actions → Release → Run workflow**) builds the same APK as an
+artifact without publishing anything.
+
+## Signing key and secrets
+
+Every update must be signed with the same key: Android refuses an update signed by another one.
+
+- The key is a PKCS12 keystore (alias `messenfeur`), kept by the maintainer in two places outside
+  the repository, with its password. Its certificate's SHA-256 is pinned in
+  `scripts/release-notes.sh` (`CERT_SHA256`); the workflow fails if the APK is signed by another
+  key.
+- The repository's Actions secrets: `MESSENFEUR_KEYSTORE_BASE64` (the keystore in base64),
+  `MESSENFEUR_KEYSTORE_PASSWORD`, `TELEGRAM_API_ID` and `TELEGRAM_API_HASH`.
+- A local signed build reads the same settings from `android/local.properties`
+  (`release.storeFile`, `release.storePassword`, `release.keyAlias`, `release.keyPassword`) or from
+  the environment (`MESSENFEUR_KEYSTORE`, `MESSENFEUR_KEYSTORE_PASSWORD`…):
+
+  ```sh
+  cd android && ./gradlew :app:assembleRelease   # app/build/outputs/apk/release/app-release.apk
+  ```
+
+## iOS
+
+The iOS app is not released yet. It will need an Apple developer account to sign it.

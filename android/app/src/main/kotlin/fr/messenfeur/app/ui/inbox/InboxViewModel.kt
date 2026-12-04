@@ -168,6 +168,6 @@ class InboxViewModel(
     }
 
     private companion object {
-        val SERVICE_ORDER = listOf(ServiceKind.SIGNAL, ServiceKind.WHATS_APP, ServiceKind.TELEGRAM, ServiceKind.MESSENGER, ServiceKind.INSTAGRAM, ServiceKind.SMS)
+        val SERVICE_ORDER = listOf(ServiceKind.INSTAGRAM, ServiceKind.SIGNAL, ServiceKind.WHATS_APP, ServiceKind.TELEGRAM, ServiceKind.MESSENGER, ServiceKind.SMS)
     }
 }

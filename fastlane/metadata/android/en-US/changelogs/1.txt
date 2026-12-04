@@ -1,1 +1,1 @@
-First release: Signal, WhatsApp, Telegram, Messenger, Instagram and SMS in one inbox.
+First beta: Signal, WhatsApp, Telegram, Instagram, Messenger (experimental) and SMS in one inbox.

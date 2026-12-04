@@ -618,4 +618,6 @@
     <string name="appearance_crop_done">Utiliser</string>
     <string name="conversation_media_retry">Toucher pour réessayer</string>
     <string name="conversation_file_unavailable">Impossible d’ouvrir ce fichier</string>
+    <string name="update_channel">Mises à jour</string>
+    <string name="update_available">Mise à jour disponible</string>
 </resources>

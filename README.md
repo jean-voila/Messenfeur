@@ -2,25 +2,27 @@
 
 <p align="center"><img src="docs/assets/img/banner.png" alt="Messenfeur — open-source messaging app for Android and iOS, with Signal, WhatsApp, Telegram, Messenger, Instagram and SMS in one inbox" width="1200"></p>
 
-[Website](docs/index.html) · [FAQ](docs/FAQ.md) · [Privacy](docs/PRIVACY.md) · [Build from source](#build-and-contribute) · [Architecture](docs/architecture.md) · [Design](design/)
+[Download](https://github.com/jean-voila/Messenfeur/releases/latest) · [Website](https://jean-voila.github.io/Messenfeur/) · [FAQ](docs/FAQ.md) · [Privacy](docs/PRIVACY.md) · [Build from source](#build-and-contribute) · [Architecture](docs/architecture.md) · [Design](design/)
 
 [![License: AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0-3437e0)](LICENSE)
+[![Latest release](https://img.shields.io/github/v/release/jean-voila/Messenfeur?label=release&color=3437e0)](https://github.com/jean-voila/Messenfeur/releases/latest)
 [![Android 10+](https://img.shields.io/badge/Android-10%2B-3437e0)](#install)
-[![iOS 26+](https://img.shields.io/badge/iOS-26%2B-3437e0)](#install)
-[![Status: early development](https://img.shields.io/badge/status-early%20development-d6ff3d?labelColor=05061c)](#status)
+[![iOS: coming soon](https://img.shields.io/badge/iOS-coming%20soon-8a8fb0)](#ios)
+[![Status: beta](https://img.shields.io/badge/status-beta-d6ff3d?labelColor=05061c)](#status)
+[![Build](https://github.com/jean-voila/Messenfeur/actions/workflows/build.yml/badge.svg)](https://github.com/jean-voila/Messenfeur/actions/workflows/build.yml)
 
 Messenfeur is an open-source **messaging app for Android and iOS** that brings your
-conversations from **Signal**, **WhatsApp**, **Telegram**, **Messenger**, **Instagram** and, on
-Android, **SMS/MMS** into one inbox. It
-speaks each service's own protocol from your phone: there is no Messenfeur server, no account to
-create and no tracking. The interface follows each platform: Material 3 Expressive on Android,
-Liquid Glass with SwiftUI on iOS, in English and French.
+conversations from **Instagram**, **Signal**, **WhatsApp**, **Telegram**, **Messenger** and, on
+Android, **SMS/MMS** into one inbox. It speaks each service's own protocol from your phone: there
+is no Messenfeur server, no account to create and no tracking. The interface follows each
+platform: Material 3 Expressive on Android, Liquid Glass with SwiftUI on iOS, in English and
+French. The Android app is in beta; the iOS app is coming soon ([see below](#ios)).
 
 ## What it looks like
 
-![Messenfeur inbox with Signal, Instagram and SMS conversations, a Signal conversation with a photo, a reply, a voice message with its waveform and reactions, an Instagram group, and conversation details, in illustrated phone frames](docs/assets/img/preview-conversations.png)
+![Messenfeur inbox with spaces and Signal, Instagram, Telegram and WhatsApp conversations, a Signal conversation over a wave wallpaper with a photo, a reply, a voice message and reactions, an Instagram group, and conversation details, in illustrated phone frames](docs/assets/img/preview-conversations.png)
 
-![Messenfeur Signal group with a poll, new message picker with Signal contacts, and settings with the three accounts, in illustrated phone frames](docs/assets/img/preview-everywhere.png)
+![Messenfeur Signal group with a poll, new message picker with a tab per service, and settings with the six accounts, in illustrated phone frames](docs/assets/img/preview-everywhere.png)
 
 These are screenshots of the app's demo build: the people, messages and pictures are fictional.
 The phone frames are illustrations. Editable artwork is in [`design/`](design/).
@@ -35,8 +37,8 @@ The phone frames are illustrations. Editable artwork is in [`design/`](design/).
   protocol (libsignal, through presage): end-to-end encryption, sealed sender, groups.
 - **Instagram direct messages, without the feed.** Conversations, groups and message requests,
   through the library of the mautrix-meta bridge.
-- **Messenger**, with a Facebook account, through the same library: conversations, groups,
-  requests and the encrypted chats.
+- **Messenger** (experimental), with a Facebook account, through the same library:
+  conversations, groups, requests and the encrypted chats.
 - **WhatsApp**, linked as a companion device of your phone, like WhatsApp Web, through
   [whatsmeow](https://github.com/tulir/whatsmeow), the library of the mautrix-whatsapp bridge.
 - **Telegram**, through [TDLib](https://github.com/tdlib/td), Telegram's own client library:
@@ -108,32 +110,49 @@ The phone frames are illustrations. Editable artwork is in [`design/`](design/).
 
 ## Install
 
-There is no release yet. Messenfeur is built from source for now (see below). Releases will
-come as an APK for Android 10 and later, and for iOS 26 and later through AltStore.
+Messenfeur is in beta. On an Android 10 or later phone:
+
+1. Download the APK of the [latest release](https://github.com/jean-voila/Messenfeur/releases/latest).
+2. Open it and allow the installation when Android asks.
+3. Open Messenfeur and add your accounts in **Settings → Accounts**.
+
+Updates install over the app and keep your accounts. Messenfeur checks GitHub for a new release
+once a day and shows a notification that opens it. Each release lists the SHA-256 of its APK and
+of the signing certificate:
+`98088bcb27743f417ffd34cfbb203b26d129a5d7093bed675716395cb3b98cbe`.
 
 To connect Signal, open **Settings → Accounts → Link Signal** and scan the code with Signal on
 your phone (**Settings → Linked devices → Link a new device**). If Signal runs on the same
 phone, share the code to another screen and scan it there. Signal on the phone then offers to
 transfer your message history.
 
+### iOS
+
+The iOS app is coming soon. Its code is in [`ios/`](ios/) and builds on the same core, but it has
+not been tested on a device yet. Pull requests and testers are welcome: open an
+[issue](https://github.com/jean-voila/Messenfeur/issues) to help.
+
 ## Status
 
-Messenfeur is in early development. What is verified, and how:
+Messenfeur is in beta: it is used every day, and some parts are still young.
 
-| Area | Evidence |
-| --- | --- |
-| Shared core | Rust unit tests: storage, outgoing states, sequenced streams, Signal and Instagram mapping, disappearing messages, polls, calls, requests, the history archive reader |
-| Instagram | Real exchanges on a Pixel: text both ways, groups, replies, reactions, edits, unsend, photos, notifications |
-| Signal | Offline tests of the protocol mapping and of the core's handling. Linked to a real account on a Pixel: Note to Self both ways (text, reactions, edits, deletions, a photo, a disappearing timer). Calls, groups, polls, discovery, the history transfer and exchanges with another person still have to be exercised. Registration as a primary device is implemented and untested. |
-| Telegram | Offline tests of the mappings; on a Pixel, chat lists, Saved Messages with a photo, a text sent and a text received. Media sent, background arrival and groups still have to be exercised. |
-| Messenger | Offline tests of the Go library and of the core's handling; nothing exchanged live yet. |
-| WhatsApp | Offline tests of the Go library and of the core's handling; the link screen opens on a Pixel. Nothing exchanged yet. |
-| SMS | Interface checks; a live SMS test waits for a separate test phone |
-| iOS | Builds; the Signal interface is not on iOS yet |
+| Service | Status | Evidence |
+| --- | --- | --- |
+| Signal | Tested | In daily use with a real account, linked as a device: messages both ways. Registration as a primary device is untested. |
+| WhatsApp | Tested | In daily use with a real account, linked as a companion device: messages both ways. |
+| Telegram | Tested | In daily use with a real account: messages both ways. |
+| Instagram | Tested | Real exchanges: text both ways, groups, replies, reactions, edits, unsend, photos, notifications. |
+| SMS and MMS | Tested | In daily use as the default SMS app. |
+| Messenger | Experimental | Offline tests of the Go library and of the core's handling; no real messages exchanged yet. |
+| iOS app | Coming soon | Builds; not tested on a device yet. |
+
+The shared core and the Go library have unit tests for storage, delivery states, every
+service's mappings, disappearing messages, polls, calls and requests; the CI runs them on every
+change ([docs/testing.md](docs/testing.md)).
 
 Not supported yet: group calls and call links, calls outside Signal, sending payments
-(Messenfeur has no wallet), editing who may change a group, invitation links, and the Signal
-interface on iOS. Left out on purpose: stories on every service, Telegram channels and secret
+(Messenfeur has no wallet), editing who may change a group, invitation links, and the iOS app (coming soon).
+Left out on purpose: stories on every service, Telegram channels and secret
 chats, WhatsApp statuses, channels and broadcast lists.
 
 ## Technical details
@@ -193,8 +212,10 @@ scripts/ios.sh                                      # core for iOS, Xcode projec
 ```
 
 The tools (JDK 21, Android SDK and NDK, Rust with the Android and iOS targets, cargo-ndk, Go,
-XcodeGen, Xcode) and the working rules are listed in [AGENTS.md](AGENTS.md). The repository is
-written in English; the apps ship English and French.
+protoc, XcodeGen, Xcode) and the working rules are listed in [AGENTS.md](AGENTS.md) and
+[CONTRIBUTING.md](CONTRIBUTING.md); how a version is published is in
+[docs/releasing.md](docs/releasing.md). The repository is written in English; the apps ship
+English and French.
 
 ## License
 

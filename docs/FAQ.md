@@ -65,7 +65,15 @@ settings.
 ## Phones
 
 **Which phones are supported?**
-Android 10 or later on ARM64 or x86_64. iOS 26 or later, through AltStore, once released.
+Android 10 or later on a 64-bit ARM phone (nearly every phone since 2017). The iOS app is coming
+soon: its code builds but has not been tested on a device yet. Testers and pull requests
+are welcome.
 
-**Is there a release?**
-Not yet: Messenfeur is in early development and built from source.
+**Where do I download it?**
+From the [latest GitHub release](https://github.com/jean-voila/Messenfeur/releases/latest): open
+the APK on the phone and allow the installation. Messenfeur is in beta.
+
+**How do I update?**
+Messenfeur checks GitHub once a day when it opens and shows a notification when a new version is
+out. Install the new APK over the app: your accounts stay. Each release lists the SHA-256 of its
+APK and of the signing certificate.
