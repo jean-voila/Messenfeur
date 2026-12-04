@@ -75,7 +75,7 @@ jobs:
       # TDLib (Telegram) takes long to build: it is cached until scripts/tdlib-android.sh changes.
       - name: Restore TDLib
         id: tdlib
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@v6
         with:
           path: ~/tdlib/android
           key: tdlib-${{ hashFiles('scripts/tdlib-android.sh') }}-${{ env.ANDROID_ABIS }}
@@ -86,7 +86,7 @@ jobs:
           find ~/tdlib -mindepth 1 -maxdepth 1 ! -name android -exec rm -rf {} +
       - name: Save TDLib
         if: steps.tdlib.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@v6
         with:
           path: ~/tdlib/android
           key: ${{ steps.tdlib.outputs.cache-primary-key }}
