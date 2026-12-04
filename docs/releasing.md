@@ -69,6 +69,9 @@ section.
 7. Installed apps see the new release within a day, when they open, and show a notification that
    opens its page.
 
+Rulesets on GitHub keep `main` and the `v*` tags from being force-pushed or deleted, and a
+published tag from being moved: a broken release is followed by a new version, never retagged.
+
 Running the workflow by hand (**Actions → Release → Run workflow**) builds the same APK as an
 artifact without publishing anything.
 
