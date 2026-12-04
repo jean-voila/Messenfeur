@@ -53,7 +53,7 @@ formats: `Stories` (1080 × 1920, text kept out of Instagram's top and bottom ba
 (1080 × 1350 posts). The panels present the app, then the inbox, conversations, themes and
 wallpapers, accounts, and availability: a plain description each, screenshots in phone frames
 that bleed off the bottom edge, no numbering. `Stories` also has `story-beta`, which announces the
-Android beta and leaves a band empty above Instagram's bottom bar for a link sticker. Social exports go outside the repository, with
+Android beta and leaves a band empty above Instagram's bottom bar for a link sticker, and `story-download`, the last story of the series: the logo and the name centred near the top, the lower part empty for a link sticker to the latest release. Social exports go outside the repository, with
 `--context.output` (in `Stories/` and `Carousel/`).
 
 ## Logo board

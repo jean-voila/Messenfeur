@@ -238,6 +238,19 @@ function betaStory(page, x) {
   return b;
 }
 
+// The last story of the series: the name, centred near the top, and the lower part empty for
+// a link sticker to the latest release.
+function downloadStory(page, x) {
+  const w = 1080, h = 1920;
+  const b = board(page, 'story-download', w, h, x, 0);
+  backgroundShapes(b, w, h, false);
+  logo(b, (w - 150) / 2, 300, 150);
+  text(b, 'Name', 'Messenfeur', 0, 486, 104, C.text, 780, w, 'center');
+  const lime = rectangle(b, 'Lime accent', w - 200, 258, 120, 38, 19, C.lime);
+  lime.transform.rotation = -20;
+  return b;
+}
+
 const social = newDocument('Stories');
 const storyPage = social.pages[0];
 const postPage = social.pages.length > 1 ? social.pages[1] : new sketch.Page({parent: social, name: 'Carousel'});
@@ -246,6 +259,7 @@ panels.forEach((panel, i) => {
   socialPanel(postPage, panel, i, false, i * 1180);
 });
 betaStory(storyPage, panels.length * 1180);
+downloadStory(storyPage, (panels.length + 1) * 1180);
 social.save(root + '/design/messenfeur-instagram.sketch', error => {
   if (error) throw error;
   if (context.output) {
