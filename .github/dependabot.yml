@@ -4,3 +4,11 @@ updates:
     directory: /
     schedule:
       interval: monthly
+    # One pull request a month for every action.
+    groups:
+      github-actions:
+        patterns: ["*"]
+    ignore:
+      # gradle/actions v6 and later put their cache under Gradle's proprietary terms of use.
+      - dependency-name: gradle/actions
+        update-types: ["version-update:semver-major"]

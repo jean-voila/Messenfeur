@@ -51,7 +51,7 @@ jobs:
           sudo mkswap /mnt/swapfile > /dev/null && sudo swapon /mnt/swapfile
           free -h && df -h / /mnt
 
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: "21"
@@ -67,7 +67,7 @@ jobs:
       - run: cargo install cargo-ndk --locked
       - name: Build tools
         run: sudo apt-get update -q && sudo apt-get install -y -q protobuf-compiler ninja-build gperf
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@v7
         with:
           go-version-file: core/instagram-go/go.mod
           cache-dependency-path: core/instagram-go/go.sum
@@ -91,7 +91,7 @@ jobs:
           path: ~/tdlib/android
           key: ${{ steps.tdlib.outputs.cache-primary-key }}
 
-      - uses: gradle/actions/setup-gradle@v4
+      - uses: gradle/actions/setup-gradle@v5
       - name: Release APK
         working-directory: android
         env:
@@ -123,7 +123,7 @@ jobs:
           echo "file=$apk" >> "$GITHUB_OUTPUT"
           cat notes.md >> "$GITHUB_STEP_SUMMARY"
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: ${{ steps.apk.outputs.file }}
           path: |
