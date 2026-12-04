@@ -38,8 +38,12 @@ jobs:
           scripts/release-notes.sh "$version"
           echo "version=$version" >> "$GITHUB_OUTPUT"
 
-      - name: Free disk space
-        run: sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/share/boost /opt/hostedtoolcache/CodeQL
+      - name: Free disk space, add swap
+        run: |
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/share/boost /opt/hostedtoolcache/CodeQL
+          # Linking TDLib and the Rust core needs more memory than a small runner has.
+          sudo swapoff -a && sudo fallocate -l 12G /mnt/swapfile && sudo chmod 600 /mnt/swapfile
+          sudo mkswap /mnt/swapfile > /dev/null && sudo swapon /mnt/swapfile && free -h
 
       - uses: actions/setup-java@v4
         with:

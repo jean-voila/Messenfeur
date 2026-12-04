@@ -56,7 +56,8 @@ for abi in "${ABIS[@]}"; do
     )
 done
 
-# libtdjson.so per ABI. Its OpenSSL stays private (BoringSSL lives in the same process for
+# libtdjson.so per ABI, without debug information (it is stripped anyway, and linking it takes
+# far less memory). Its OpenSSL stays private (BoringSSL lives in the same process for
 # Signal), and the C++ runtime is linked in: TDLib only exposes the C functions of td_json_client.h.
 for abi in "${ABIS[@]}"; do
     out="$work/android/$abi"
@@ -65,7 +66,7 @@ for abi in "${ABIS[@]}"; do
     cmake -S "$work/td/example/android" -B "$build" -G Ninja \
         -DCMAKE_TOOLCHAIN_FILE="$ndk/build/cmake/android.toolchain.cmake" \
         -DANDROID_ABI="$abi" -DANDROID_PLATFORM="android-$API" -DANDROID_STL=c++_static \
-        -DCMAKE_BUILD_TYPE=RelWithDebInfo -DTD_ANDROID_JSON=ON -DTD_ENABLE_PCH=ON \
+        -DCMAKE_BUILD_TYPE=Release -DTD_ANDROID_JSON=ON -DTD_ENABLE_PCH=ON \
         -DOPENSSL_ROOT_DIR="$work/openssl/$abi" \
         -DCMAKE_SHARED_LINKER_FLAGS="-Wl,--exclude-libs,ALL -Wl,-z,max-page-size=16384"
     cmake --build "$build" --target tdjson
