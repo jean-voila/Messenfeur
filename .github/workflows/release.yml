@@ -91,7 +91,7 @@ jobs:
           path: ~/tdlib/android
           key: ${{ steps.tdlib.outputs.cache-primary-key }}
 
-      - uses: gradle/actions/setup-gradle@v4
+      - uses: gradle/actions/setup-gradle@v6
       - name: Release APK
         working-directory: android
         env:

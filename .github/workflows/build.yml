@@ -73,7 +73,7 @@ jobs:
         with:
           go-version-file: core/instagram-go/go.mod
           cache-dependency-path: core/instagram-go/go.sum
-      - uses: gradle/actions/setup-gradle@v4
+      - uses: gradle/actions/setup-gradle@v6
       - run: ./gradlew --no-daemon :app:assembleDebug :app:lintDebug :core:lintDebug :sms:lintDebug :designsystem:lintDebug
         working-directory: android
       - uses: actions/upload-artifact@v4
