@@ -5,6 +5,9 @@ release; its format is described in [docs/releasing.md](docs/releasing.md#releas
 
 ## Unreleased
 
+### Fixed
+- Over a wallpaper, the shade at the bottom of a conversation no longer darkens the last messages.
+
 ## 1.0.0-beta.1 - 2026-12-04
 
 The first public version: one Android app for Signal, WhatsApp, Telegram, Instagram, Messenger

@@ -645,7 +645,7 @@ private fun ConversationContent(
             val smoke = if (isDarkInterface()) Color(0xFF101014) else MaterialTheme.colorScheme.surface
             val smokeStops = arrayOf(0f to smoke.copy(alpha = 0.92f), 0.45f to smoke.copy(alpha = 0.6f), 1f to smoke.copy(alpha = 0f))
             val topSmoke = padding.calculateTopPadding() + 36.dp
-            val bottomSmoke = padding.calculateBottomPadding() + 88.dp
+            val bottomSmoke = padding.calculateBottomPadding() + 24.dp
             val smokeModifier = Modifier.drawWithContent {
                 drawContent()
                 val top = topSmoke.toPx()

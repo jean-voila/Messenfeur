@@ -142,6 +142,7 @@ function mockup(name, files, labels, x, y, mirrored) {
 }
 mockup('preview-conversations', ['inbox', 'conversation', 'group', 'details'], ['Inbox', 'Signal', 'Instagram group', 'Details'], 0, 840, false);
 mockup('preview-everywhere', ['signal-group', 'new', 'settings'], ['Signal group', 'New message', 'Settings'], 2600, 840, true);
+mockup('preview-themes', ['conversation', 'theme-fuji', 'theme-starry', 'theme-lilies'], ['Great Wave', 'Red Fuji', 'Starry Night', 'Water Lilies'], 0, 2390, false);
 
 preview.save(root + '/design/messenfeur-preview.sketch', error => {
   if (error) throw error;
@@ -159,7 +160,7 @@ const panels = [
   {name: 'conversations', title: 'Conversations', body: 'Replies, reactions, photos, voice messages, polls and groups, on every service that has them.',
     files: ['signal-group', 'group']},
   {name: 'themes', title: 'Themes and wallpapers', body: 'Each conversation can have its own theme, bubble colors or wallpaper.',
-    files: ['conversation', 'details']},
+    files: ['theme-fuji', 'theme-lilies']},
   {name: 'accounts', title: 'Accounts', body: 'Each service connects from the app. There is no Messenfeur account and no Messenfeur server: messages stay encrypted on the phone.',
     files: ['settings', 'new']},
   {name: 'availability', title: 'Free and open source', body: 'Android: beta, on GitHub. iOS: coming soon. Licensed under the AGPL-3.0.',
@@ -215,6 +216,28 @@ function socialPanel(page, panel, i, story, x) {
   return b;
 }
 
+// The story that opens the beta: the series' header, two phones, and an empty band above
+// Instagram's bottom bar for a link sticker to the release.
+function betaStory(page, x) {
+  const w = 1080, h = 1920, top = 250, margin = 80;
+  const b = board(page, 'story-beta', w, h, x, 0);
+  backgroundShapes(b, w, h, false);
+  logo(b, margin, top, 56);
+  text(b, 'Brand', 'Messenfeur', margin + 72, top + 8, 32, C.text, 750);
+  let y = top + 110;
+  const title = text(b, 'Title', 'The Android beta is open', margin - 2, y, 76, C.text, 700, w - 2 * margin);
+  title.adjustToFit();
+  y += title.frame.height + 90;
+  // Two whole phones, staggered, ending well above the link band (about 1420 to 1670).
+  const stagger = 60, bottom = 1380, width = (bottom - stagger - y) / (2410 / 1080 + 24 / 440), gap = 48;
+  const left = (w - 2 * (width + 24 * width / 440) - gap) / 2;
+  ['inbox', 'theme-starry'].forEach((file, k) =>
+    phone(b, 'Beta ' + (k + 1), file, left + k * (width + 24 * width / 440 + gap), y + k * stagger, width));
+  const lime = rectangle(b, 'Lime accent', w - 200, top + 8, 120, 38, 19, C.lime);
+  lime.transform.rotation = -20;
+  return b;
+}
+
 const social = newDocument('Stories');
 const storyPage = social.pages[0];
 const postPage = social.pages.length > 1 ? social.pages[1] : new sketch.Page({parent: social, name: 'Carousel'});
@@ -222,6 +245,7 @@ panels.forEach((panel, i) => {
   socialPanel(storyPage, panel, i, true, i * 1180);
   socialPanel(postPage, panel, i, false, i * 1180);
 });
+betaStory(storyPage, panels.length * 1180);
 social.save(root + '/design/messenfeur-instagram.sketch', error => {
   if (error) throw error;
   if (context.output) {

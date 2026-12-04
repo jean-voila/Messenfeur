@@ -44,6 +44,7 @@ phone it was taken on remains. Check every capture for notifications before usin
 | `banner` | 1280 × 640 | [banner.png](../docs/assets/img/banner.png), also the GitHub social preview |
 | `preview-conversations`: inbox, Signal conversation, Instagram group, details | 2400 × 1350 | [preview-conversations.png](../docs/assets/img/preview-conversations.png) |
 | `preview-everywhere`: Signal group, new message, settings | 2400 × 1350 | [preview-everywhere.png](../docs/assets/img/preview-everywhere.png) |
+| `preview-themes`: Great Wave, Red Fuji, Starry Night, Water Lilies | 2400 × 1350 | [preview-themes.png](../docs/assets/img/preview-themes.png) |
 
 ## Instagram artwork
 
@@ -51,7 +52,8 @@ phone it was taken on remains. Check every capture for notifications before usin
 formats: `Stories` (1080 × 1920, text kept out of Instagram's top and bottom bars) and `Carousel`
 (1080 × 1350 posts). The panels present the app, then the inbox, conversations, themes and
 wallpapers, accounts, and availability: a plain description each, screenshots in phone frames
-that bleed off the bottom edge, no numbering. Social exports go outside the repository, with
+that bleed off the bottom edge, no numbering. `Stories` also has `story-beta`, which announces the
+Android beta and leaves a band empty above Instagram's bottom bar for a link sticker. Social exports go outside the repository, with
 `--context.output` (in `Stories/` and `Carousel/`).
 
 ## Logo board

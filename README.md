@@ -22,6 +22,8 @@ French. The Android app is in beta; the iOS app is coming soon ([see below](#ios
 
 ![Messenfeur inbox with spaces and Signal, Instagram, Telegram and WhatsApp conversations, a Signal conversation over a wave wallpaper with a photo, a reply, a voice message and reactions, an Instagram group, and conversation details, in illustrated phone frames](docs/assets/img/preview-conversations.png)
 
+![Four Messenfeur conversations, each with its own theme: Great Wave, Red Fuji, Starry Night and Water Lilies, in illustrated phone frames](docs/assets/img/preview-themes.png)
+
 ![Messenfeur Signal group with a poll, new message picker with a tab per service, and settings with the six accounts, in illustrated phone frames](docs/assets/img/preview-everywhere.png)
 
 These are screenshots of the app's demo build: the people, messages and pictures are fictional.
