@@ -1,5 +1,6 @@
 package fr.messenfeur.app.ui.conversation
 
+import android.content.res.Configuration
 import android.net.Uri
 import android.os.Build
 import android.os.ext.SdkExtensions
@@ -32,6 +33,8 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.photopicker.compose.EmbeddedPhotoPicker
@@ -72,11 +75,18 @@ internal fun GalleryPanel(onSend: (List<Uri>) -> Unit, onClose: () -> Unit, onFa
         onUriPermissionRevoked = { uris -> chosen.removeAll(uris) },
         onSelectionComplete = { close(send = true) },
     )
-    val features = remember {
-        EmbeddedPhotoPickerFeatureInfo.Builder()
+    // The picker draws itself in the system's theme unless told otherwise: in a dark
+    // Messenfeur on a light phone, its search bar showed white. It follows the app's theme.
+    val dark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
+    val accent = MaterialTheme.colorScheme.primary
+    val features = remember(dark, accent) {
+        val builder = EmbeddedPhotoPickerFeatureInfo.Builder()
             .setMaxSelectionLimit(10)
             .setOrderedSelection(true)
-            .build()
+            .setThemeNightMode(if (dark) Configuration.UI_MODE_NIGHT_YES else Configuration.UI_MODE_NIGHT_NO)
+        // The picker refuses accents it cannot read on its surfaces; its own then stays.
+        runCatching { builder.setAccentColor(accent.copy(alpha = 1f).toArgb().toLong() and 0xFFFFFFFFL) }
+        builder.build()
     }
 
     ModalBottomSheet(

@@ -9,8 +9,10 @@ use messenfeur_store::ConversationSummary;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, uniffi::Enum)]
 pub enum ServiceKind {
     Instagram,
+    Messenger,
     Signal,
     Telegram,
+    WhatsApp,
     Sms,
 }
 
@@ -18,8 +20,10 @@ impl From<model::Service> for ServiceKind {
     fn from(service: model::Service) -> Self {
         match service {
             model::Service::Instagram => ServiceKind::Instagram,
+            model::Service::Messenger => ServiceKind::Messenger,
             model::Service::Signal => ServiceKind::Signal,
             model::Service::Telegram => ServiceKind::Telegram,
+            model::Service::WhatsApp => ServiceKind::WhatsApp,
             model::Service::Sms => ServiceKind::Sms,
         }
     }
@@ -29,8 +33,10 @@ impl From<ServiceKind> for model::Service {
     fn from(service: ServiceKind) -> Self {
         match service {
             ServiceKind::Instagram => model::Service::Instagram,
+            ServiceKind::Messenger => model::Service::Messenger,
             ServiceKind::Signal => model::Service::Signal,
             ServiceKind::Telegram => model::Service::Telegram,
+            ServiceKind::WhatsApp => model::Service::WhatsApp,
             ServiceKind::Sms => model::Service::Sms,
         }
     }
@@ -240,6 +246,8 @@ pub struct ConversationSummaryRecord {
     pub last_message_kind: Option<ContentKind>,
     pub last_message_from_me: bool,
     pub last_message_state: Option<DeliveryState>,
+    /// The space the conversation is in.
+    pub space_id: Option<String>,
 }
 
 impl From<ConversationSummary> for ConversationSummaryRecord {
@@ -265,6 +273,7 @@ impl From<ConversationSummary> for ConversationSummaryRecord {
             last_message_state: last.as_ref().map(|m| m.state.clone().into()),
             last_message_kind: last.as_ref().map(|m| m.preview.kind.into()),
             last_message_preview: last.map(|m| m.preview.text),
+            space_id: summary.space,
         }
     }
 }
@@ -286,6 +295,11 @@ pub enum ContentKind {
     Poll,
     Call,
     Payment,
+    /// Something that happened in the conversation. A preview's text is the event's code,
+    /// then `:` and its value when it has one.
+    Event,
+    /// A line from the service about the conversation; its text is the service's own.
+    Notice,
     Other,
 }
 
@@ -306,6 +320,8 @@ impl From<model::ContentKind> for ContentKind {
             model::ContentKind::Poll => ContentKind::Poll,
             model::ContentKind::Call => ContentKind::Call,
             model::ContentKind::Payment => ContentKind::Payment,
+            model::ContentKind::Event => ContentKind::Event,
+            model::ContentKind::Notice => ContentKind::Notice,
             model::ContentKind::Other => ContentKind::Other,
         }
     }
@@ -328,6 +344,8 @@ impl From<ContentKind> for model::ContentKind {
             ContentKind::Poll => model::ContentKind::Poll,
             ContentKind::Call => model::ContentKind::Call,
             ContentKind::Payment => model::ContentKind::Payment,
+            ContentKind::Event => model::ContentKind::Event,
+            ContentKind::Notice => model::ContentKind::Notice,
             ContentKind::Other => model::ContentKind::Other,
         }
     }
@@ -428,8 +446,58 @@ pub enum MessageContent {
     Call { video: bool, outcome: CallOutcomeRecord },
     /// A payment (amounts stay in the wallet) or a payment activation.
     Payment { kind: PaymentKindRecord, note: Option<String> },
+    /// Something that happened in the conversation, for the app to word. The message's
+    /// sender did it; `actor` is their name as the service gave it.
+    Event { kind: EventKindRecord, actor: Option<String>, people: Vec<String>, value: Option<String> },
     Unsupported { description: String },
 }
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum EventKindRecord {
+    JoinedService,
+    GroupCreated,
+    MembersAdded,
+    MemberJoined,
+    MemberLeft,
+    MemberRemoved,
+    TitleChanged,
+    PhotoChanged,
+    PhotoRemoved,
+    DescriptionChanged,
+    MessagePinned,
+    ScreenshotTaken,
+    TimerChanged,
+    GroupCallStarted,
+    GroupCallEnded,
+    AdminsAdded,
+    AdminsRemoved,
+    Gift,
+    GroupUpgraded,
+    NumberChanged,
+    SafetyNumberChanged,
+    Other,
+}
+
+macro_rules! event_kinds {
+    ($($name:ident),*) => {
+        impl From<model::EventKind> for EventKindRecord {
+            fn from(kind: model::EventKind) -> Self {
+                match kind { $(model::EventKind::$name => EventKindRecord::$name,)* }
+            }
+        }
+        impl From<EventKindRecord> for model::EventKind {
+            fn from(kind: EventKindRecord) -> Self {
+                match kind { $(EventKindRecord::$name => model::EventKind::$name,)* }
+            }
+        }
+    };
+}
+
+event_kinds!(
+    JoinedService, GroupCreated, MembersAdded, MemberJoined, MemberLeft, MemberRemoved, TitleChanged, PhotoChanged,
+    PhotoRemoved, DescriptionChanged, MessagePinned, ScreenshotTaken, TimerChanged, GroupCallStarted, GroupCallEnded,
+    AdminsAdded, AdminsRemoved, Gift, GroupUpgraded, NumberChanged, SafetyNumberChanged, Other
+);
 
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
 pub struct PollOptionRecord {
@@ -514,6 +582,7 @@ impl From<model::MessageBody> for MessageContent {
             },
             model::MessageBody::Call { video, outcome } => MessageContent::Call { video, outcome: outcome.into() },
             model::MessageBody::Payment { kind, note } => MessageContent::Payment { kind: kind.into(), note },
+            model::MessageBody::Event { kind, actor, people, value } => MessageContent::Event { kind: kind.into(), actor, people, value },
             model::MessageBody::Unsupported { description } => MessageContent::Unsupported { description },
         }
     }
@@ -539,6 +608,7 @@ impl From<MessageContent> for model::MessageBody {
             },
             MessageContent::Call { video, outcome } => model::MessageBody::Call { video, outcome: outcome.into() },
             MessageContent::Payment { kind, note } => model::MessageBody::Payment { kind: kind.into(), note },
+            MessageContent::Event { kind, actor, people, value } => model::MessageBody::Event { kind: kind.into(), actor, people, value },
             MessageContent::Unsupported { description } => model::MessageBody::Unsupported { description },
         }
     }
@@ -682,6 +752,9 @@ pub struct OutgoingRequest {
     /// Participants' remote ids, such as phone numbers for SMS.
     pub recipients: Vec<String>,
     pub content: MessageContent,
+    /// The bytes of the media to send, for a media message sent from Messenfeur.
+    #[uniffi(default = None)]
+    pub media: Option<Vec<u8>>,
 }
 
 /// Result a platform transport reports for an outgoing message.
@@ -708,4 +781,8 @@ pub enum CoreChange {
     Call { signal: crate::CallSignalRecord },
     /// The message history of a newly linked Signal device is on its way.
     History { account_id: String, state: crate::HistoryStateRecord },
+    /// How this conversation looks changed (theme, bubbles, wallpaper).
+    Appearance { reference: ConversationRef },
+    /// The list of spaces changed.
+    Spaces,
 }

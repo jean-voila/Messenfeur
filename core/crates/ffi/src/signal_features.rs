@@ -22,6 +22,8 @@ pub struct GroupMemberRecord {
     pub phone_number: Option<String>,
     pub avatar_url: Option<String>,
     pub admin: bool,
+    /// The group's creator or owner, where the service has one.
+    pub owner: bool,
     /// Invited, not joined yet.
     pub pending: bool,
     /// The account itself.
@@ -35,8 +37,18 @@ pub struct GroupDetailsRecord {
     pub members: Vec<GroupMemberRecord>,
     pub own_admin: bool,
     pub invited: bool,
+    /// May change the title, description and picture.
     pub can_edit: bool,
     pub can_add: bool,
+    /// May take people out and make or unmake admins.
+    pub can_manage: bool,
+    /// May delete others' messages for everyone.
+    pub can_delete_others: bool,
+    pub own_owner: bool,
+    /// May hand the group over to another admin (Telegram; asks for the account's password).
+    pub can_transfer: bool,
+    /// The service has a description to change.
+    pub has_description: bool,
 }
 
 /// A change to a Signal group.
@@ -49,6 +61,9 @@ pub enum GroupChangeRecord {
     Add { people: Vec<String> },
     Remove { person: String },
     Admin { person: String, admin: bool },
+    Leave,
+    /// Makes someone the group's owner. Telegram asks for the account's cloud password.
+    Owner { person: String, password: String },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
@@ -195,9 +210,11 @@ fn signal_key(reference: &ConversationRef) -> CoreResult<ConversationKey> {
 
 #[uniffi::export]
 impl MessenfeurCore {
-    /// Asks a question in a Signal conversation. Returns the poll as stored.
+    /// Asks a question in a Signal or WhatsApp conversation. Returns the poll as stored.
     pub fn send_poll(&self, reference: ConversationRef, question: String, options: Vec<String>, multiple: bool) -> CoreResult<MessageRecord> {
-        signal_key(&reference)?;
+        if crate::conversation_key(&reference)?.service() != Service::WhatsApp {
+            signal_key(&reference)?;
+        }
         let options: Vec<String> = options.into_iter().map(|option| option.trim().to_owned()).filter(|option| !option.is_empty()).collect();
         if question.trim().is_empty() || options.len() < 2 {
             return Err(CoreError::InvalidArgument { detail: "a poll needs a question and two options".into() });
@@ -230,10 +247,15 @@ impl MessenfeurCore {
             .find(|(voter, _, _)| *voter == Sender::Me)
             .map(|(_, _, count)| count)
             .unwrap_or_default();
-        let (target, client) = self.sent_signal_message(&message)?;
-        client
-            .vote(message.conversation.remote_id.clone(), target, options.clone(), previous + 1)
-            .map_err(signal_error)?;
+        if message.conversation.service() == Service::WhatsApp {
+            let names: Vec<String> = options.iter().filter_map(|index| choices.get(*index as usize).cloned()).collect();
+            self.whatsapp_vote(&message, &names)?;
+        } else {
+            let (target, client) = self.sent_signal_message(&message)?;
+            client
+                .vote(message.conversation.remote_id.clone(), target, options.clone(), previous + 1)
+                .map_err(signal_error)?;
+        }
         self.store().set_poll_vote(&id, &Sender::Me, &options, previous + 1)?;
         self.notify(&[CoreChange::Conversation { reference: (&message.conversation).into() }]);
         Ok(())
@@ -340,6 +362,7 @@ impl MessenfeurCore {
                     phone_number: member.person.phone_number,
                     avatar_url: member.person.avatar_ref,
                     admin: member.admin,
+                    owner: false,
                     pending: member.pending,
                 })
                 .collect(),
@@ -347,6 +370,11 @@ impl MessenfeurCore {
             invited: details.invited,
             can_edit: details.can_edit,
             can_add: details.can_add,
+            can_manage: details.own_admin,
+            can_delete_others: false,
+            own_owner: false,
+            can_transfer: false,
+            has_description: true,
         })
     }
 
@@ -360,6 +388,10 @@ impl MessenfeurCore {
             GroupChangeRecord::Add { people } => GroupChange::Add(people),
             GroupChangeRecord::Remove { person } => GroupChange::Remove(person),
             GroupChangeRecord::Admin { person, admin } => GroupChange::Admin(person, admin),
+            GroupChangeRecord::Leave => GroupChange::Leave,
+            GroupChangeRecord::Owner { .. } => {
+                return Err(CoreError::InvalidArgument { detail: "Signal groups have no owner".into() });
+            }
         };
         self.signal_client(&reference.account_id)?.edit_group(key.remote_id, change).map_err(signal_error)?;
         self.notify(&[CoreChange::Inbox, CoreChange::Conversation { reference }]);

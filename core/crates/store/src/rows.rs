@@ -3,7 +3,7 @@
 use crate::{Result, StoreError};
 use messenfeur_model::{
     Account, AccountId, AccountState, Attachment, CallOutcome, Conversation, ConversationKey, ConversationKind,
-    ContentKind, EphemeralView, Message, MessageBody, MessageId, MessageState, PaymentKind, Preview, Sender,
+    ContentKind, EphemeralView, EventKind, Message, MessageBody, MessageId, MessageState, PaymentKind, Preview, Sender,
 };
 use rusqlite::Row;
 use std::borrow::Cow;
@@ -13,6 +13,8 @@ use std::borrow::Cow;
 pub struct ConversationSummary {
     pub conversation: Conversation,
     pub last_message: Option<LastMessage>,
+    /// The space the conversation is in.
+    pub space: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -110,6 +112,7 @@ pub(crate) fn summary_from_row(row: &Row<'_>) -> rusqlite::Result<Result<Convers
     let reason: Option<String> = row.get(12)?;
     let sent_at_ms: Option<i64> = row.get(13)?;
     let preview_kind: Option<String> = row.get(14)?;
+    let space: Option<String> = row.get(16)?;
     Ok((|| {
         let last_message = match (preview, state, sent_at_ms) {
             (Some(text), Some(state), Some(sent_at_ms)) => Some(LastMessage {
@@ -124,7 +127,7 @@ pub(crate) fn summary_from_row(row: &Row<'_>) -> rusqlite::Result<Result<Convers
             }),
             _ => None,
         };
-        Ok(ConversationSummary { conversation: conversation?, last_message })
+        Ok(ConversationSummary { conversation: conversation?, last_message, space })
     })())
 }
 
@@ -152,6 +155,12 @@ pub(crate) fn body_to_row(body: &MessageBody) -> (&'static str, Option<Cow<'_, s
         MessageBody::Payment { kind, note } => {
             ("payment", Some(Cow::Owned(serde_json::json!({ "kind": kind.code(), "note": note }).to_string())))
         }
+        MessageBody::Event { kind, actor, people, value } => (
+            "event",
+            Some(Cow::Owned(
+                serde_json::json!({ "kind": kind.code(), "actor": actor, "people": people, "value": value }).to_string(),
+            )),
+        ),
         MessageBody::Unsupported { description } => ("unsupported", Some(Cow::Borrowed(description))),
     }
 }
@@ -214,6 +223,18 @@ pub(crate) fn message_from_row(row: &Row<'_>) -> rusqlite::Result<Result<Message
                 MessageBody::Payment {
                     kind: PaymentKind::from_code(value["kind"].as_str().unwrap_or_default()),
                     note: value["note"].as_str().map(str::to_owned),
+                }
+            }
+            "event" => {
+                let value: serde_json::Value = body_text.as_deref().and_then(|text| serde_json::from_str(text).ok()).unwrap_or_default();
+                MessageBody::Event {
+                    kind: EventKind::from_code(value["kind"].as_str().unwrap_or_default()),
+                    actor: value["actor"].as_str().map(str::to_owned),
+                    people: value["people"]
+                        .as_array()
+                        .map(|people| people.iter().filter_map(|name| name.as_str().map(str::to_owned)).collect())
+                        .unwrap_or_default(),
+                    value: value["value"].as_str().map(str::to_owned),
                 }
             }
             "unsupported" => MessageBody::Unsupported { description: body_text.unwrap_or_default() },

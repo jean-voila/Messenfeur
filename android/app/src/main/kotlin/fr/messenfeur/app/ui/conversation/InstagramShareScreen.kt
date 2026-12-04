@@ -55,6 +55,7 @@ import androidx.compose.material.icons.rounded.ZoomOut
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -146,6 +147,7 @@ internal val InstagramShareKind.labelRes: Int
         InstagramShareKind.SHARED -> R.string.instagram_share_generic
     }
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 internal fun InstagramShareCard(
     link: InstagramShareLink,
@@ -168,13 +170,30 @@ internal fun InstagramShareCard(
             ),
     ) {
         attachment?.previewRef?.let { preview ->
-            AsyncImage(
-                model = preview,
-                contentDescription = null,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxWidth().aspectRatio(if (link.kind == InstagramShareKind.POST) 1.33f else 1f)
-                    .clip(shape).background(MaterialTheme.colorScheme.surfaceContainerHigh),
-            )
+            // A preview that cannot load leaves the card to its label; a slow one shows progress.
+            var state by remember(preview) { mutableStateOf<Boolean?>(null) }
+            var slow by remember(preview) { mutableStateOf(false) }
+            LaunchedEffect(preview) {
+                kotlinx.coroutines.delay(450)
+                slow = true
+            }
+            if (state != false) {
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier.fillMaxWidth().aspectRatio(if (link.kind == InstagramShareKind.POST) 1.33f else 1f)
+                        .clip(shape).background(MaterialTheme.colorScheme.surfaceContainerHigh),
+                ) {
+                    AsyncImage(
+                        model = preview,
+                        contentDescription = null,
+                        contentScale = ContentScale.Crop,
+                        onSuccess = { state = true },
+                        onError = { state = false },
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                    if (state == null && slow) LoadingIndicator(Modifier.size(40.dp))
+                }
+            }
         }
         Row(
             modifier = Modifier.padding(vertical = 8.dp),

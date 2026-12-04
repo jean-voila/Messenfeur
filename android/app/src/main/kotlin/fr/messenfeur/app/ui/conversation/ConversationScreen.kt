@@ -1,5 +1,10 @@
 package fr.messenfeur.app.ui.conversation
 
+import androidx.compose.ui.draw.shadow
+import fr.messenfeur.app.ui.common.ConfirmButton
+import androidx.compose.runtime.mutableStateListOf
+import fr.messenfeur.app.ui.common.text
+import fr.messenfeur.app.ui.common.service
 import fr.messenfeur.app.ui.common.avatarIcon
 import fr.messenfeur.app.ui.common.shownTitle
 import android.Manifest
@@ -48,6 +53,20 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Reply
 import androidx.compose.material.icons.automirrored.rounded.Undo
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Palette
+import androidx.compose.foundation.background
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.graphics.Color
+import fr.messenfeur.app.ui.appearance.ChatWallpaper
+import fr.messenfeur.app.ui.appearance.LocalGradientFrame
+import fr.messenfeur.app.ui.appearance.LocalOutgoingColors
+import fr.messenfeur.app.ui.appearance.LocalOnWallpaper
+import fr.messenfeur.app.ui.appearance.bubbleFill
+import fr.messenfeur.app.ui.appearance.color
+import fr.messenfeur.app.ui.appearance.current
+import fr.messenfeur.app.ui.appearance.gradientFrame
+import fr.messenfeur.app.ui.appearance.rememberGradientFrame
+import fr.messenfeur.app.ui.appearance.withBubbles
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.DoneAll
@@ -88,6 +107,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -96,6 +116,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import fr.messenfeur.app.ui.appearance.isDarkInterface
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.layout.boundsInRoot
@@ -155,8 +178,49 @@ fun ConversationScreen(
     onBack: () -> Unit,
     onDetails: () -> Unit,
     onOpenShare: (InstagramShareLink) -> Unit,
+    /** Opens the conversation's appearance. */
+    onAppearance: () -> Unit = {},
     /** Starts a Signal call with the other person of a direct conversation. */
     onCall: ((video: Boolean) -> Unit)? = null,
+) {
+    val appearance by app.messenfeur.appearance(reference).collectAsStateWithLifecycle(initialValue = null)
+    val look = appearance?.current()
+    LaunchedEffect(reference) {
+        // The shared theme of an Instagram conversation is read when it is opened, at most
+        // every few hours (the core decides).
+        try {
+            app.messenfeur.refreshSharedTheme(reference)
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+        }
+    }
+    val gradientFrame = rememberGradientFrame()
+    MaterialTheme(colorScheme = MaterialTheme.colorScheme.withBubbles(look?.bubbles)) {
+        CompositionLocalProvider(
+            LocalGradientFrame provides gradientFrame,
+            LocalOutgoingColors provides look?.bubbles?.outgoing?.map { it.color() },
+            LocalOnWallpaper provides (look?.wallpaper != null),
+        ) {
+            ConversationContent(app, reference, initialDraft, onBack, onDetails, onOpenShare, onAppearance, onCall, look, gradientFrame, appearance?.dim == true)
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun ConversationContent(
+    app: MessenfeurApp,
+    reference: ConversationRef,
+    initialDraft: String?,
+    onBack: () -> Unit,
+    onDetails: () -> Unit,
+    onOpenShare: (InstagramShareLink) -> Unit,
+    onAppearance: () -> Unit,
+    onCall: ((video: Boolean) -> Unit)?,
+    look: fr.messenfeur.core.ffi.LookRecord?,
+    gradientFrame: androidx.compose.runtime.MutableState<androidx.compose.ui.geometry.Rect>,
+    dimWallpaper: Boolean,
 ) {
     val viewModel = viewModel {
         ConversationViewModel(
@@ -181,12 +245,22 @@ fun ConversationScreen(
     var draftBeforeEdit by rememberSaveable { mutableStateOf<String?>(null) }
     var composerFocusRequest by remember { mutableIntStateOf(0) }
     var conversationMenu by remember { mutableStateOf(false) }
-    var actionsFor by remember { mutableStateOf<Pair<MessageRecord, Rect>?>(null) }
+    var actionsFor by remember { mutableStateOf<Pair<MessageRecord, List<LitPart>>?>(null) }
     var actionsVisible by remember { mutableStateOf(false) }
     var viewing by remember { mutableStateOf<AttachmentRecord?>(null) }
     // Ephemeral media shown once: kept only while on screen.
     var viewingEphemeral by remember { mutableStateOf<AttachmentRecord?>(null) }
     var unsendFor by remember { mutableStateOf<MessageRecord?>(null) }
+    // Group admins may delete others' messages for everyone on WhatsApp and Telegram.
+    var deletesOthers by remember(reference) { mutableStateOf(false) }
+    LaunchedEffect(reference) {
+        if (reference.service == ServiceKind.WHATS_APP || reference.service == ServiceKind.TELEGRAM) {
+            val summary = app.messenfeur.conversationSnapshot(reference)
+            if (summary?.kind == ConversationKind.GROUP) {
+                deletesOthers = runCatching { app.messenfeur.groupDetails(reference).canDeleteOthers }.getOrDefault(false)
+            }
+        }
+    }
     val listState = rememberLazyListState()
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -205,7 +279,7 @@ fun ConversationScreen(
         voicePreview = null
     }
     LifecycleEventEffect(Lifecycle.Event.ON_STOP) {
-        if (recording || voicePreview != null) discardVoice()
+        if (recordingMode != null || voicePreview != null) discardVoice()
         // An opened ephemeral is not kept for later: leaving the app closes it.
         viewingEphemeral = null
     }
@@ -222,33 +296,35 @@ fun ConversationScreen(
             Toast.makeText(context, resources.getString(R.string.conversation_action_failed, reason), Toast.LENGTH_LONG).show()
         }
     }
-    fun sendPicked(uris: List<Uri>, afterRead: () -> Unit = {}) {
+    // Photos and videos picked from the gallery wait in the composer until the send button.
+    // They are read at once: the picker's access to them may end with its session.
+    val attachments = remember { mutableStateListOf<DraftAttachment>() }
+    // A waiting photo or video opened full screen.
+    var previewing by remember { mutableStateOf<DraftAttachment?>(null) }
+    fun attach(uris: List<Uri>) {
         scope.launch {
-            try {
-                for (uri in uris) {
-                    runCatching { OutgoingMediaReader.read(context, uri) }
-                        .onSuccess(viewModel::sendMedia)
-                        .onFailure { error ->
-                            val reason = if ((error as? MediaRejected)?.tooLarge == true) R.string.conversation_media_too_large else R.string.conversation_media_unreadable
-                            viewModel.fail(resources.getString(reason))
-                        }
-                }
-            } finally {
-                afterRead()
+            for (uri in uris) {
+                if (attachments.size >= MAX_DRAFT_ATTACHMENTS || attachments.any { it.uri == uri }) continue
+                runCatching { OutgoingMediaReader.read(context, uri) }
+                    .onSuccess { attachments += DraftAttachment(uri, it) }
+                    .onFailure { error ->
+                        val reason = if ((error as? MediaRejected)?.tooLarge == true) R.string.conversation_media_too_large else R.string.conversation_media_unreadable
+                        viewModel.fail(resources.getString(reason))
+                    }
             }
         }
     }
-    // A photo taken with the camera app: written to a private file for the time it takes to
-    // read it, then deleted; only the core keeps the message.
+    // A photo taken with the camera app: written to a private file while it waits in the
+    // composer, deleted once sent or removed; only the core keeps the message.
     var cameraFile by rememberSaveable { mutableStateOf<String?>(null) }
     val camera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { taken ->
         val file = cameraFile?.let(::File) ?: return@rememberLauncherForActivityResult
         cameraFile = null
-        if (taken && file.length() > 0) sendPicked(listOf(CameraCapture.uriFor(context, file))) { file.delete() }
-        else file.delete()
+        // Like a photo from the gallery, it waits in the composer until the send button.
+        if (taken && file.length() > 0) attach(listOf(CameraCapture.uriFor(context, file))) else file.delete()
     }
     fun openCamera() {
-        val file = CameraCapture.newFile(context)
+        val file = CameraCapture.newFile(context, keep = attachments.map { it.uri })
         cameraFile = file.path
         runCatching { camera.launch(CameraCapture.uriFor(context, file)) }.onFailure {
             file.delete()
@@ -264,16 +340,19 @@ fun ConversationScreen(
         if (context.checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) openCamera()
         else cameraPermission.launch(Manifest.permission.CAMERA)
     }
-    val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(10)) { uris -> sendPicked(uris) }
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(MAX_DRAFT_ATTACHMENTS)) { uris -> attach(uris) }
     var galleryOpen by remember { mutableStateOf(false) }
     var pollOpen by remember { mutableStateOf(false) }
     var stickersOpen by remember { mutableStateOf(false) }
     val launchSystemPicker = {
         picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo))
     }
+    // These read the recording state when called, not when the screen was composed: the hold
+    // button may still hold an earlier instance of them.
     fun startRecording(): Boolean {
-        if (recording) return false
-        return runCatching { recorder.start() }.fold(
+        if (recordingMode != null) return false
+        val opus = reference.service == ServiceKind.TELEGRAM || reference.service == ServiceKind.WHATS_APP
+        return runCatching { recorder.start(opus) }.fold(
             onSuccess = {
                 recordingMode = VoiceRecording.Holding
                 true
@@ -282,7 +361,7 @@ fun ConversationScreen(
         )
     }
     fun stopRecording() {
-        if (!recording) return
+        if (recordingMode == null) return
         recordingMode = null
         recordingLevel = 0f
         runCatching { recorder.stop() }
@@ -346,22 +425,33 @@ fun ConversationScreen(
         composerFocusRequest++
     }
 
-    Box(Modifier.fillMaxSize()) {
+    val wallpaper = look?.wallpaper
+    // Every conversation has floating bars: controls on their own surfaces, messages scrolling
+    // under them, over the wallpaper when there is one.
+    val floating = true
+    Box(Modifier.fillMaxSize().gradientFrame(gradientFrame)) {
+        if (wallpaper != null) ChatWallpaper(wallpaper, app.messenfeur, Modifier.fillMaxSize(), dim = dimWallpaper)
         Scaffold(
-            containerColor = MaterialTheme.colorScheme.surface,
+            containerColor = if (wallpaper != null) Color.Transparent else MaterialTheme.colorScheme.surface,
             topBar = {
+                // The bar has no band: its controls float on their own translucent surfaces,
+                // as Instagram's themed conversations do.
+                val chrome = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = if (floating) 0.9f else 1f)
+                // Floating controls cast a shadow to stand apart from the wallpaper.
+                val lift = if (floating) 14.dp else 0.dp
                 TopAppBar(
-                    navigationIcon = { BackButton(onBack) },
+                    navigationIcon = { BackButton(onBack, container = chrome, elevation = lift) },
                     title = {
                         if (conversation != null) {
                             val details = stringResource(R.string.conversation_details)
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier.fillMaxWidth()
-                                    .clip(MaterialTheme.shapes.large)
+                                modifier = (if (floating) Modifier.shadow(lift, CircleShape, clip = false, ambientColor = Color.Black, spotColor = Color.Black) else Modifier.fillMaxWidth())
+                                    .clip(if (floating) CircleShape else MaterialTheme.shapes.large)
+                                    .then(if (floating) Modifier.background(chrome) else Modifier)
                                     .clickable(onClickLabel = details, role = Role.Button, onClick = onDetails)
                                     .heightIn(min = 48.dp)
-                                    .padding(end = 8.dp),
+                                    .padding(start = if (floating) 4.dp else 0.dp, end = if (floating) 16.dp else 8.dp),
                             ) {
                                 ConversationAvatar(
                                     name = conversation.title,
@@ -411,7 +501,7 @@ fun ConversationScreen(
                             conversation?.kind == ConversationKind.DIRECT && conversation.request != true && !conversation.noteToSelf
                         if (canCall && startCall != null) {
                             // Voice and video side by side, as one connected group.
-                            Surface(shape = CircleShape, color = MaterialTheme.colorScheme.surfaceContainerHigh) {
+                            Surface(shape = CircleShape, color = chrome, modifier = Modifier.shadow(lift, CircleShape, clip = false, ambientColor = Color.Black, spotColor = Color.Black)) {
                                 Row {
                                     IconButton(onClick = { startCall(false) }, shapes = IconButtonDefaults.shapes()) {
                                         Icon(Icons.Rounded.Call, stringResource(R.string.call_start_voice))
@@ -424,7 +514,11 @@ fun ConversationScreen(
                         }
                         if (conversation != null && !conversation.request) {
                             Box(Modifier.padding(start = 4.dp, end = 6.dp)) {
-                                IconButton(onClick = { conversationMenu = true }, shapes = IconButtonDefaults.shapes()) {
+                                fr.messenfeur.app.ui.common.CircleIconButton(
+                                    onClick = { conversationMenu = true },
+                                    container = chrome,
+                                    modifier = Modifier.shadow(lift, CircleShape, clip = false, ambientColor = Color.Black, spotColor = Color.Black),
+                                ) {
                                     Icon(Icons.Rounded.MoreVert, stringResource(R.string.inbox_conversation_actions))
                                 }
                                 ContextActionsMenu(
@@ -446,15 +540,20 @@ fun ConversationScreen(
                                         if (viewModel.service == ServiceKind.SIGNAL) {
                                             add(MessageAction(Icons.Rounded.Poll, stringResource(R.string.poll_new_title)) { pollOpen = true })
                                         }
+                                        add(MessageAction(Icons.Rounded.Palette, stringResource(R.string.appearance_title)) { onAppearance() })
                                     },
                                 )
                             }
                         }
                     },
-                    colors = TopAppBarDefaults.topAppBarColors(
-                        containerColor = MaterialTheme.colorScheme.surface,
-                        scrolledContainerColor = MaterialTheme.colorScheme.surfaceContainer,
-                    ),
+                    colors = if (floating) {
+                        TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent, scrolledContainerColor = Color.Transparent)
+                    } else {
+                        TopAppBarDefaults.topAppBarColors(
+                            containerColor = MaterialTheme.colorScheme.surface,
+                            scrolledContainerColor = MaterialTheme.colorScheme.surfaceContainer,
+                        )
+                    },
                 )
             },
             bottomBar = {
@@ -469,7 +568,7 @@ fun ConversationScreen(
                     draft = draft,
                     focusRequest = composerFocusRequest,
                     onFocusHandled = { composerFocusRequest = 0 },
-                    hint = stringResource(R.string.conversation_message_hint, stringResource(viewModel.service.labelRes)),
+                    hint = stringResource(R.string.conversation_message_hint),
                     mode = when {
                         editing != null -> ComposerMode.Editing
                         replyingTo != null -> replyingTo!!.let { to ->
@@ -483,18 +582,25 @@ fun ConversationScreen(
                         viewModel.editing.value = null
                         viewModel.replyingTo.value = null
                     },
-                    canAttach = viewModel.capabilities.media && viewModel.service.sendsThroughCore,
+                    // SMS sends pictures and videos as MMS through the SMS transport.
+                    canAttach = viewModel.capabilities.media && (viewModel.service.sendsThroughCore || viewModel.service == ServiceKind.SMS),
                     canRecord = viewModel.capabilities.voiceMessages && viewModel.service.sendsThroughCore,
                     recordingMode = recordingMode,
                     recordingLevel = recordingLevel,
                     voicePreview = voicePreview,
+                    attachments = attachments,
+                    onRemoveAttachment = {
+                        attachments.remove(it)
+                        CameraCapture.clean(context, attachments.map { pending -> pending.uri })
+                    },
+                    onOpenAttachment = { previewing = it },
                     recordingElapsedMs = { recorder.elapsedMs },
                     onCamera = ::takePhoto,
                     onGallery = {
                         if (embeddedPickerAvailable) galleryOpen = true
                         else launchSystemPicker()
                     },
-                    onStickers = if (viewModel.service == ServiceKind.INSTAGRAM && viewModel.capabilities.media) {
+                    onStickers = if (viewModel.service in StickerServices && viewModel.capabilities.media) {
                         { viewModel.loadStickers(); stickersOpen = true }
                     } else null,
                     onStartRecording = {
@@ -516,8 +622,15 @@ fun ConversationScreen(
                         voicePreview = null
                         if (awayFromLatest) scope.launch { listState.scrollToItem(0) }
                     },
+                    overWallpaper = floating,
                     onSend = {
-                        viewModel.send(draft.text.toString())
+                        if (editing == null && attachments.isNotEmpty()) {
+                            viewModel.sendDraft(attachments.map { it.media }, draft.text.toString())
+                            attachments.clear()
+                            CameraCapture.clean(context, emptyList())
+                        } else {
+                            viewModel.send(draft.text.toString())
+                        }
                         draft.setTextAndPlaceCursorAtEnd(if (editing != null) draftBeforeEdit.orEmpty() else "")
                         draftBeforeEdit = null
                         if (awayFromLatest) scope.launch { listState.scrollToItem(0) }
@@ -525,7 +638,17 @@ fun ConversationScreen(
                 )
             },
         ) { padding ->
-            Box(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding)) {
+            // Over a wallpaper, messages scroll under the bars.
+            val behindBars = floating
+            // A light smoke at the top, under the floating bar: messages fade as they pass under it.
+            val smoke = if (isDarkInterface()) Color.Black.copy(alpha = 0.34f) else MaterialTheme.colorScheme.surface.copy(alpha = 0.5f)
+            val smokeHeight = padding.calculateTopPadding() + 28.dp
+            val smokeModifier = Modifier.drawWithContent {
+                drawContent()
+                val height = smokeHeight.toPx()
+                drawRect(Brush.verticalGradient(listOf(smoke, smoke.copy(alpha = 0f)), startY = 0f, endY = height), size = androidx.compose.ui.geometry.Size(size.width, height))
+            }
+            Box(if (behindBars) Modifier.fillMaxSize().consumeWindowInsets(padding).then(smokeModifier) else Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding)) {
                 when {
                     state.loading -> LoadingIndicator(modifier = Modifier.align(Alignment.Center))
                     state.messages.isEmpty() -> EmptyState(
@@ -543,7 +666,11 @@ fun ConversationScreen(
                         LazyColumn(
                             state = listState,
                             reverseLayout = true,
-                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
+                            contentPadding = if (behindBars) {
+                                PaddingValues(start = 14.dp, end = 14.dp, top = padding.calculateTopPadding() + 12.dp, bottom = padding.calculateBottomPadding() + 12.dp)
+                            } else {
+                                PaddingValues(horizontal = 14.dp, vertical = 12.dp)
+                            },
                             modifier = Modifier.fillMaxSize(),
                         ) {
                             itemsIndexed(state.messages, key = { _, message -> message.id }) { index, message ->
@@ -556,26 +683,28 @@ fun ConversationScreen(
                                 val sender = message.senderRemoteId
                                 val canReply = replyEnabled && message.remoteId != null
                                 val quotedIndex = message.replyTo?.remoteId?.let(visibleMessageIndices::get)
-                                var bounds by remember { mutableStateOf(Rect.Zero) }
                                 Column(Modifier.animateItem(fadeInSpec = null)) {
                                     if (startsDay) DaySeparator(dayLabel(context, day))
-                                    val notice = message.content as? MessageContent.Notice
+                                    val notice = when (val content = message.content) {
+                                        is MessageContent.Notice -> if (reference.service == ServiceKind.INSTAGRAM) withoutInstagramAction(content.text) else content.text
+                                        is MessageContent.Event -> content.text(context, sender == null, sender?.let { names[it] }, reference.service)
+                                        else -> null
+                                    }
                                     if (notice != null) {
-                                        NoticeRow(notice.text)
+                                        NoticeRow(notice)
                                     } else {
                                         val onReply = if (canReply) ({ startReply(message) }) else null
                                         MessageEntrance(message.id, message.id in arrivals, outgoing = sender == null) {
                                             SwipeReply(onReply) {
                                                 MessageBubble(
-                                                    modifier = Modifier.onGloballyPositioned { bounds = it.boundsInRoot() },
                                                     message = message,
                                                     senderName = sender?.takeIf { isGroup && !joinsAbove }?.let { names[it] ?: it },
                                                     joinedAbove = joinsAbove,
                                                     joinedBelow = joinsBelow,
                                                     showState = sender == null && (index == 0 || message.state is DeliveryState.Failed),
                                                     onRetry = { viewModel.retry(message) },
-                                                    onLongClick = {
-                                                        actionsFor = message to bounds
+                                                    onLongClick = { parts ->
+                                                        actionsFor = message to parts
                                                         actionsVisible = true
                                                     },
                                                     onReply = onReply,
@@ -606,7 +735,8 @@ fun ConversationScreen(
                             visible = awayFromLatest,
                             enter = scaleIn(MaterialTheme.motionScheme.fastSpatialSpec(), initialScale = 0.4f) + fadeIn(MaterialTheme.motionScheme.fastEffectsSpec()),
                             exit = scaleOut(MaterialTheme.motionScheme.fastSpatialSpec(), targetScale = 0.4f) + fadeOut(MaterialTheme.motionScheme.fastEffectsSpec()),
-                            modifier = Modifier.align(Alignment.BottomEnd).padding(end = 14.dp, bottom = 12.dp),
+                            modifier = Modifier.align(Alignment.BottomEnd)
+                                .padding(end = 14.dp, bottom = 12.dp + if (behindBars) padding.calculateBottomPadding() else 0.dp),
                         ) {
                             FilledTonalIconButton(
                                 onClick = { scope.launch { listState.animateScrollToItem(0) } },
@@ -621,7 +751,7 @@ fun ConversationScreen(
             }
         }
 
-        actionsFor?.let { (message, anchor) ->
+        actionsFor?.let { (message, parts) ->
             val close = { actionsVisible = false }
             val onService = message.remoteId != null && viewModel.service.sendsThroughCore
             val mine = message.senderRemoteId == null
@@ -657,6 +787,8 @@ fun ConversationScreen(
                 }
                 if (onService && mine && viewModel.capabilities.unsend) {
                     add(MessageAction(Icons.AutoMirrored.Rounded.Undo, stringResource(R.string.conversation_unsend), destructive = true) { unsendFor = message; close() })
+                } else if (onService && !mine && deletesOthers && message.remoteId != null) {
+                    add(MessageAction(Icons.Rounded.Delete, stringResource(R.string.conversation_delete_for_everyone_admin), destructive = true) { unsendFor = message; close() })
                 }
                 add(MessageAction(Icons.Rounded.Delete, stringResource(R.string.conversation_delete_local), destructive = true) {
                     viewModel.deleteLocally(message)
@@ -665,7 +797,8 @@ fun ConversationScreen(
             }
             key(message.id) {
                 MessageActionsOverlay(
-                    anchor = anchor,
+                    anchor = parts.map { it.bounds }.reduceOrNull { all, part -> Rect(minOf(all.left, part.left), minOf(all.top, part.top), maxOf(all.right, part.right), maxOf(all.bottom, part.bottom)) } ?: Rect.Zero,
+                    parts = parts,
                     alignEnd = mine,
                     currentReaction = message.reactions.firstOrNull { it.senderRemoteId == null }?.emoji,
                     onReact = if (onService && viewModel.capabilities.reactions) { emoji -> viewModel.react(message, emoji); close() } else null,
@@ -682,7 +815,7 @@ fun ConversationScreen(
         SdkExtensions.getExtensionVersion(Build.VERSION_CODES.UPSIDE_DOWN_CAKE) >= 15
     ) {
         GalleryPanel(
-            onSend = ::sendPicked,
+            onSend = ::attach,
             onClose = { galleryOpen = false },
             onFallback = launchSystemPicker,
         )
@@ -716,17 +849,39 @@ fun ConversationScreen(
             onDismissRequest = { unsendFor = null },
             title = { Text(stringResource(R.string.conversation_unsend_title)) },
             text = { Text(stringResource(R.string.conversation_unsend_body)) },
-            confirmButton = { TextButton(onClick = { viewModel.unsend(message); unsendFor = null }) { Text(stringResource(R.string.conversation_unsend)) } },
+            confirmButton = { ConfirmButton(destructive = true, onClick = { viewModel.unsend(message); unsendFor = null }) { Text(stringResource(R.string.conversation_unsend)) } },
             dismissButton = { TextButton(onClick = { unsendFor = null }) { Text(stringResource(R.string.conversation_cancel)) } },
         )
     }
     viewing?.let { attachment -> MediaViewer(attachment, onDismiss = { viewing = null }) }
+    previewing?.let { pending ->
+        val record = remember(pending) {
+            AttachmentRecord(
+                kind = pending.media.kind,
+                mimeType = pending.media.mimeType,
+                fileName = pending.media.fileName,
+                sizeBytes = pending.media.data.size.toULong(),
+                width = pending.media.width,
+                height = pending.media.height,
+                durationMs = pending.media.durationMs,
+                localUri = pending.uri.toString(),
+                remoteRef = null,
+                previewRef = null,
+                waveform = null,
+            )
+        }
+        MediaViewer(record, onDismiss = { previewing = null })
+    }
     viewingEphemeral?.let { attachment -> MediaViewer(attachment, onDismiss = { viewingEphemeral = null }, secure = true) }
 }
+
+/** Services whose stickers Messenfeur can send. */
+private val StickerServices = setOf(ServiceKind.INSTAGRAM, ServiceKind.TELEGRAM, ServiceKind.WHATS_APP)
 
 /** Two consecutive messages from the same sender, close in time, are drawn as one block. */
 private fun sameRun(first: MessageRecord, second: MessageRecord) =
     first.content !is MessageContent.Notice && second.content !is MessageContent.Notice &&
+        first.content !is MessageContent.Event && second.content !is MessageContent.Event &&
         first.senderRemoteId == second.senderRemoteId && second.sentAtMs - first.sentAtMs in 0 until 3 * 60 * 1000
 
 @Composable
@@ -745,14 +900,14 @@ private fun DaySeparator(label: String) {
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun MessageBubble(
-    modifier: Modifier,
     message: MessageRecord,
     senderName: String?,
     joinedAbove: Boolean,
     joinedBelow: Boolean,
     showState: Boolean,
     onRetry: () -> Unit,
-    onLongClick: () -> Unit,
+    /** Opens the actions, with where the message's visible parts are (quote, media, bubble). */
+    onLongClick: (List<LitPart>) -> Unit,
     onReply: (() -> Unit)?,
     onJumpToQuote: (() -> Unit)?,
     onOpenMedia: (AttachmentRecord) -> Unit,
@@ -775,6 +930,10 @@ private fun MessageBubble(
     } else {
         RoundedCornerShape(topStart = if (joinedAbove) small else large, topEnd = large, bottomEnd = large, bottomStart = if (joinedBelow) small else tail)
     }
+    // Where each visible part is, so a long press lights exactly the message and nothing around it.
+    val parts = remember { mutableStateMapOf<Int, LitPart>() }
+    val onLongClick = { onLongClick(parts.values.filter { !it.bounds.isEmpty }) }
+    fun Modifier.part(index: Int, partShape: androidx.compose.ui.graphics.Shape = shape) = onGloballyPositioned { parts[index] = LitPart(it.boundsInRoot(), partShape) }
     val failed = message.state is DeliveryState.Failed
     val container = when {
         failed -> colors.errorContainer
@@ -798,14 +957,19 @@ private fun MessageBubble(
         val actionsLabel = stringResource(R.string.conversation_message_actions)
         Column(
             horizontalAlignment = if (mine) Alignment.End else Alignment.Start,
-            modifier = if (onReply == null) modifier else modifier.semantics {
+            modifier = Modifier.padding(start = if (mine) 46.dp else 0.dp, end = if (mine) 0.dp else 46.dp).then(
+                if (onReply == null) Modifier else Modifier.semantics {
                 customActions = listOf(CustomAccessibilityAction(replyLabel) { onReply(); true })
             },
+            ),
         ) {
-            message.replyTo?.let { reply -> ReplyQuote(reply, nameOf, onJumpToQuote) }
+            if (message.replyTo == null) parts.remove(0)
+            val quoteShape = MaterialTheme.shapes.medium
+            message.replyTo?.let { reply -> ReplyQuote(reply, nameOf, onJumpToQuote, Modifier.part(0, quoteShape)) }
             val body = message.content
             val alone = (body as? MessageContent.Media)?.attachments?.filter { it.standsAlone }.orEmpty()
             alone.forEachIndexed { index, attachment ->
+                Box(Modifier.part(2 + index)) {
                 StandaloneMedia(
                     attachment = attachment,
                     shape = shape,
@@ -816,20 +980,24 @@ private fun MessageBubble(
                         else -> ({ onOpenMedia(attachment) })
                     },
                     onLongClick = onLongClick,
+                    uploading = mine && (message.state == DeliveryState.Queued || message.state == DeliveryState.Sending),
                 )
+                }
                 if (index < alone.lastIndex) Spacer(Modifier.height(2.dp))
             }
             val inBubble = (body as? MessageContent.Media)?.attachments?.filterNot { it.standsAlone }.orEmpty()
             val caption = (body as? MessageContent.Media)?.caption?.takeIf(String::isNotBlank)
             if (body !is MessageContent.Media || inBubble.isNotEmpty() || caption != null) {
                 if (alone.isNotEmpty()) Spacer(Modifier.height(2.dp))
+                val gradient = LocalOutgoingColors.current?.takeIf { mine && !failed && it.size > 1 }
                 Surface(
-                    color = container,
+                    color = if (gradient != null) Color.Transparent else container,
                     contentColor = content,
                     shape = shape,
                     modifier = Modifier
-                        .padding(start = if (mine) 46.dp else 0.dp, end = if (mine) 0.dp else 46.dp)
                         .widthIn(max = 460.dp)
+                        .part(1)
+                        .then(if (gradient != null) Modifier.bubbleFill(gradient, shape) else Modifier)
                         .clip(shape)
                         // A tap does nothing on a sent message (only a failed one retries): the
                         // actions and reactions open on a long press.
@@ -874,6 +1042,10 @@ private fun MessageBubble(
                             }
                             is MessageContent.Ephemeral -> EphemeralAttachment(body, mine) { onOpenEphemeral(message) }
                             is MessageContent.Notice -> Text(body.text, style = MaterialTheme.typography.bodyMedium)
+                            is MessageContent.Event -> Text(
+                                body.text(LocalContext.current, mine, null, null),
+                                style = MaterialTheme.typography.bodyMedium,
+                            )
                             is MessageContent.Poll -> PollBubble(body, mine, onVote, onEndPoll)
                             is MessageContent.Call -> CallBubble(body, mine, onCall?.let { call -> { call(body.video) } })
                             is MessageContent.Payment -> PaymentBubble(body, mine)
@@ -888,10 +1060,16 @@ private fun MessageBubble(
         }
         ReactionChips(message.reactions, onReact)
             if (!joinedBelow || showState) {
+            val onWallpaper = LocalOnWallpaper.current
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
-                modifier = Modifier.padding(start = 8.dp, end = 8.dp, top = 3.dp),
+                modifier = Modifier.padding(start = 8.dp, end = 8.dp, top = 3.dp)
+                    .then(
+                        if (onWallpaper) {
+                            Modifier.background(colors.surface.copy(alpha = 0.72f), CircleShape).padding(horizontal = 7.dp, vertical = 1.dp)
+                        } else Modifier,
+                    ),
             ) {
                 val time = timeOfDay(context, message.sentAtMs)
                 Text(
@@ -951,3 +1129,12 @@ private fun stateLabel(state: DeliveryState): String = stringResource(
         DeliveryState.Received -> R.string.conversation_state_delivered
     },
 )
+
+/**
+ * Instagram ends some notices with an in-app action ("Customize chat" after a theme change);
+ * Messenfeur leaves it out (the Go library drops it from new notices; this covers stored ones).
+ */
+private fun withoutInstagramAction(text: String): String =
+    InstagramActions.fold(text.trimEnd()) { shown, action -> shown.removeSuffix(action).trimEnd() }
+
+private val InstagramActions = listOf("Customize chat", "Personnaliser la discussion", "Personnaliser le chat")

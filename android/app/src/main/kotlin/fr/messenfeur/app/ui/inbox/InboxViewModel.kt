@@ -17,6 +17,8 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.first
@@ -34,10 +36,17 @@ data class InboxUiState(
     val filter: ServiceKind? = null,
     val query: String = "",
     val requests: Int = 0,
+    val spaces: List<fr.messenfeur.core.ffi.SpaceRecord> = emptyList(),
+    /** The space shown; `null` for every conversation. */
+    val space: String? = null,
 )
 
 @OptIn(ExperimentalCoroutinesApi::class, FlowPreview::class)
-class InboxViewModel(private val messenfeur: Messenfeur, private val archived: Boolean) : ViewModel() {
+class InboxViewModel(
+    private val messenfeur: Messenfeur,
+    private val archived: Boolean,
+    private val preferences: fr.messenfeur.app.AppPreferences? = null,
+) : ViewModel() {
 
     private var moreRemains = true
 
@@ -72,10 +81,15 @@ class InboxViewModel(private val messenfeur: Messenfeur, private val archived: B
     private val filter = MutableStateFlow<ServiceKind?>(null)
     private val query = MutableStateFlow("")
 
-    private val conversations = combine(filter, query.debounce { if (it.isEmpty()) 0 else 150 }) { filter, query -> filter to query }
-        .flatMapLatest { (filter, query) ->
+    /** The space shown; the archive shows every space. */
+    private val space = if (archived || preferences == null) MutableStateFlow<String?>(null) else preferences.space
+
+    private val spaceState = combine(messenfeur.spaces, space) { spaces, space -> spaces to space.takeIf { id -> spaces.any { it.id == id } } }
+
+    private val conversations = combine(filter, query.debounce { if (it.isEmpty()) 0 else 150 }, spaceState.map { it.second }.distinctUntilChanged()) { filter, query, space -> Triple(filter, query, space) }
+        .flatMapLatest { (filter, query, space) ->
             val record = filter?.let { InboxFilterRecord.Service(it) } ?: InboxFilterRecord.All
-            messenfeur.inbox(record, query.ifBlank { null }, archived)
+            messenfeur.inbox(record, query.ifBlank { null }, archived, space)
         }
 
     val state: StateFlow<InboxUiState> = combine(
@@ -83,9 +97,11 @@ class InboxViewModel(private val messenfeur: Messenfeur, private val archived: B
         messenfeur.accounts,
         filter,
         query,
-        messenfeur.messageRequests,
-    ) { conversations, accounts, filter, query, requests ->
+        combine(messenfeur.messageRequests, spaceState) { requests, spaces -> requests to spaces },
+    ) { conversations, accounts, filter, query, (requests, spaces) ->
         InboxUiState(
+            spaces = spaces.first,
+            space = spaces.second,
             requests = requests.size,
             loading = false,
             conversations = conversations,
@@ -100,6 +116,10 @@ class InboxViewModel(private val messenfeur: Messenfeur, private val archived: B
         filter.value = service
     }
 
+    fun setSpace(id: String?) {
+        preferences?.setSpace(id)
+    }
+
     fun setQuery(text: String) {
         query.value = text
     }
@@ -110,6 +130,18 @@ class InboxViewModel(private val messenfeur: Messenfeur, private val archived: B
 
     fun toggleMuted(conversation: ConversationSummaryRecord) = updateFlags(conversation.reference) {
         it.copy(muted = !it.muted)
+    }
+
+    fun markRead(conversation: ConversationSummaryRecord) {
+        viewModelScope.launch {
+            try {
+                messenfeur.markRead(conversation.reference)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                _failures.tryEmit(Unit)
+            }
+        }
     }
 
     fun setArchived(conversation: ConversationSummaryRecord, archived: Boolean) = updateFlags(conversation.reference) {
@@ -136,6 +168,6 @@ class InboxViewModel(private val messenfeur: Messenfeur, private val archived: B
     }
 
     private companion object {
-        val SERVICE_ORDER = listOf(ServiceKind.SIGNAL, ServiceKind.TELEGRAM, ServiceKind.INSTAGRAM, ServiceKind.SMS)
+        val SERVICE_ORDER = listOf(ServiceKind.SIGNAL, ServiceKind.WHATS_APP, ServiceKind.TELEGRAM, ServiceKind.MESSENGER, ServiceKind.INSTAGRAM, ServiceKind.SMS)
     }
 }

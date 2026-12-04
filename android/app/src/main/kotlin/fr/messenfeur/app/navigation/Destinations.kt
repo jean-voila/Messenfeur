@@ -27,10 +27,16 @@ fun ConversationRef.destination(draft: String? = null) = Conversation(accountId,
 data object InstagramLogin : NavKey
 
 @Serializable
+data object MessengerLogin : NavKey
+
+@Serializable
 data object SignalLogin : NavKey
 
 @Serializable
 data object TelegramLogin : NavKey
+
+@Serializable
+data object WhatsAppLogin : NavKey
 
 @Serializable
 data object MessageRequests : NavKey
@@ -42,3 +48,11 @@ data class ConversationDetails(val accountId: String, val remoteId: String) : Na
 
 @Serializable
 data class InstagramShare(val accountId: String, val url: String) : NavKey
+
+@Serializable
+data class ConversationAppearance(val accountId: String, val remoteId: String) : NavKey {
+    val reference: ConversationRef get() = ConversationRef(accountId, remoteId)
+}
+
+@Serializable
+data object Spaces : NavKey

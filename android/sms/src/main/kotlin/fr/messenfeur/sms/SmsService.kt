@@ -49,6 +49,7 @@ class SmsService(
 ) : PlatformTransport {
 
     private val reader = TelephonyReader(context.contentResolver)
+    private val mms = MmsSender(context)
     private val contacts = ContactNames(context)
     private val syncLock = Mutex()
     private var pendingSync: Job? = null
@@ -222,17 +223,23 @@ class SmsService(
     // Sending
 
     override fun send(request: OutgoingRequest) {
+        val content = request.content
         val failure = when {
             !isDefaultSmsApp -> context.getString(R.string.sms_send_needs_default)
-            request.recipients.size != 1 -> context.getString(R.string.sms_send_group_unsupported)
-            request.content !is MessageContent.Text -> context.getString(R.string.sms_send_mms_unsupported)
+            request.recipients.isEmpty() -> context.getString(R.string.sms_send_failed)
+            content is MessageContent.Media && request.media == null -> context.getString(R.string.sms_send_mms_unsupported)
+            content !is MessageContent.Text && content !is MessageContent.Media -> context.getString(R.string.sms_send_mms_unsupported)
             else -> null
         }
         if (failure != null) {
             messenfeur.reportOutgoing(request.messageId, OutgoingResult.Failed(failure))
             return
         }
-        val text = (request.content as MessageContent.Text).text
+        // Media and group messages go as MMS; a text to one person as SMS.
+        if (content is MessageContent.Media || request.recipients.size > 1) sendMms(request) else sendSms(request, (content as MessageContent.Text).text)
+    }
+
+    private fun sendSms(request: OutgoingRequest, text: String) {
         val address = request.recipients.single()
         try {
             val values = ContentValues().apply {
@@ -249,7 +256,7 @@ class SmsService(
             val providerId = uri.lastPathSegment!!.toLong()
             messenfeur.linkOutgoing(request.messageId, "sms:$providerId")
 
-            val manager = context.getSystemService(SmsManager::class.java)
+            val manager = smsManager(context)
             val parts = manager.divideMessage(text)
             val sent = ArrayList<PendingIntent?>(parts.size)
             val delivered = ArrayList<PendingIntent?>(parts.size)
@@ -264,8 +271,33 @@ class SmsService(
         }
     }
 
+    private fun sendMms(request: OutgoingRequest) {
+        try {
+            val (attachment, text) = when (val content = request.content) {
+                is MessageContent.Media -> content.attachments.firstOrNull() to content.caption
+                is MessageContent.Text -> null to content.text
+                else -> null to null
+            }
+            val parts = mms.parts(request.media, attachment?.mimeType, attachment?.fileName, text)
+            val outgoing = mms.prepare(request.conversation.remoteId.toLong(), request.recipients, parts)
+            messenfeur.linkOutgoing(request.messageId, "mms:${outgoing.providerId}")
+            mms.send(outgoing, statusIntent(SmsStatusReceiver.ACTION_MMS_SENT, request.messageId, outgoing.providerId))
+        } catch (_: MmsSender.TooLarge) {
+            messenfeur.reportOutgoing(request.messageId, OutgoingResult.Failed(context.getString(R.string.sms_send_too_large)))
+        } catch (error: Exception) {
+            messenfeur.reportOutgoing(request.messageId, OutgoingResult.Failed(error.message ?: context.getString(R.string.sms_send_failed)))
+        }
+    }
+
     /** Called by [SmsStatusReceiver] when the radio reports on a message. */
     internal fun onStatus(action: String, messageId: String, providerId: Long, resultCode: Int) {
+        if (action == SmsStatusReceiver.ACTION_MMS_SENT) {
+            val sent = resultCode == android.app.Activity.RESULT_OK
+            mms.finish(providerId, sent)
+            val result = if (sent) OutgoingResult.Sent("mms:$providerId") else OutgoingResult.Failed(mmsFailureReason(resultCode))
+            runCatching { messenfeur.reportOutgoing(messageId, result) }
+            return
+        }
         val uri = android.content.ContentUris.withAppendedId(Telephony.Sms.CONTENT_URI, providerId)
         val result = when (action) {
             SmsStatusReceiver.ACTION_SENT -> if (resultCode == android.app.Activity.RESULT_OK) {
@@ -291,8 +323,17 @@ class SmsService(
         val intent = Intent(action, null, context, SmsStatusReceiver::class.java)
             .putExtra(SmsStatusReceiver.EXTRA_MESSAGE_ID, messageId)
             .putExtra(SmsStatusReceiver.EXTRA_PROVIDER_ID, providerId)
-        val requestCode = (providerId * 2 + if (action == SmsStatusReceiver.ACTION_SENT) 0 else 1).toInt()
+        val requestCode = (providerId * 4 + when (action) {
+            SmsStatusReceiver.ACTION_SENT -> 0
+            SmsStatusReceiver.ACTION_DELIVERED -> 1
+            else -> 2
+        }).toInt()
         return PendingIntent.getBroadcast(context, requestCode, intent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+    }
+
+    private fun mmsFailureReason(resultCode: Int) = when (resultCode) {
+        SmsManager.MMS_ERROR_NO_DATA_NETWORK, SmsManager.MMS_ERROR_UNABLE_CONNECT_MMS -> context.getString(R.string.sms_error_mms_data)
+        else -> context.getString(R.string.sms_error_mms_code, resultCode)
     }
 
     private fun sendFailureReason(resultCode: Int) = when (resultCode) {

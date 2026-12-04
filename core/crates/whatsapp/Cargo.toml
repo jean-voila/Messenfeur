@@ -1,0 +1,24 @@
+[package]
+name = "messenfeur-whatsapp"
+description = "WhatsApp as a linked device, through whatsmeow (Go), built into the Go library Instagram uses."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+publish = false
+
+[dependencies]
+messenfeur-model.workspace = true
+# Builds and links the Go library that also carries WhatsApp (one Go runtime per process).
+messenfeur-instagram.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+base64 = "0.22"
+sha2 = "0.10"
+hex = "0.4"
+uuid.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

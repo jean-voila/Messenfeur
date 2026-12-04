@@ -1,5 +1,6 @@
 package fr.messenfeur.app.ui
 
+import fr.messenfeur.app.ui.common.ConfirmButton
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -53,7 +54,7 @@ fun DatabaseErrorScreen(onReset: () -> Unit) {
                 TextButton(onClick = { confirm = false }) { Text(stringResource(R.string.settings_cancel)) }
             },
             confirmButton = {
-                TextButton(onClick = { confirm = false; onReset() }) { Text(stringResource(R.string.settings_reset_confirm)) }
+                ConfirmButton(destructive = true, onClick = { confirm = false; onReset() }) { Text(stringResource(R.string.settings_reset_confirm)) }
             },
         )
     }

@@ -137,6 +137,11 @@ pub fn parse_share(raw: &str) -> Option<ShareLink> {
     }))
 }
 
+/// Whether a link opens a story or a highlight, which Messenfeur leaves as a plain link.
+pub fn is_story_link(raw: &str) -> bool {
+    instagram_url(raw.trim()).is_some_and(|url| url.path().trim_start_matches('/').starts_with("stories/"))
+}
+
 pub fn shares_in_text(text: &str) -> impl Iterator<Item = (&str, ShareKind)> {
     text.split_whitespace().filter_map(|word| {
         let url = word.trim_matches(|c: char| "()[]<>.,!?;:\"'".contains(c));
@@ -220,5 +225,13 @@ mod tests {
         ] {
             assert!(parse_share(url).is_none(), "{url}");
         }
+    }
+
+    #[test]
+    fn recognizes_story_links() {
+        assert!(is_story_link("https://www.instagram.com/stories/sample.user/123/?reel_id=456"));
+        assert!(is_story_link("https://instagram.com/stories/highlights/123/"));
+        assert!(!is_story_link("https://www.instagram.com/reel/BC/"));
+        assert!(!is_story_link("https://example.org/stories/sample.user/123/"));
     }
 }

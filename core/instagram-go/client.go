@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strconv"
 	"sync"
 	"time"
 
@@ -20,6 +21,11 @@ import (
 type clientConfig struct {
 	Session *session `json:"session"`
 	Locale  string   `json:"locale"`
+	// "messenger" for Facebook Messenger; Instagram otherwise.
+	Platform string `json:"platform"`
+	// Where the core keeps its databases (Messenger's encrypted device store goes there).
+	Directory  string          `json:"directory"`
+	RawSession json.RawMessage `json:"-"`
 }
 
 // session is everything Messenfeur keeps for a signed-in Instagram account. The Rust core
@@ -67,6 +73,10 @@ type client struct {
 
 	stickers stickerCache
 
+	// Threads where a "typing" went out, so a stop is sent only after a start.
+	typingMu sync.Mutex
+	typingIn map[string]bool
+
 	// Every request to Instagram goes through it.
 	limiter *limiter
 	// inbox: what the person has paged through, and the threads whose latest messages the
@@ -87,6 +97,7 @@ type folderCursor struct {
 type threadRef struct {
 	ID       string // used to send
 	ThreadID string // used to mark read
+	Key      int64  // the thread's key, for the web upload
 }
 
 func newClient(config clientConfig, emitter emitter) *client {
@@ -99,6 +110,8 @@ func newClient(config clientConfig, emitter emitter) *client {
 		limiter: newLimiter(),
 		cursors: map[string]*folderCursor{},
 		known:   map[string]int64{},
+
+		typingIn: map[string]bool{},
 	}
 	if config.Session != nil {
 		c.device = config.Session.Device
@@ -112,6 +125,8 @@ func newClient(config clientConfig, emitter emitter) *client {
 	return c
 }
 
+func (c *client) logger() *zerolog.Logger { return &c.log }
+
 func (c *client) close() {
 	c.lock.Lock()
 	defer c.lock.Unlock()
@@ -124,7 +139,9 @@ func requestCost(method string) (cost int, wait bool) {
 	switch method {
 	case "login.submit", "logout":
 		return 1, false
-	case "login.cancel", "disconnect", "reconnect":
+	case "login.cancel", "disconnect", "reconnect", "typing", "thread.theme":
+		// Typing takes its slot itself, only when one is free at once (see setTyping); a
+		// thread's theme is read later as background work.
 		return 0, false
 	case "connect":
 		return 3, true
@@ -384,6 +401,30 @@ func (c *client) callMethod(ctx context.Context, method string, params []byte) (
 		default:
 			return true, c.block(ctx, request.Person, request.Blocked)
 		}
+	case "themes.catalog":
+		return c.themeCatalog(ctx)
+	case "thread.theme", "thread.set_theme":
+		var request struct {
+			Thread string `json:"thread"`
+			Theme  string `json:"theme"`
+		}
+		if err := json.Unmarshal(params, &request); err != nil {
+			return nil, withKind(errorInvalid, err)
+		}
+		if method == "thread.theme" {
+			c.refreshThemeLater(request.Thread)
+			return true, nil
+		}
+		return true, c.setTheme(ctx, request.Thread, request.Theme)
+	case "typing":
+		var request struct {
+			Thread string `json:"thread"`
+			Typing bool   `json:"typing"`
+		}
+		if err := json.Unmarshal(params, &request); err != nil {
+			return nil, withKind(errorInvalid, err)
+		}
+		return c.setTyping(ctx, request.Thread, request.Typing)
 	case "logout":
 		return true, c.logout(ctx)
 	default:
@@ -528,7 +569,21 @@ func (c *client) handleEvent(ctx context.Context, raw slidetypes.ClientEvent) er
 		}
 		c.sessionMu.Unlock()
 	case *slidetypes.TypingNotification:
-		// Typing indicators come in a later version.
+		senderIGID := strconv.FormatInt(event.SenderID, 10)
+		if own := c.currentSession(); own != nil && own.IGID == senderIGID {
+			break
+		}
+		thread, sender, ok := c.typingTarget(event.ThreadID, senderIGID)
+		if !ok || sender == c.ownFBID() {
+			break
+		}
+		c.emitter.emit(map[string]any{
+			"type":   "typing",
+			"thread": thread,
+			"sender": sender,
+			"active": event.ActivityStatus == 1,
+			"ttl_ms": event.TTL,
+		})
 	case *slidetypes.Delta:
 		c.handleDelta(event)
 	}

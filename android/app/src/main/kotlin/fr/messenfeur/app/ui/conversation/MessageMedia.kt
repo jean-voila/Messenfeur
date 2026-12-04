@@ -1,5 +1,13 @@
 package fr.messenfeur.app.ui.conversation
 
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.material.icons.rounded.EmojiEmotions
+import androidx.compose.material.icons.rounded.Refresh
+import kotlinx.coroutines.launch
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.material3.LoadingIndicator
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.key
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
@@ -12,6 +20,12 @@ import coil3.request.ImageRequest
 import fr.messenfeur.core.ffi.EphemeralViewMode
 import fr.messenfeur.core.ffi.MessageContent
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.material3.ContainedLoadingIndicator
+import androidx.compose.ui.draw.blur
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
@@ -103,6 +117,8 @@ import fr.messenfeur.app.R
 import fr.messenfeur.app.ui.common.labelRes
 import fr.messenfeur.core.ffi.AttachmentRecord
 import fr.messenfeur.core.ffi.ContentKind
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.delay
 
 /** Kinds drawn on their own, outside the coloured bubble, like the services' own apps do. */
@@ -116,55 +132,135 @@ private val AttachmentRecord.source: String?
 private val MaxMediaWidth = 240.dp
 
 /** Width-over-height ratio, kept within reason so a very tall picture does not fill the screen. */
-private fun AttachmentRecord.ratio(): Float {
-    val w = width?.toFloat() ?: return 1f
-    val h = height?.toFloat()?.takeIf { it > 0f } ?: return 1f
+private fun AttachmentRecord.ratio(): Float = ratioOrNull() ?: 1f
+
+/** The ratio the service gave, if it gave a size. */
+private fun AttachmentRecord.ratioOrNull(): Float? {
+    val w = width?.toFloat()?.takeIf { it > 0f } ?: return null
+    val h = height?.toFloat()?.takeIf { it > 0f } ?: return null
     return (w / h).coerceIn(0.5f, 2f)
 }
 
+/** Where a picture is in its loading. */
+private enum class MediaLoad { Loading, Shown, Failed }
+
 /** A photo, video, GIF or sticker. A tap opens photos and videos in the viewer. */
-@OptIn(ExperimentalFoundationApi::class)
+@OptIn(ExperimentalFoundationApi::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-internal fun StandaloneMedia(attachment: AttachmentRecord, shape: Shape, onOpen: () -> Unit, onLongClick: () -> Unit) {
+internal fun StandaloneMedia(
+    attachment: AttachmentRecord,
+    shape: Shape,
+    onOpen: () -> Unit,
+    onLongClick: () -> Unit,
+    /** Still being sent: drawn blurred, with a loading indicator over it. */
+    uploading: Boolean = false,
+) {
     val label = stringResource(attachment.kind.labelRes)
     val description = attachment.fileName?.takeIf(String::isNotBlank) ?: label
-    val broken = rememberVectorPainter(Icons.Rounded.BrokenImage)
+    val broken = Icons.Rounded.BrokenImage
+    val brokenPainter = rememberVectorPainter(broken)
     if (attachment.kind == ContentKind.STICKER) {
-        AsyncImage(
-            model = attachment.source,
-            contentDescription = description,
-            error = broken,
-            contentScale = ContentScale.Fit,
-            modifier = Modifier
-                .size(144.dp)
-                .combinedClickable(onClick = onOpen, onLongClick = onLongClick),
-        )
+        StickerMedia(attachment, description, onOpen, onLongClick)
         return
     }
     val animatedVideo = attachment.kind == ContentKind.GIF && attachment.mimeType.startsWith("video/")
+    // What this device sends shows from memory while the service has no copy yet.
+    val sending = fr.messenfeur.app.media.OutgoingPreviews.get(attachment.localUri)
     val picture = when {
-        attachment.kind == ContentKind.VIDEO || animatedVideo -> attachment.previewRef
+        sending != null && (attachment.remoteRef == null || uploading) -> sending
+        // A video without its still picture shows its first frame.
+        attachment.kind == ContentKind.VIDEO || animatedVideo ->
+            attachment.previewRef ?: fr.messenfeur.app.media.VideoFrames.reference(attachment.source)
         else -> attachment.source ?: attachment.previewRef
     }
+    // The picture, then its small preview when the full one cannot be loaded (an expired link,
+    // no network); once both failed, a tap tries again.
+    val candidates = remember(picture, attachment.previewRef) { listOfNotNull(picture, attachment.previewRef).distinct() }
+    var attempt by remember(candidates) { mutableIntStateOf(0) }
+    var candidate by remember(candidates, attempt) { mutableIntStateOf(0) }
+    var loadState by remember(candidates, attempt) { mutableStateOf<MediaLoad>(MediaLoad.Loading) }
+    // A service that gives no size: the picture's own proportions once it is loaded.
+    var measuredRatio by remember(candidates) { mutableStateOf<Float?>(null) }
+    val failedToLoad = loadState == MediaLoad.Failed && !uploading
+    val retryLabel = stringResource(R.string.conversation_media_retry)
     Box(
         modifier = Modifier
             .width(MaxMediaWidth)
-            .aspectRatio(attachment.ratio())
+            .aspectRatio(attachment.ratioOrNull() ?: measuredRatio ?: 1f)
             .clip(shape)
             .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-            .combinedClickable(onClick = onOpen, onLongClick = onLongClick, onClickLabel = label),
+            .combinedClickable(
+                onClick = { if (failedToLoad) attempt++ else onOpen() },
+                onLongClick = onLongClick,
+                onClickLabel = if (failedToLoad) retryLabel else label,
+            ),
         contentAlignment = Alignment.Center,
     ) {
-        AsyncImage(
-            model = picture,
-            contentDescription = description,
-            error = broken,
-            fallback = broken,
-            contentScale = ContentScale.Crop,
-            modifier = Modifier.fillMaxSize(),
-        )
+        val motionScheme = MaterialTheme.motionScheme
+        val blur by animateDpAsState(if (uploading) 18.dp else 0.dp, motionScheme.slowEffectsSpec(), label = "upload blur")
+        key(attempt, candidate) {
+            AsyncImage(
+                model = candidates.getOrNull(candidate),
+                contentDescription = description,
+                contentScale = ContentScale.Crop,
+                onState = { state ->
+                    when (state) {
+                        is coil3.compose.AsyncImagePainter.State.Success -> {
+                            loadState = MediaLoad.Shown
+                            val size = state.painter.intrinsicSize
+                            if (size.width > 0f && size.height > 0f) measuredRatio = (size.width / size.height).coerceIn(0.5f, 2f)
+                        }
+                        is coil3.compose.AsyncImagePainter.State.Error ->
+                            if (candidate < candidates.lastIndex) candidate++ else loadState = MediaLoad.Failed
+                        is coil3.compose.AsyncImagePainter.State.Empty -> if (candidates.isEmpty()) loadState = MediaLoad.Failed
+                        else -> Unit
+                    }
+                },
+                modifier = Modifier.fillMaxSize().then(if (blur > 0.dp) Modifier.blur(blur) else Modifier),
+            )
+        }
+        // A slow load shows that something is coming, after a moment so quick ones do not flash.
+        var slow by remember(candidates, attempt) { mutableStateOf(false) }
+        LaunchedEffect(loadState) {
+            slow = false
+            if (loadState == MediaLoad.Loading) {
+                delay(450)
+                slow = true
+            }
+        }
+        AnimatedVisibility(
+            visible = !uploading && loadState == MediaLoad.Loading && slow,
+            enter = fadeIn(motionScheme.defaultEffectsSpec()),
+            exit = fadeOut(motionScheme.fastEffectsSpec()),
+        ) {
+            LoadingIndicator(Modifier.size(40.dp))
+        }
+        if (failedToLoad) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Icon(broken, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(32.dp))
+                Text(
+                    retryLabel,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(top = 4.dp),
+                )
+            }
+        }
+        val source = attachment.source
+        val motion = remember { android.animation.ValueAnimator.areAnimatorsEnabled() }
+        AnimatedVisibility(
+            visible = uploading,
+            enter = fadeIn(motionScheme.defaultEffectsSpec()) + scaleIn(motionScheme.defaultSpatialSpec(), initialScale = 0.6f),
+            exit = fadeOut(motionScheme.fastEffectsSpec()) + scaleOut(motionScheme.fastSpatialSpec(), targetScale = 0.6f),
+        ) {
+            val sendingLabel = stringResource(R.string.conversation_media_sending)
+            ContainedLoadingIndicator(Modifier.size(56.dp).semantics { contentDescription = sendingLabel })
+        }
         when {
+            uploading || failedToLoad -> Unit
             attachment.kind == ContentKind.VIDEO -> PlayMark()
+            // GIFs play in place, silently and in a loop, as in the services' apps.
+            animatedVideo && source != null && motion -> LoopingClip(source, Modifier.fillMaxSize())
             animatedVideo -> Icon(Icons.Rounded.Gif, contentDescription = null, tint = Color.White, modifier = Modifier.size(40.dp))
         }
         attachment.durationMs?.takeIf { attachment.kind == ContentKind.VIDEO }?.let { duration ->
@@ -180,6 +276,135 @@ internal fun StandaloneMedia(attachment: AttachmentRecord, shape: Shape, onOpen:
             )
         }
     }
+}
+
+/**
+ * A sticker: its picture, or for a video sticker (WebM) the clip looping in place over its still
+ * picture. Lottie stickers cannot be drawn here: their still picture stands for them. When
+ * nothing can be shown, a quiet placeholder says it is a sticker; a tap tries again.
+ */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun StickerMedia(attachment: AttachmentRecord, description: String, onOpen: () -> Unit, onLongClick: () -> Unit) {
+    val video = attachment.mimeType == "video/webm"
+    val lottie = attachment.mimeType.contains("tgsticker") || attachment.mimeType.contains("lottie")
+    val still = if (video || lottie) attachment.previewRef else attachment.source ?: attachment.previewRef
+    val source = attachment.source
+    val motion = remember { android.animation.ValueAnimator.areAnimatorsEnabled() }
+    var attempt by remember(attachment) { mutableIntStateOf(0) }
+    // Each way of showing the sticker, and whether it failed: the still picture, the clip, the animation.
+    var stillFailed by remember(attachment, attempt) { mutableStateOf(still == null) }
+    var moving by remember(attachment, attempt) { mutableStateOf(false) }
+    var motionFailed by remember(attachment, attempt) { mutableStateOf(source == null || !(video && motion || lottie)) }
+    var animation by remember(attachment, attempt) { mutableStateOf<String?>(null) }
+    val failed = stillFailed && motionFailed && !moving
+    val context = LocalContext.current
+    if (lottie && source != null) {
+        LaunchedEffect(source, attempt) {
+            val app = context.applicationContext as fr.messenfeur.app.MessenfeurApp
+            val json = withContext(Dispatchers.IO) {
+                runCatching { app.readyMessenfeur()?.loadMediaBlocking(source)?.let(::lottieJson) }.getOrNull()
+            }
+            if (json != null) animation = json else motionFailed = true
+        }
+    }
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = Modifier
+            .size(144.dp)
+            .combinedClickable(onClick = { if (failed) attempt++ else onOpen() }, onLongClick = onLongClick),
+    ) {
+        if (still != null && !moving) {
+            key(attempt) {
+                AsyncImage(
+                    model = still,
+                    contentDescription = description,
+                    contentScale = ContentScale.Fit,
+                    onError = { stillFailed = true },
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
+        }
+        if (video && source != null && motion) {
+            key(attempt) {
+                LoopingClip(source, Modifier.fillMaxSize(), onShown = { moving = true }, onFailed = { motionFailed = true })
+            }
+        }
+        animation?.let { json ->
+            val result = com.airbnb.lottie.compose.rememberLottieComposition(com.airbnb.lottie.compose.LottieCompositionSpec.JsonString(json))
+            val composition = result.value
+            LaunchedEffect(composition, result.isFailure) {
+                if (composition != null) moving = true else if (result.isFailure) motionFailed = true
+            }
+            com.airbnb.lottie.compose.LottieAnimation(
+                composition = composition,
+                iterations = com.airbnb.lottie.compose.LottieConstants.IterateForever,
+                isPlaying = motion,
+                modifier = Modifier.fillMaxSize().semantics { contentDescription = description },
+            )
+        }
+        if (failed) {
+            Surface(shape = RoundedCornerShape(28.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh, modifier = Modifier.fillMaxSize()) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+                    Icon(Icons.Rounded.EmojiEmotions, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(40.dp))
+                    Text(
+                        stringResource(R.string.content_sticker),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(top = 4.dp),
+                    )
+                }
+            }
+        }
+    }
+}
+
+/** A Telegram animated sticker (gzipped Lottie) or a plain Lottie file, as JSON. */
+private fun lottieJson(bytes: ByteArray): String? {
+    val raw = if (bytes.size > 2 && bytes[0] == 0x1f.toByte() && bytes[1] == 0x8b.toByte()) {
+        java.util.zip.GZIPInputStream(bytes.inputStream()).use { it.readBytes() }
+    } else bytes
+    return raw.decodeToString().takeIf { it.trimStart().startsWith("{") }
+}
+
+/** A silent clip looping in place, drawn over its still picture once it plays. */
+@androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
+@Composable
+private fun LoopingClip(source: String, modifier: Modifier, onShown: () -> Unit = {}, onFailed: () -> Unit = {}) {
+    val context = LocalContext.current
+    val player = remember(source) {
+        ExoPlayer.Builder(context).setMediaSourceFactory((context.applicationContext as fr.messenfeur.app.MessenfeurApp).mediaSourceFactory()).build().apply {
+            setMediaItem(MediaItem.fromUri(source))
+            repeatMode = Player.REPEAT_MODE_ONE
+            volume = 0f
+            playWhenReady = true
+            prepare()
+        }
+    }
+    var ready by remember(source) { mutableStateOf(false) }
+    DisposableEffect(player) {
+        val listener = object : Player.Listener {
+            override fun onRenderedFirstFrame() {
+                ready = true
+                onShown()
+            }
+
+            override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
+                onFailed()
+            }
+        }
+        player.addListener(listener)
+        onDispose {
+            player.removeListener(listener)
+            player.release()
+        }
+    }
+    val alpha by androidx.compose.animation.core.animateFloatAsState(if (ready) 1f else 0f, MaterialTheme.motionScheme.defaultEffectsSpec(), label = "clip")
+    PlayerSurface(
+        player = player,
+        surfaceType = androidx.media3.ui.compose.SURFACE_TYPE_TEXTURE_VIEW,
+        modifier = modifier.graphicsLayer { this.alpha = alpha },
+    )
 }
 
 @Composable
@@ -198,6 +423,16 @@ private val VoiceSpeeds = listOf(1f, 1.5f, 2f, 0.5f)
 /** The speed chosen last, shared by every voice message until the app closes. */
 private object VoiceSpeed {
     var value by mutableFloatStateOf(1f)
+}
+
+/** The voice message playing: starting another one pauses it. */
+private object PlayingVoice {
+    var player: ExoPlayer? = null
+
+    fun start(next: ExoPlayer) {
+        player?.takeIf { it !== next }?.pause()
+        player = next
+    }
 }
 
 /**
@@ -230,7 +465,10 @@ internal fun VoiceAttachment(attachment: AttachmentRecord, bubbleColor: Color, m
     val speed = VoiceSpeed.value
 
     DisposableEffect(attachment.source) {
-        onDispose { player?.release(); player = null }
+        onDispose {
+            player?.let { if (PlayingVoice.player === it) PlayingVoice.player = null; it.release() }
+            player = null
+        }
     }
     LaunchedEffect(player, speed) { player?.setPlaybackSpeed(speed) }
     LaunchedEffect(playing) {
@@ -276,8 +514,19 @@ internal fun VoiceAttachment(attachment: AttachmentRecord, bubbleColor: Color, m
     }
 
     fun toggle() {
+        if (failed) {
+            // Try again with a new player: the network or the service may be back.
+            player?.release()
+            player = null
+            failed = false
+        }
         val active = preparedPlayer() ?: return
-        if (active.isPlaying) active.pause() else active.play()
+        if (active.isPlaying) {
+            active.pause()
+        } else {
+            PlayingVoice.start(active)
+            active.play()
+        }
     }
 
     fun seek(fraction: Float) {
@@ -288,13 +537,15 @@ internal fun VoiceAttachment(attachment: AttachmentRecord, bubbleColor: Color, m
     }
 
     val accent = LocalContentColor.current
-    val enabled = attachment.source != null && !failed
+    // A failed message stays tappable: the play button tries again.
+    val enabled = attachment.source != null
     val shown = scrub ?: progress
     val shownPosition = scrub?.let { (it * length).toLong() } ?: position
     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.widthIn(min = 220.dp, max = 280.dp)) {
         FilledIconButton(
             onClick = ::toggle,
             enabled = enabled,
+            shape = CircleShape,
             colors = IconButtonDefaults.filledIconButtonColors(
                 containerColor = accent,
                 contentColor = bubbleColor,
@@ -302,8 +553,18 @@ internal fun VoiceAttachment(attachment: AttachmentRecord, bubbleColor: Color, m
             modifier = Modifier.size(40.dp),
         ) {
             Icon(
-                if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                contentDescription = stringResource(if (playing) R.string.conversation_pause else R.string.conversation_play),
+                when {
+                    failed -> Icons.Rounded.Refresh
+                    playing -> Icons.Rounded.Pause
+                    else -> Icons.Rounded.PlayArrow
+                },
+                contentDescription = stringResource(
+                    when {
+                        failed -> R.string.conversation_media_retry
+                        playing -> R.string.conversation_pause
+                        else -> R.string.conversation_play
+                    },
+                ),
             )
         }
         Column(Modifier.padding(start = 10.dp).weight(1f)) {
@@ -469,22 +730,56 @@ internal fun LinkAttachment(attachment: AttachmentRecord, onLongClick: () -> Uni
     }
 }
 
-/** A file Messenfeur has no player for: its name, and a tap hands it to another app. */
+/**
+ * A file Messenfeur has no player for: its name and size; a tap hands it to another app, after
+ * the core decrypts it when the service keeps it encrypted.
+ */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 internal fun FileAttachment(attachment: AttachmentRecord) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var opening by remember { mutableStateOf(false) }
+    var failed by remember { mutableStateOf(false) }
+    val unavailable = stringResource(R.string.conversation_file_unavailable)
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier
-            .clickable(enabled = attachment.source != null) { attachment.source?.let { open(context, it) } }
-            .padding(vertical = 4.dp),
+            .clip(RoundedCornerShape(12.dp))
+            .clickable(enabled = attachment.source != null && !opening, role = Role.Button) {
+                val source = attachment.source ?: return@clickable
+                opening = true
+                scope.launch {
+                    val app = context.applicationContext as fr.messenfeur.app.MessenfeurApp
+                    failed = !fr.messenfeur.app.media.OpenedFiles.open(context, app.readyMessenfeur(), source, attachment.mimeType, attachment.fileName)
+                    opening = false
+                    if (failed) android.widget.Toast.makeText(context, unavailable, android.widget.Toast.LENGTH_SHORT).show()
+                }
+            }
+            .padding(vertical = 4.dp, horizontal = 2.dp),
     ) {
-        Icon(Icons.Rounded.AttachFile, contentDescription = null, modifier = Modifier.size(20.dp))
-        Text(
-            attachment.fileName?.takeIf(String::isNotBlank) ?: stringResource(attachment.kind.labelRes),
-            style = MaterialTheme.typography.labelLarge,
-            modifier = Modifier.padding(start = 8.dp),
-        )
+        Box(Modifier.size(36.dp).background(LocalContentColor.current.copy(alpha = 0.14f), CircleShape), contentAlignment = Alignment.Center) {
+            if (opening) {
+                LoadingIndicator(Modifier.size(28.dp), color = LocalContentColor.current)
+            } else {
+                Icon(Icons.Rounded.AttachFile, contentDescription = null, modifier = Modifier.size(20.dp))
+            }
+        }
+        Column(Modifier.padding(start = 10.dp)) {
+            Text(
+                attachment.fileName?.takeIf(String::isNotBlank) ?: stringResource(attachment.kind.labelRes),
+                style = MaterialTheme.typography.labelLarge,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+            attachment.sizeBytes?.takeIf { it > 0u }?.let { size ->
+                Text(
+                    android.text.format.Formatter.formatShortFileSize(context, size.toLong()),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = LocalContentColor.current.copy(alpha = 0.72f),
+                )
+            }
+        }
     }
 }
 
@@ -571,7 +866,7 @@ fun MediaViewer(attachment: AttachmentRecord, onDismiss: () -> Unit, secure: Boo
                 } else {
                     ZoomableImage(attachment, cached = !secure)
                 }
-                IconButton(onClick = onDismiss, modifier = Modifier.align(Alignment.TopStart).safeDrawingPadding().padding(8.dp)) {
+                fr.messenfeur.app.ui.common.CircleIconButton(onClick = onDismiss, container = androidx.compose.ui.graphics.Color.White.copy(alpha = 0.16f), contentColor = androidx.compose.ui.graphics.Color.White, modifier = Modifier.align(Alignment.TopStart).safeDrawingPadding().padding(8.dp)) {
                     Icon(Icons.Rounded.Close, contentDescription = stringResource(R.string.conversation_media_close))
                 }
             }
@@ -584,7 +879,9 @@ private fun ZoomableImage(attachment: AttachmentRecord, cached: Boolean) {
     var scale by remember { mutableFloatStateOf(1f) }
     var offset by remember { mutableStateOf(Offset.Zero) }
     val context = LocalContext.current
-    val source = attachment.source ?: attachment.previewRef
+    // The full picture, or its preview when the full one cannot be loaded.
+    var useFallback by remember(attachment) { mutableStateOf(false) }
+    val source = (if (useFallback) attachment.previewRef else attachment.source) ?: attachment.previewRef
     val model = remember(source, cached) {
         if (cached) source else ImageRequest.Builder(context).data(source).memoryCachePolicy(CachePolicy.DISABLED).build()
     }
@@ -592,6 +889,7 @@ private fun ZoomableImage(attachment: AttachmentRecord, cached: Boolean) {
         model = model,
         contentDescription = attachment.fileName ?: stringResource(attachment.kind.labelRes),
         error = rememberVectorPainter(Icons.Rounded.BrokenImage),
+        onError = { if (!useFallback && attachment.previewRef != null && attachment.previewRef != attachment.source) useFallback = true },
         contentScale = ContentScale.Fit,
         modifier = Modifier
             .fillMaxSize()
@@ -612,11 +910,14 @@ private fun ZoomableImage(attachment: AttachmentRecord, cached: Boolean) {
 }
 
 @androidx.annotation.OptIn(UnstableApi::class)
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun VideoPlayer(attachment: AttachmentRecord, loop: Boolean) {
     val context = LocalContext.current
     val source = attachment.source ?: return
-    val player = remember(source) {
+    // A failed video can be tried again; each attempt gets its own player.
+    var attempt by remember(source) { mutableIntStateOf(0) }
+    val player = remember(source, attempt) {
         ExoPlayer.Builder(context).setMediaSourceFactory((context.applicationContext as fr.messenfeur.app.MessenfeurApp).mediaSourceFactory()).build().apply {
             setMediaItem(MediaItem.fromUri(source))
             repeatMode = if (loop) Player.REPEAT_MODE_ONE else Player.REPEAT_MODE_OFF
@@ -624,11 +925,30 @@ private fun VideoPlayer(attachment: AttachmentRecord, loop: Boolean) {
             prepare()
         }
     }
-    var playing by remember { mutableStateOf(true) }
+    var playing by remember(player) { mutableStateOf(true) }
+    var buffering by remember(player) { mutableStateOf(true) }
+    var failed by remember(player) { mutableStateOf(false) }
+    // The video's own proportions once it is decoded, when the service gave none.
+    var videoRatio by remember(source) { mutableStateOf<Float?>(null) }
     DisposableEffect(player) {
         val listener = object : Player.Listener {
             override fun onIsPlayingChanged(isPlaying: Boolean) {
                 playing = isPlaying
+            }
+
+            override fun onPlaybackStateChanged(state: Int) {
+                buffering = state == Player.STATE_BUFFERING || state == Player.STATE_IDLE && !failed
+            }
+
+            override fun onVideoSizeChanged(size: androidx.media3.common.VideoSize) {
+                if (size.width > 0 && size.height > 0) {
+                    videoRatio = size.width * size.pixelWidthHeightRatio / size.height
+                }
+            }
+
+            override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
+                failed = true
+                buffering = false
             }
         }
         player.addListener(listener)
@@ -638,19 +958,31 @@ private fun VideoPlayer(attachment: AttachmentRecord, loop: Boolean) {
         }
     }
     val pauseLabel = stringResource(if (playing) R.string.conversation_pause else R.string.conversation_play)
+    val retryLabel = stringResource(R.string.conversation_media_retry)
     Box(
         contentAlignment = Alignment.Center,
         modifier = Modifier
             .fillMaxWidth()
-            .aspectRatio(attachment.ratio())
-            .semantics { contentDescription = pauseLabel }
+            .aspectRatio(videoRatio ?: attachment.ratioOrNull() ?: (16f / 9f))
+            .semantics { contentDescription = if (failed) retryLabel else pauseLabel }
             .clickable {
-                if (player.playbackState == Player.STATE_ENDED) player.seekTo(0)
-                if (player.isPlaying) player.pause() else player.play()
+                when {
+                    failed -> attempt++
+                    player.playbackState == Player.STATE_ENDED -> { player.seekTo(0); player.play() }
+                    player.isPlaying -> player.pause()
+                    else -> player.play()
+                }
             },
     ) {
         PlayerSurface(player = player, modifier = Modifier.fillMaxSize())
-        if (!playing) PlayMark()
+        when {
+            failed -> Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Icon(Icons.Rounded.BrokenImage, contentDescription = null, tint = Color.White, modifier = Modifier.size(40.dp))
+                Text(retryLabel, style = MaterialTheme.typography.labelLarge, color = Color.White, modifier = Modifier.padding(top = 6.dp))
+            }
+            buffering && playing.not() -> LoadingIndicator(Modifier.size(48.dp), color = Color.White)
+            !playing -> PlayMark()
+        }
     }
 }
 

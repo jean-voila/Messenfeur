@@ -1,6 +1,6 @@
 # Messenfeur
 
-<p align="center"><img src="docs/assets/img/banner.png" alt="Messenfeur — open-source messaging app for Android and iOS, with Signal, Instagram and SMS in one inbox" width="1200"></p>
+<p align="center"><img src="docs/assets/img/banner.png" alt="Messenfeur — open-source messaging app for Android and iOS, with Signal, WhatsApp, Telegram, Messenger, Instagram and SMS in one inbox" width="1200"></p>
 
 [Website](docs/index.html) · [FAQ](docs/FAQ.md) · [Privacy](docs/PRIVACY.md) · [Build from source](#build-and-contribute) · [Architecture](docs/architecture.md) · [Design](design/)
 
@@ -10,7 +10,8 @@
 [![Status: early development](https://img.shields.io/badge/status-early%20development-d6ff3d?labelColor=05061c)](#status)
 
 Messenfeur is an open-source **messaging app for Android and iOS** that brings your
-conversations from **Signal**, **Instagram** and, on Android, **SMS/MMS** into one inbox. It
+conversations from **Signal**, **WhatsApp**, **Telegram**, **Messenger**, **Instagram** and, on
+Android, **SMS/MMS** into one inbox. It
 speaks each service's own protocol from your phone: there is no Messenfeur server, no account to
 create and no tracking. The interface follows each platform: Material 3 Expressive on Android,
 Liquid Glass with SwiftUI on iOS, in English and French.
@@ -26,14 +27,20 @@ The phone frames are illustrations. Editable artwork is in [`design/`](design/).
 
 ## Features
 
-- **One inbox.** Signal, Instagram and SMS conversations side by side, sorted by activity, with
-  filters per service. The service is always visible: a badge on each avatar, its name under the
+- **One inbox.** Conversations from every service side by side, sorted by activity, with
+  filters per service and your own spaces. The service is always visible: a badge on each avatar, its name under the
   conversation title and in the composer. A message never switches service silently.
 - **Signal, natively.** Messenfeur links to your Signal account as a new device, as Signal
   Desktop and Molly do, or registers a phone number as its primary device. It speaks Signal's
   protocol (libsignal, through presage): end-to-end encryption, sealed sender, groups.
 - **Instagram direct messages, without the feed.** Conversations, groups and message requests,
   through the library of the mautrix-meta bridge.
+- **Messenger**, with a Facebook account, through the same library: conversations, groups,
+  requests and the encrypted chats.
+- **WhatsApp**, linked as a companion device of your phone, like WhatsApp Web, through
+  [whatsmeow](https://github.com/tulir/whatsmeow), the library of the mautrix-whatsapp bridge.
+- **Telegram**, through [TDLib](https://github.com/tdlib/td), Telegram's own client library:
+  chats, groups, media and stickers.
 - **SMS and MMS on Android**, as the default SMS app, with the system's message store as the
   source of truth.
 - **Everything a conversation needs.** Replies, reactions, editing and deleting for everyone,
@@ -78,6 +85,11 @@ The phone frames are illustrations. Editable artwork is in [`design/`](design/).
 - **SMS/MMS.** Default SMS app role, sending and receiving, delivery reports, contact names.
 - **Appearance.** Light and dark themes, the night-blue Nuit palette or your wallpaper's colors
   (Material You), a choice of typeface and weight for the interface and the messages.
+- **Conversation themes.** Instagram's themes, synced with Instagram in Instagram conversations
+  and usable on this device in any other; Messenfeur's own themes, bubble palettes and
+  wallpapers, or a photo of yours.
+- **Spaces.** Your own spaces (Work, Family…), each with an emoji or an icon and a color, to sort
+  conversations from every service.
 - **Background.** On Android, a foreground service keeps the services connected when the app is
   closed, since there is no server to wake it up.
 
@@ -85,15 +97,14 @@ The phone frames are illustrations. Editable artwork is in [`design/`](design/).
 
 ### Compared with the official apps
 
-| | Signal app | Instagram app | Messenfeur |
-| --- | --- | --- | --- |
-| Signal conversations, end-to-end encrypted | Yes | No | Yes, with Signal's protocol |
-| Instagram direct messages | No | Yes | Yes |
-| SMS and MMS | No | No | Yes, on Android |
-| All of them in one inbox | No | No | Yes |
-| Stories, feed, reels, ads | Stories | Yes | No |
-| Voice and video calls | Yes | Yes | One-to-one Signal calls |
-| A server between you and the service | No | No | No |
+| | The official apps | Messenfeur |
+| --- | --- | --- |
+| Signal, WhatsApp, Telegram, Messenger, Instagram | One app each | One app, each with its own protocol |
+| SMS and MMS | The phone's messaging app | Yes, on Android |
+| All of them in one inbox | No | Yes |
+| Stories, feed, reels, channels, ads | Yes | No |
+| Voice and video calls | Yes | One-to-one Signal calls |
+| A server between you and the service | No | No |
 
 ## Install
 
@@ -113,12 +124,17 @@ Messenfeur is in early development. What is verified, and how:
 | --- | --- |
 | Shared core | Rust unit tests: storage, outgoing states, sequenced streams, Signal and Instagram mapping, disappearing messages, polls, calls, requests, the history archive reader |
 | Instagram | Real exchanges on a Pixel: text both ways, groups, replies, reactions, edits, unsend, photos, notifications |
-| Signal | Offline tests of the protocol mapping and of the core's handling; linking reaches Signal's provisioning service and shows its code on a Pixel. Messages, calls, groups, polls, discovery and the history transfer are implemented and still have to be exercised with a linked account. Registration as a primary device is implemented and untested. |
+| Signal | Offline tests of the protocol mapping and of the core's handling. Linked to a real account on a Pixel: Note to Self both ways (text, reactions, edits, deletions, a photo, a disappearing timer). Calls, groups, polls, discovery, the history transfer and exchanges with another person still have to be exercised. Registration as a primary device is implemented and untested. |
+| Telegram | Offline tests of the mappings; on a Pixel, chat lists, Saved Messages with a photo, a text sent and a text received. Media sent, background arrival and groups still have to be exercised. |
+| Messenger | Offline tests of the Go library and of the core's handling; nothing exchanged live yet. |
+| WhatsApp | Offline tests of the Go library and of the core's handling; the link screen opens on a Pixel. Nothing exchanged yet. |
 | SMS | Interface checks; a live SMS test waits for a separate test phone |
 | iOS | Builds; the Signal interface is not on iOS yet |
 
-Not supported yet: group calls and call links, sending payments (Messenfeur has no wallet),
-editing who may change a group, invitation links, and the Signal interface on iOS.
+Not supported yet: group calls and call links, calls outside Signal, sending payments
+(Messenfeur has no wallet), editing who may change a group, invitation links, and the Signal
+interface on iOS. Left out on purpose: stories on every service, Telegram channels and secret
+chats, WhatsApp statuses, channels and broadcast lists.
 
 ## Technical details
 
@@ -133,9 +149,15 @@ own native interface on top of it, through UniFFI bindings.
   Signal's [libsignal](https://github.com/signalapp/libsignal). Each Signal account has its own
   encrypted store (SQLCipher) for its keys, sessions, contacts and groups. Calls go through
   [RingRTC](https://github.com/signalapp/ringrtc), Signal's calling library.
-- **Instagram** goes through the library of the
-  [mautrix-meta](https://github.com/mautrix/meta) bridge, which reimplements Instagram's Android
-  client, built from Go and linked into the core.
+- **Instagram and Messenger** go through the library of the
+  [mautrix-meta](https://github.com/mautrix/meta) bridge, which reimplements their Android
+  clients, built from Go and linked into the core. Messenger's encrypted chats use a
+  WhatsApp-protocol device of their own.
+- **WhatsApp** goes through [whatsmeow](https://github.com/tulir/whatsmeow), in the same Go
+  library, as a companion device with its own encrypted store.
+- **Telegram** goes through [TDLib](https://github.com/tdlib/td), loaded at run time and driven
+  through its JSON interface. A build needs its own Telegram API credentials
+  ([my.telegram.org](https://my.telegram.org)); without them, Telegram is hidden.
 - **SMS/MMS** stays in the Android system provider; Messenfeur mirrors it.
 
 See [docs/architecture.md](docs/architecture.md) for the decisions and the data flow.
@@ -145,16 +167,17 @@ See [docs/architecture.md](docs/architecture.md) for the decisions and the data 
 <details>
 <summary><b>Privacy</b></summary>
 
-- There is no Messenfeur server, no analytics and no tracking. The app talks to Signal's and
-  Instagram's servers directly, and to the phone's SMS provider.
+- There is no Messenfeur server, no analytics and no tracking. The app talks to each service's
+  servers directly, and to the phone's SMS provider.
 - Messages, keys and sessions are stored in an encrypted database. Its key is sealed by the
   Android Keystore (StrongBox when available) or kept in the iOS Keychain, on this device only,
   and excluded from backups.
 - Passwords are never stored. Tokens and message contents never reach the logs.
 - Second factors, captchas, safety numbers and registration locks are shown as the services
   present them; Messenfeur never works around them.
-- Using Instagram from a third-party app is against Meta's terms: Instagram may ask the account
-  to confirm its identity, or restrict it. Messenfeur is not made by Signal, Meta or Instagram.
+- Using Instagram, Messenger or WhatsApp from a third-party app is against Meta's terms: the
+  service may ask the account to confirm its identity, or restrict it. Messenfeur is not made by,
+  nor affiliated with, Signal, Meta, WhatsApp, Instagram, Telegram or Google.
 
 See [docs/PRIVACY.md](docs/PRIVACY.md).
 
@@ -176,7 +199,8 @@ written in English; the apps ship English and French.
 ## License
 
 [GNU Affero General Public License v3.0](LICENSE), as required by libsignal, presage,
-RingRTC and mautrix-meta.
+RingRTC and mautrix-meta. whatsmeow is under the Mozilla Public License 2.0 and TDLib under the
+Boost Software License 1.0.
 
 ## Credits
 
@@ -184,6 +208,8 @@ Messenfeur stands on [libsignal](https://github.com/signalapp/libsignal) by Sign
 [presage](https://github.com/whisperfish/presage) and
 [libsignal-service-rs](https://github.com/whisperfish/libsignal-service-rs) by Whisperfish,
 [mautrix-meta](https://github.com/mautrix/meta) by mautrix,
+[whatsmeow](https://github.com/tulir/whatsmeow) by Tulir Asokan,
+[TDLib](https://github.com/tdlib/td) by Telegram,
 [RingRTC](https://github.com/signalapp/ringrtc) by Signal, and
 [Molly](https://molly.im), whose behavior it follows for Signal. Typefaces:
 [Google Sans Flex](https://fonts.google.com/specimen/Google+Sans+Flex),

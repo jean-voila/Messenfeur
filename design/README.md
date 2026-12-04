@@ -1,10 +1,11 @@
 # Design
 
 - [IDENTITY.md](IDENTITY.md): typeface, Nuit palette, logo, depth, shapes and rules for every visual.
-- [`build-logo.py`](build-logo.py): the logo's geometry. It writes `logo.svg` (master on its night
-  squircle), `logo-glyph.svg`, `logo-mono.svg`, the Android launcher and notification icons, and
-  `docs/assets/img/logo.svg`. Run it with `python3 design/build-logo.py`; it needs nothing else.
-- `logo.png`: 1024 × 1024 export of the master, made by `build-artwork.js`.
+- [`build-logo.py`](build-logo.py): the logo's geometry and effects. It writes `logo.svg` and
+  `logo.png` (master on its white squircle), `logo-glyph.svg`, `logo-mono.svg`, the Android
+  adaptive icon and notification icon, the iOS app icons (light, dark, tinted) and the website's
+  `logo.svg` and `icon.png`. Run it with `uv run design/build-logo.py`: uv fetches Pillow and
+  resvg-py, which render the SVG filters.
 - [`build-artwork.js`](build-artwork.js): rebuilds the three Sketch documents below from native
   layers, the logo and the screenshots, and exports their PNGs.
 - [`embed-font.py`](embed-font.py): embeds Google Sans Flex in a `.sketch` file, so the text
@@ -13,7 +14,7 @@
   (`android/app/src/demo/assets/demo/`), saved as `messenfeur-demo-pictures.sketch`.
 
 The Sketch documents are source files tracked in Git. They embed their screenshot layers and the
-vector logo. Keep the fonts, the palette, the phone frames and the frame sizes when replacing a
+logo render. Keep the fonts, the palette, the phone frames and the frame sizes when replacing a
 screenshot or a text.
 
 ## Screenshots
@@ -52,18 +53,18 @@ Instagram without the feed, yours). The carousel background is a single `contain
 gradient; the story keeps the bubble shapes and the lime accent. Social exports go outside the
 repository, with `--context.output`.
 
-## Logo exports
+## Logo board
 
-[`messenfeur-logo.sketch`](messenfeur-logo.sketch) exports `design/logo.png`, the iOS icon
-(`ios/Messenfeur/Resources/Assets.xcassets/AppIcon.appiconset/icon-1024.png`) and the round icon
-of the README and website (`docs/assets/img/icon.png`).
+[`messenfeur-logo.sketch`](messenfeur-logo.sketch) lays out the renders of `build-logo.py` side
+by side (master, iOS light and dark, round icon, Android foreground, one-color version). The
+renders themselves come from the script: Sketch's SVG import drops the glow and the shadows.
 
 ## Rebuilding
 
 From Sketch 2025.3 or later, with the repository path:
 
 ```sh
-python3 design/build-logo.py
+uv run design/build-logo.py
 /Applications/Sketch.app/Contents/MacOS/sketchtool run-script \
   'eval(String(NSString.stringWithContentsOfFile_encoding_error(context.repository + "/design/build-artwork.js", 4, null)))' \
   --context='{"repository":"/path/to/Messenfeur","output":"/path/to/exports"}' \

@@ -1,5 +1,8 @@
 package fr.messenfeur.app.ui.conversation
 
+import androidx.compose.ui.draw.shadow
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.SizeTransform
@@ -40,6 +43,7 @@ import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Reply
 import androidx.compose.material.icons.automirrored.rounded.Send
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Edit
@@ -115,6 +119,10 @@ internal fun ComposerBar(
     recordingMode: VoiceRecording?,
     recordingLevel: Float,
     voicePreview: OutgoingMedia?,
+    /** Photos and videos added to the message, sent with the send button. */
+    attachments: List<DraftAttachment>,
+    onRemoveAttachment: (DraftAttachment) -> Unit,
+    onOpenAttachment: (DraftAttachment) -> Unit = {},
     recordingElapsedMs: () -> Long,
     /** Takes a photo with the camera and sends it. */
     onCamera: () -> Unit,
@@ -128,6 +136,8 @@ internal fun ComposerBar(
     onVoicePlaybackError: () -> Unit,
     onSendRecording: () -> Unit,
     onSend: () -> Unit,
+    /** Floating: no bar behind the field; its pieces float with a shadow over the conversation. */
+    overWallpaper: Boolean = false,
 ) {
     val recording = recordingMode != null
     val focus = remember { FocusRequester() }
@@ -141,10 +151,18 @@ internal fun ComposerBar(
     }
     val colors = MaterialTheme.colorScheme
     val motion = MaterialTheme.motionScheme
+    val fieldColor = if (overWallpaper) colors.surfaceContainerHigh.copy(alpha = 0.94f) else colors.surfaceContainerHigh
+    // Over a wallpaper the composer's pieces float, with a shadow.
+    val lift = if (overWallpaper) 14.dp else 0.dp
+    val black = androidx.compose.ui.graphics.Color.Black
+    // A fine rim sets the floating pieces apart from dark wallpapers too.
+    val rim = if (overWallpaper) {
+        androidx.compose.foundation.BorderStroke(1.dp, if (colors.surface.luminance() < 0.5f) androidx.compose.ui.graphics.Color.White.copy(alpha = 0.1f) else black.copy(alpha = 0.08f))
+    } else null
     Column(
         Modifier
             .fillMaxWidth()
-            .background(colors.surface)
+            .then(if (overWallpaper) Modifier else Modifier.background(colors.surface))
             .navigationBarsPadding()
             .imePadding()
             .padding(start = 10.dp, end = 10.dp, top = 4.dp, bottom = 10.dp),
@@ -177,6 +195,13 @@ internal fun ComposerBar(
                 ComposerMode.Typing -> Box(Modifier.fillMaxWidth())
             }
         }
+        AnimatedVisibility(
+            visible = attachments.isNotEmpty() && mode !is ComposerMode.Editing && voicePreview == null,
+            enter = fadeIn(motion.defaultEffectsSpec()) + expandVertically(motion.defaultSpatialSpec(), expandFrom = Alignment.Bottom),
+            exit = fadeOut(motion.fastEffectsSpec()) + shrinkVertically(motion.fastSpatialSpec(), shrinkTowards = Alignment.Bottom),
+        ) {
+            AttachmentStrip(attachments, onRemoveAttachment, onOpenAttachment, onAdd = onGallery)
+        }
         AnimatedContent(
             targetState = voicePreview,
             transitionSpec = {
@@ -189,29 +214,41 @@ internal fun ComposerBar(
                 VoicePreviewBar(preview, onDiscardRecording, onSendRecording, onVoicePlaybackError)
             } else Row(
                 verticalAlignment = Alignment.Bottom,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 val media = canAttach && mode !is ComposerMode.Editing
-                val voice = canRecord && mode !is ComposerMode.Editing && (draft.text.isBlank() || recording)
-                if (media) {
+                val voice = canRecord && mode !is ComposerMode.Editing && ((draft.text.isBlank() && attachments.isEmpty()) || recording)
+                // The camera gives its place to the field from the first character typed.
+                AnimatedVisibility(
+                    visible = media && draft.text.isEmpty(),
+                    enter = fadeIn(motion.defaultEffectsSpec()) + expandHorizontally(motion.defaultSpatialSpec(), expandFrom = Alignment.Start) +
+                        scaleIn(motion.defaultSpatialSpec(), initialScale = 0.6f),
+                    exit = fadeOut(motion.fastEffectsSpec()) + shrinkHorizontally(motion.defaultSpatialSpec(), shrinkTowards = Alignment.Start) +
+                        scaleOut(motion.fastSpatialSpec(), targetScale = 0.6f),
+                ) {
                     FilledTonalIconButton(
                         onClick = { keyboard?.hide(); onCamera() },
                         enabled = !recording,
-                        shapes = IconButtonDefaults.shapes(),
+                        shape = CircleShape,
+                        // Over a wallpaper the camera takes the theme's accent, readable on any picture.
                         colors = IconButtonDefaults.filledTonalIconButtonColors(
-                            containerColor = colors.surfaceContainerHigh,
-                            contentColor = colors.onSurface,
+                            containerColor = if (overWallpaper) colors.primary else fieldColor,
+                            contentColor = if (overWallpaper) colors.onPrimary else colors.onSurface,
                         ),
-                        modifier = Modifier.size(44.dp),
+                        modifier = Modifier.padding(end = 8.dp, bottom = 4.dp).shadow(lift, CircleShape, clip = false, ambientColor = black, spotColor = black).size(44.dp),
                     ) {
                         Icon(Icons.Rounded.PhotoCamera, stringResource(R.string.conversation_camera))
                     }
                 }
                 Surface(
-                    shape = RoundedCornerShape(22.dp),
-                    color = colors.surfaceContainerHigh,
-                    modifier = Modifier.weight(1f).heightIn(min = 44.dp),
+                    shape = RoundedCornerShape(26.dp),
+                    color = fieldColor,
+                    // Explicit: a translucent field color has no matching content color.
+                    contentColor = colors.onSurface,
+                    border = rim,
+                    modifier = Modifier.weight(1f)
+                        .shadow(lift, RoundedCornerShape(26.dp), clip = false, ambientColor = black, spotColor = black)
+                        .heightIn(min = 52.dp),
                 ) {
                     AnimatedContent(
                         targetState = recordingMode,
@@ -225,7 +262,7 @@ internal fun ComposerBar(
                             RecordingHint(activeMode, recordingElapsedMs, recordingLevel, onDiscardRecording)
                         } else Row(verticalAlignment = Alignment.CenterVertically) {
                             Box(
-                                Modifier.weight(1f).padding(start = 16.dp, end = 8.dp, top = 10.dp, bottom = 10.dp),
+                                Modifier.weight(1f).padding(start = 18.dp, end = 8.dp, top = 14.dp, bottom = 14.dp),
                                 contentAlignment = Alignment.CenterStart,
                             ) {
                                 if (draft.text.isEmpty()) {
@@ -266,6 +303,7 @@ internal fun ComposerBar(
                 }
                 AnimatedContent(
                     targetState = voice,
+                    modifier = Modifier.padding(start = 8.dp).shadow(lift, CircleShape, clip = false, ambientColor = black, spotColor = black),
                     transitionSpec = {
                         (fadeIn(motion.fastEffectsSpec()) + scaleIn(motion.fastSpatialSpec(), initialScale = 0.5f)) togetherWith
                             (fadeOut(motion.fastEffectsSpec()) + scaleOut(motion.fastSpatialSpec(), targetScale = 0.5f)) using
@@ -285,13 +323,13 @@ internal fun ComposerBar(
                     } else {
                         FilledIconButton(
                             onClick = onSend,
-                            enabled = draft.text.isNotBlank(),
-                            shapes = IconButtonDefaults.shapes(),
+                            enabled = draft.text.isNotBlank() || (attachments.isNotEmpty() && mode !is ComposerMode.Editing),
+                            shape = CircleShape,
                             colors = IconButtonDefaults.filledIconButtonColors(
                                 containerColor = sendContainerColor(),
                                 contentColor = sendContentColor(),
                             ),
-                            modifier = Modifier.size(44.dp),
+                            modifier = Modifier.size(52.dp),
                         ) {
                             val editing = mode is ComposerMode.Editing
                             Icon(
@@ -305,6 +343,90 @@ internal fun ComposerBar(
         }
     }
 }
+
+/** A photo or video read from the picker, waiting in the composer. */
+internal class DraftAttachment(val uri: android.net.Uri, val media: OutgoingMedia)
+
+/**
+ * Photos and videos waiting to be sent, on a panel of the field's colour so they read as part of
+ * the message being written, with a tile to add more.
+ */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun AttachmentStrip(attachments: List<DraftAttachment>, onRemove: (DraftAttachment) -> Unit, onOpen: (DraftAttachment) -> Unit, onAdd: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    val tile = RoundedCornerShape(16.dp)
+    val onWallpaper = fr.messenfeur.app.ui.appearance.LocalOnWallpaper.current
+    Surface(
+        shape = RoundedCornerShape(26.dp),
+        color = colors.surfaceContainerHigh.copy(alpha = if (onWallpaper) 0.82f else 1f),
+        modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
+    ) {
+        androidx.compose.foundation.lazy.LazyRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            contentPadding = androidx.compose.foundation.layout.PaddingValues(10.dp),
+        ) {
+            items(attachments.size, key = { attachments[it].uri.toString() }) { index ->
+                val attachment = attachments[index]
+                Box(Modifier.animateItem().size(104.dp)) {
+                    coil3.compose.AsyncImage(
+                        model = attachment.uri,
+                        contentDescription = null,
+                        contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize()
+                            .clip(tile)
+                            .background(colors.surfaceContainerHighest)
+                            .border(1.dp, colors.outlineVariant, tile)
+                            .clickable(
+                                role = androidx.compose.ui.semantics.Role.Image,
+                                onClickLabel = stringResource(R.string.conversation_attachment_preview),
+                            ) { onOpen(attachment) },
+                    )
+                    if (attachment.media.kind == fr.messenfeur.core.ffi.ContentKind.VIDEO) {
+                        Surface(
+                            shape = androidx.compose.foundation.shape.CircleShape,
+                            color = androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.5f),
+                            contentColor = androidx.compose.ui.graphics.Color.White,
+                            modifier = Modifier.align(Alignment.Center).size(36.dp),
+                        ) {
+                            Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.padding(6.dp))
+                        }
+                    }
+                    FilledIconButton(
+                        onClick = { onRemove(attachment) },
+                        shapes = IconButtonDefaults.shapes(),
+                        colors = IconButtonDefaults.filledIconButtonColors(
+                            containerColor = colors.inverseSurface,
+                            contentColor = colors.inverseOnSurface,
+                        ),
+                        modifier = Modifier.align(Alignment.TopEnd).padding(6.dp).size(28.dp),
+                    ) {
+                        Icon(Icons.Rounded.Close, stringResource(R.string.conversation_attachment_remove), modifier = Modifier.size(16.dp))
+                    }
+                }
+            }
+            if (attachments.size < MAX_DRAFT_ATTACHMENTS) {
+                item(key = "add") {
+                    Surface(
+                        onClick = onAdd,
+                        shape = tile,
+                        color = colors.surfaceContainerHighest,
+                        contentColor = colors.onSurfaceVariant,
+                        border = androidx.compose.foundation.BorderStroke(1.dp, colors.outlineVariant),
+                        modifier = Modifier.animateItem().size(104.dp),
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(Icons.Rounded.Add, stringResource(R.string.conversation_gallery), modifier = Modifier.size(32.dp))
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** At most this many photos and videos wait in the composer: what the system picker and the services accept in one go. */
+internal const val MAX_DRAFT_ATTACHMENTS = 10
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
@@ -323,7 +445,7 @@ private fun ModeBanner(icon: @Composable () -> Unit, title: String, detail: Stri
                     Text(detail, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
-            IconButton(onClick = onCancel, shapes = IconButtonDefaults.shapes()) { Icon(Icons.Rounded.Close, contentDescription = cancel) }
+            fr.messenfeur.app.ui.common.CircleIconButton(onClick = onCancel) { Icon(Icons.Rounded.Close, contentDescription = cancel) }
         }
     }
 }
@@ -340,7 +462,7 @@ private fun RecordingHint(mode: VoiceRecording, elapsedMs: () -> Long, level: Fl
     }
     val colors = MaterialTheme.colorScheme
     val amplitude by animateFloatAsState(level, MaterialTheme.motionScheme.fastSpatialSpec(), label = "Voice level")
-    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().heightIn(min = 44.dp).padding(start = 16.dp)) {
+    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp).padding(start = 16.dp)) {
         Box(
             Modifier.size(10.dp).graphicsLayer {
                 scaleX = 0.72f + amplitude * 0.6f
@@ -354,7 +476,7 @@ private fun RecordingHint(mode: VoiceRecording, elapsedMs: () -> Long, level: Fl
             color = colors.onSurfaceVariant,
             modifier = Modifier.weight(1f).padding(start = 6.dp),
         )
-        IconButton(onClick = onDiscard) {
+        fr.messenfeur.app.ui.common.CircleIconButton(onClick = onDiscard) {
             Icon(Icons.Rounded.Close, stringResource(R.string.conversation_recording_cancel))
         }
     }
@@ -362,13 +484,24 @@ private fun RecordingHint(mode: VoiceRecording, elapsedMs: () -> Long, level: Fl
 
 @Composable
 internal fun NoticeRow(text: String) {
-    Text(
-        text,
-        style = MaterialTheme.typography.labelMedium,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 32.dp, vertical = 10.dp),
-    )
+    // What happened in the conversation: a quiet pill between the messages.
+    androidx.compose.foundation.layout.Box(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 28.dp, vertical = 8.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Surface(
+            shape = androidx.compose.foundation.shape.RoundedCornerShape(50),
+            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        ) {
+            Text(
+                text,
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
+            )
+        }
+    }
 }
 
 /** In place of the composer while the conversation is a message request. */
@@ -402,7 +535,7 @@ internal fun RequestBar(name: String, onAccept: () -> Unit, onDelete: () -> Unit
 
 /** The answered message, with a link to the original when it is in the transcript. */
 @Composable
-internal fun ReplyQuote(reply: ReplyRecord, senderName: (String?) -> String, onJump: (() -> Unit)?) {
+internal fun ReplyQuote(reply: ReplyRecord, senderName: (String?) -> String, onJump: (() -> Unit)?, modifier: Modifier = Modifier) {
     val text = when {
         reply.found -> previewLine(LocalContext.current, reply.kind, reply.preview)
         else -> stringResource(R.string.conversation_reply_missing)
@@ -411,10 +544,10 @@ internal fun ReplyQuote(reply: ReplyRecord, senderName: (String?) -> String, onJ
     val colors = MaterialTheme.colorScheme
     val label = stringResource(R.string.conversation_jump_to_quote)
     Surface(
-        modifier = Modifier.widthIn(max = 260.dp).padding(bottom = 3.dp).clip(shape)
+        modifier = Modifier.widthIn(max = 260.dp).padding(bottom = 3.dp).then(modifier).clip(shape)
             .then(if (onJump == null) Modifier else Modifier.clickable(onClickLabel = label, onClick = onJump)),
         shape = shape,
-        color = androidx.compose.ui.graphics.Color.Transparent,
+        color = if (fr.messenfeur.app.ui.appearance.LocalOnWallpaper.current) colors.surfaceContainerHigh.copy(alpha = 0.85f) else androidx.compose.ui.graphics.Color.Transparent,
         contentColor = colors.onSurfaceVariant,
         border = androidx.compose.foundation.BorderStroke(1.dp, colors.outline.copy(alpha = 0.42f)),
     ) {
@@ -465,6 +598,7 @@ internal fun MessageContent.kindOf() = when (this) {
     is MessageContent.Ephemeral -> if (video) fr.messenfeur.core.ffi.ContentKind.EPHEMERAL_VIDEO else fr.messenfeur.core.ffi.ContentKind.EPHEMERAL_PHOTO
     is MessageContent.Unsupported -> fr.messenfeur.core.ffi.ContentKind.OTHER
     is MessageContent.Notice -> fr.messenfeur.core.ffi.ContentKind.TEXT
+    is MessageContent.Event -> fr.messenfeur.core.ffi.ContentKind.EVENT
 }
 
 internal fun MessageContent.textOf(): String? = when (this) {
@@ -476,6 +610,7 @@ internal fun MessageContent.textOf(): String? = when (this) {
     is MessageContent.Unsupported -> description
     is MessageContent.Ephemeral -> null
     is MessageContent.Notice -> text
+    is MessageContent.Event -> null
 }
 
 /** The send and record buttons: a light periwinkle on dark surfaces, the brand blue on light ones. */

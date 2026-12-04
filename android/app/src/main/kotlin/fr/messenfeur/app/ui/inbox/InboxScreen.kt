@@ -1,5 +1,14 @@
 package fr.messenfeur.app.ui.inbox
 
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.material3.AssistChipDefaults
+import androidx.compose.material3.AssistChip
+import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Inbox
+import androidx.compose.material.icons.rounded.Workspaces
+import androidx.compose.material.icons.rounded.Notifications
+import fr.messenfeur.app.ui.common.label
 import fr.messenfeur.app.ui.common.avatarIcon
 import fr.messenfeur.app.ui.common.shownTitle
 import android.Manifest
@@ -9,6 +18,11 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.material.icons.rounded.MarkEmailRead
+import fr.messenfeur.app.ui.conversation.MessageActionsOverlay
+import fr.messenfeur.app.ui.conversation.MessageAction
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -63,7 +77,6 @@ import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -79,6 +92,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
@@ -107,6 +121,8 @@ import fr.messenfeur.app.ui.common.avatarUrl
 import fr.messenfeur.app.ui.common.groupedItemShape
 import fr.messenfeur.app.ui.common.labelRes
 import fr.messenfeur.app.ui.common.previewLine
+import fr.messenfeur.core.ffi.ContentKind
+import fr.messenfeur.app.ui.common.eventPreview
 import fr.messenfeur.app.ui.common.shortTimestamp
 import fr.messenfeur.app.ui.common.style
 import fr.messenfeur.core.ffi.AccountStatus
@@ -131,9 +147,12 @@ fun InboxScreen(
     onRequests: (() -> Unit)? = null,
     onArchive: (() -> Unit)? = null,
     onBack: (() -> Unit)? = null,
+    onSpaces: () -> Unit = {},
     archived: Boolean = false,
 ) {
-    val viewModel = viewModel { InboxViewModel(app.messenfeur, archived) }
+    val viewModel = viewModel { InboxViewModel(app.messenfeur, archived, app.preferences) }
+    var creatingSpace by remember { mutableStateOf(false) }
+    var movingToSpace by remember { mutableStateOf<ConversationSummaryRecord?>(null) }
     val state by viewModel.state.collectAsStateWithLifecycle()
     val listState = rememberLazyListState()
     val loadingMore by viewModel.loadingMore.collectAsStateWithLifecycle()
@@ -147,7 +166,13 @@ fun InboxScreen(
         }.distinctUntilChanged().collect { (atEnd, _) -> if (atEnd) viewModel.loadMore() }
     }
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
-    var actionsFor by remember { mutableStateOf<ConversationRef?>(null) }
+    var actionsFor by remember { mutableStateOf<Pair<ConversationRef, androidx.compose.ui.geometry.Rect>?>(null) }
+    var actionsVisible by remember { mutableStateOf(false) }
+    // The long press itself vibrates (combinedClickable): no second vibration here.
+    val showActions: (ConversationRef, androidx.compose.ui.geometry.Rect) -> Unit = { reference, bounds ->
+        actionsFor = reference to bounds
+        actionsVisible = true
+    }
     val snackbar = remember { SnackbarHostState() }
     val resources = LocalResources.current
     val context = LocalContext.current
@@ -179,7 +204,7 @@ fun InboxScreen(
                     scrollBehavior = scrollBehavior,
                     actions = {
                         if (onArchive != null) {
-                            IconButton(onClick = onArchive) {
+                            fr.messenfeur.app.ui.common.CircleIconButton(onClick = onArchive, modifier = Modifier.padding(end = 4.dp)) {
                                 Icon(Icons.Rounded.Archive, stringResource(R.string.inbox_archive))
                             }
                         }
@@ -187,11 +212,9 @@ fun InboxScreen(
                             InvitationsButton(state.requests, onRequests)
                         }
                         if (onSettings != null) {
-                            FilledTonalIconButton(
-                                onClick = onSettings,
-                                shapes = IconButtonDefaults.shapes(),
-                                modifier = Modifier.padding(start = 4.dp, end = 8.dp),
-                            ) { Icon(Icons.Rounded.Settings, stringResource(R.string.inbox_settings)) }
+                            fr.messenfeur.app.ui.common.CircleIconButton(onClick = onSettings, modifier = Modifier.padding(end = 8.dp)) {
+                                Icon(Icons.Rounded.Settings, stringResource(R.string.inbox_settings))
+                            }
                         }
                     },
                 )
@@ -201,17 +224,33 @@ fun InboxScreen(
                     label = stringResource(R.string.inbox_search),
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
                 )
+                if (!archived && (state.spaces.isNotEmpty() || state.services.size <= 1)) {
+                    SpacesBar(
+                        spaces = state.spaces,
+                        selected = state.space,
+                        onSelect = viewModel::setSpace,
+                        onManage = onSpaces,
+                        onNew = { creatingSpace = true },
+                    )
+                }
                 if (state.services.size > 1) {
-                    ServiceFilters(state.services, state.filter, viewModel::setFilter)
+                    ServiceFilters(
+                        state.services,
+                        state.filter,
+                        viewModel::setFilter,
+                        onNewSpace = if (!archived && state.spaces.isEmpty()) ({ creatingSpace = true }) else null,
+                    )
                 }
             }
         },
         floatingActionButton = {
             if (onNewConversation != null) {
+                // A light container with a dark pencil in the dark theme, as the send button.
+                val dark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
                 FloatingActionButton(
                     onClick = onNewConversation,
-                    containerColor = MaterialTheme.colorScheme.primary,
-                    contentColor = MaterialTheme.colorScheme.onPrimary,
+                    containerColor = if (dark) MaterialTheme.colorScheme.primaryFixedDim else MaterialTheme.colorScheme.primary,
+                    contentColor = if (dark) MaterialTheme.colorScheme.onPrimaryFixed else MaterialTheme.colorScheme.onPrimary,
                 ) { Icon(Icons.Rounded.Edit, stringResource(R.string.inbox_new)) }
             }
         },
@@ -231,9 +270,20 @@ fun InboxScreen(
                             history?.let { HistoryBanner(it, onDismiss = { app.signalHistory.value = null }) }
                         }
                     }
-                    if (!BuildConfig.DEMO && !app.sms.isDefaultSmsApp && app.sms.defaultAppRequest() != null && state.accounts.any { it.service == ServiceKind.SMS }) {
-                        item(key = "sms-banner") {
-                            SmsBanner(onMakeDefault = { app.sms.defaultAppRequest()?.let(roleRequest::launch) })
+                    item(key = "sms-banner") {
+                        val dismissed by app.preferences.smsBannerDismissed.collectAsStateWithLifecycle()
+                        val shown = !BuildConfig.DEMO && !dismissed && !app.sms.isDefaultSmsApp &&
+                            app.sms.defaultAppRequest() != null && state.accounts.any { it.service == ServiceKind.SMS }
+                        val motion = MaterialTheme.motionScheme
+                        AnimatedVisibility(
+                            visible = shown,
+                            enter = fadeIn(motion.defaultEffectsSpec()) + expandVertically(motion.defaultSpatialSpec()),
+                            exit = fadeOut(motion.fastEffectsSpec()) + shrinkVertically(motion.defaultSpatialSpec()),
+                        ) {
+                            SmsBanner(
+                                onMakeDefault = { app.sms.defaultAppRequest()?.let(roleRequest::launch) },
+                                onDismiss = app.preferences::dismissSmsBanner,
+                            )
                         }
                     }
                 }
@@ -242,6 +292,7 @@ fun InboxScreen(
                         when {
                             state.query.isNotBlank() -> EmptyState(Icons.Rounded.Search, stringResource(R.string.inbox_no_results, state.query))
                             archived -> EmptyState(Icons.Rounded.Archive, stringResource(R.string.inbox_archive_empty))
+                            state.space != null -> EmptyState(Icons.Rounded.Workspaces, stringResource(R.string.spaces_inbox_empty))
                             onInstagramLogin != null && state.accounts.isEmpty() -> SetupPanel(
                                 smsAvailable = app.sms.defaultAppRequest() != null,
                                 isDefaultSms = app.sms.isDefaultSmsApp,
@@ -256,11 +307,11 @@ fun InboxScreen(
                 if (pinned.isNotEmpty()) {
                     item(key = "pinned-label") { SectionLabel(stringResource(R.string.inbox_pinned)) }
                 }
-                conversationGroup(pinned, onOpen, { actionsFor = it })
+                conversationGroup(pinned, onOpen, showActions, actionsFor?.first)
                 if (pinned.isNotEmpty() && recent.isNotEmpty()) {
                     item(key = "recent-label") { SectionLabel(stringResource(R.string.inbox_recent)) }
                 }
-                conversationGroup(recent, onOpen, { actionsFor = it })
+                conversationGroup(recent, onOpen, showActions, actionsFor?.first)
                 item(key = "loading-more") {
                     AnimatedVisibility(
                         visible = loadingMore,
@@ -276,28 +327,110 @@ fun InboxScreen(
         }
     }
 
-    val selectedConversation = state.conversations.firstOrNull { it.reference == actionsFor }
-    if (selectedConversation != null) {
-        ModalBottomSheet(onDismissRequest = { actionsFor = null }) {
-            Text(
-                selectedConversation.shownTitle,
-                style = MaterialTheme.typography.titleLarge,
-                modifier = Modifier.padding(horizontal = 24.dp, vertical = 12.dp),
-            )
-            SheetAction(Icons.Rounded.PushPin, stringResource(if (selectedConversation.pinned) R.string.conversation_unpin else R.string.conversation_pin)) {
+    // The pressed conversation lifts above a scrim, with its actions next to it, as a
+    // message does with its reactions.
+    val selected = actionsFor
+    val selectedConversation = selected?.let { (reference, _) -> state.conversations.firstOrNull { it.reference == reference } }
+    if (selected != null && selectedConversation != null) {
+        val close = { actionsVisible = false }
+        val actions = buildList {
+            if (selectedConversation.unreadCount > 0u) {
+                add(MessageAction(Icons.Rounded.MarkEmailRead, stringResource(R.string.inbox_mark_read)) {
+                    viewModel.markRead(selectedConversation)
+                    close()
+                })
+            }
+            add(MessageAction(Icons.Rounded.PushPin, stringResource(if (selectedConversation.pinned) R.string.conversation_unpin else R.string.conversation_pin)) {
                 viewModel.togglePinned(selectedConversation)
-                actionsFor = null
-            }
-            SheetAction(Icons.Rounded.NotificationsOff, stringResource(if (selectedConversation.muted) R.string.conversation_unmute else R.string.conversation_mute)) {
+                close()
+            })
+            add(MessageAction(
+                if (selectedConversation.muted) Icons.Rounded.Notifications else Icons.Rounded.NotificationsOff,
+                stringResource(if (selectedConversation.muted) R.string.conversation_unmute else R.string.conversation_mute),
+            ) {
                 viewModel.toggleMuted(selectedConversation)
-                actionsFor = null
-            }
-            SheetAction(
+                close()
+            })
+            add(MessageAction(Icons.Rounded.Workspaces, stringResource(R.string.spaces_move)) {
+                movingToSpace = selectedConversation
+                close()
+            })
+            add(MessageAction(
                 if (archived) Icons.Rounded.Unarchive else Icons.Rounded.Archive,
                 stringResource(if (archived) R.string.conversation_unarchive else R.string.conversation_archive),
             ) {
                 viewModel.setArchived(selectedConversation, !archived)
-                actionsFor = null
+                close()
+            })
+        }
+        MessageActionsOverlay(
+            anchor = selected.second,
+            alignEnd = false,
+            currentReaction = null,
+            onReact = null,
+            actions = actions,
+            visible = actionsVisible,
+            onDismiss = close,
+            onDismissed = { actionsFor = null },
+            lifted = {
+                ConversationRow(conversation = selectedConversation, shape = MaterialTheme.shapes.large, onClick = close)
+            },
+            liftedCorner = 24.dp,
+            menuWidth = 240.dp,
+        )
+    }
+    movingToSpace?.let { conversation ->
+        fr.messenfeur.app.ui.spaces.MoveToSpaceSheet(app, conversation.reference, conversation.spaceId, onDismiss = { movingToSpace = null })
+    }
+    if (creatingSpace) {
+        fr.messenfeur.app.ui.spaces.SpaceEditorSheet(app, null, onDismiss = { creatingSpace = false }, onSaved = { viewModel.setSpace(it.id) })
+    }
+}
+
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun SpacesBar(
+    spaces: List<fr.messenfeur.core.ffi.SpaceRecord>,
+    selected: String?,
+    onSelect: (String?) -> Unit,
+    onManage: () -> Unit,
+    onNew: () -> Unit,
+) {
+    LazyRow(
+        contentPadding = PaddingValues(horizontal = 16.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        items(spaces, key = { it.id }) { space ->
+            val tint = androidx.compose.ui.graphics.Color(space.color.toInt())
+            val unread = if (space.unread > 0u) pluralStringResource(R.plurals.spaces_unread, space.unread.toInt(), space.unread.toInt()) else null
+            FilterChip(
+                selected = selected == space.id,
+                onClick = { onSelect(space.id.takeUnless { it == selected }) },
+                label = {
+                    Text(space.name)
+                    if (unread != null) {
+                        Box(Modifier.padding(start = 6.dp).size(7.dp).background(tint, CircleShape).semantics { contentDescription = unread })
+                    }
+                },
+                leadingIcon = { fr.messenfeur.app.ui.spaces.SpaceSymbol(space.symbol, space.color, size = 22.dp, filled = selected == space.id) },
+                colors = FilterChipDefaults.filterChipColors(selectedContainerColor = tint.copy(alpha = 0.26f)),
+                shape = CircleShape,
+                modifier = Modifier.animateItem(),
+            )
+        }
+        item(key = "manage") {
+            if (spaces.isEmpty()) {
+                AssistChip(
+                    onClick = onNew,
+                    label = { Text(stringResource(R.string.spaces_new)) },
+                    leadingIcon = { Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(AssistChipDefaults.IconSize)) },
+                    shape = CircleShape,
+                )
+            } else {
+                fr.messenfeur.app.ui.common.CircleIconButton(onClick = onManage) {
+                    Icon(Icons.Rounded.Tune, stringResource(R.string.spaces_title))
+                }
             }
         }
     }
@@ -305,15 +438,16 @@ fun InboxScreen(
 
 @Composable
 private fun InvitationsButton(requests: Int, onClick: () -> Unit) {
-    Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
-        IconButton(onClick = onClick, modifier = Modifier.matchParentSize()) {
+    // The same circle as the other header actions, with its badge over the corner.
+    Box(Modifier.padding(end = 4.dp), contentAlignment = Alignment.Center) {
+        fr.messenfeur.app.ui.common.CircleIconButton(onClick = onClick) {
             Icon(Icons.Rounded.MarkEmailUnread, stringResource(R.string.requests_title))
         }
         AnimatedVisibility(
             visible = requests > 0,
             enter = scaleIn(initialScale = 0.68f) + fadeIn(),
             exit = scaleOut(targetScale = 0.68f) + fadeOut(),
-            modifier = Modifier.align(Alignment.TopEnd).padding(top = 3.dp, end = 2.dp),
+            modifier = Modifier.align(Alignment.TopEnd),
         ) {
             val count = pluralStringResource(R.plurals.requests_count, requests, requests)
             Badge(
@@ -330,7 +464,7 @@ private fun InvitationsButton(requests: Int, onClick: () -> Unit) {
 }
 
 @Composable
-private fun ServiceFilters(services: List<ServiceKind>, selected: ServiceKind?, onSelect: (ServiceKind?) -> Unit) {
+private fun ServiceFilters(services: List<ServiceKind>, selected: ServiceKind?, onSelect: (ServiceKind?) -> Unit, onNewSpace: (() -> Unit)? = null) {
     LazyRow(
         contentPadding = PaddingValues(horizontal = 16.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -352,21 +486,36 @@ private fun ServiceFilters(services: List<ServiceKind>, selected: ServiceKind?, 
                 shape = CircleShape,
             )
         }
+        if (onNewSpace != null) {
+            item(key = "new-space") {
+                AssistChip(
+                    onClick = onNewSpace,
+                    label = { Text(stringResource(R.string.spaces_new)) },
+                    leadingIcon = { Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(AssistChipDefaults.IconSize)) },
+                    shape = CircleShape,
+                )
+            }
+        }
     }
 }
 
 private fun LazyListScope.conversationGroup(
     conversations: List<ConversationSummaryRecord>,
     onOpen: (ConversationRef) -> Unit,
-    onActions: (ConversationRef) -> Unit,
+    onActions: (ConversationRef, androidx.compose.ui.geometry.Rect) -> Unit,
+    /** The row lifted above the actions' scrim: its copy is shown there, the row itself is hidden. */
+    lifted: ConversationRef?,
 ) {
     itemsIndexed(conversations, key = { _, it -> "${it.reference.accountId}/${it.reference.remoteId}" }) { index, conversation ->
+        var bounds by remember { mutableStateOf(androidx.compose.ui.geometry.Rect.Zero) }
         ConversationRow(
             conversation = conversation,
             shape = groupedItemShape(index == 0, index == conversations.lastIndex),
             onClick = { onOpen(conversation.reference) },
-            onLongClick = { onActions(conversation.reference) },
-            modifier = Modifier.animateItem().padding(bottom = 2.dp),
+            onLongClick = { onActions(conversation.reference, bounds) },
+            modifier = Modifier.animateItem().padding(bottom = 2.dp)
+                .onGloballyPositioned { bounds = it.boundsInRoot() }
+                .graphicsLayer { alpha = if (conversation.reference == lifted) 0f else 1f },
         )
     }
 }
@@ -429,9 +578,18 @@ internal fun ConversationRow(
                             modifier = Modifier.padding(end = 4.dp).size(16.dp),
                         )
                     }
-                    val preview = previewLine(context, conversation.lastMessageKind, conversation.lastMessagePreview)
+                    val event = conversation.lastMessageKind == ContentKind.EVENT
+                    val preview = if (event) {
+                        val actor = conversation.participants.singleOrNull()?.takeIf { conversation.kind == ConversationKind.DIRECT }?.label()
+                        eventPreview(context, conversation.lastMessagePreview.orEmpty(), actor, conversation.lastMessageFromMe, conversation.service)
+                    } else {
+                        previewLine(context, conversation.lastMessageKind, conversation.lastMessagePreview)
+                    }
                     Text(
-                        if (conversation.lastMessageFromMe && preview.isNotEmpty()) stringResource(R.string.inbox_you, preview) else preview,
+                        // A notice already says who did what.
+                        if (conversation.lastMessageFromMe && preview.isNotEmpty() && !event && conversation.lastMessageKind != ContentKind.NOTICE) {
+                            stringResource(R.string.inbox_you, preview)
+                        } else preview,
                         style = MaterialTheme.typography.bodyMedium,
                         color = if (unread) colors.onSurface else colors.onSurfaceVariant,
                         maxLines = 1,
@@ -469,15 +627,6 @@ private fun StatusIcon(icon: ImageVector, description: String) {
     Icon(icon, contentDescription = description, modifier = Modifier.padding(start = 4.dp).size(14.dp))
 }
 
-@Composable
-private fun SheetAction(icon: ImageVector, label: String, onClick: () -> Unit) {
-    ListItem(
-        leadingContent = { Icon(icon, contentDescription = null) },
-        modifier = Modifier.combinedClickable(onClick = onClick),
-        colors = androidx.compose.material3.ListItemDefaults.colors(containerColor = Color.Transparent),
-    ) { Text(label) }
-}
-
 /** The message history coming from the phone after linking Signal. */
 @Composable
 private fun HistoryBanner(state: fr.messenfeur.core.ffi.HistoryStateRecord, onDismiss: () -> Unit) {
@@ -507,22 +656,25 @@ private fun HistoryBanner(state: fr.messenfeur.core.ffi.HistoryStateRecord, onDi
             }
             Text(text, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
             if (!working) {
-                IconButton(onClick = onDismiss) { Icon(Icons.Rounded.Close, stringResource(R.string.conversation_cancel)) }
+                fr.messenfeur.app.ui.common.CircleIconButton(onClick = onDismiss) { Icon(Icons.Rounded.Close, stringResource(R.string.conversation_cancel)) }
             }
         }
     }
 }
 
 @Composable
-private fun SmsBanner(onMakeDefault: () -> Unit) {
+private fun SmsBanner(onMakeDefault: () -> Unit, onDismiss: () -> Unit) {
     Surface(
         color = MaterialTheme.colorScheme.surfaceContainer,
         shape = MaterialTheme.shapes.large,
         modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp),
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = 16.dp, end = 6.dp, top = 6.dp, bottom = 6.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = 16.dp, end = 4.dp, top = 6.dp, bottom = 6.dp)) {
             Text(stringResource(R.string.settings_sms_not_default), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
             TextButton(onClick = onMakeDefault) { Text(stringResource(R.string.setup_sms_action)) }
+            fr.messenfeur.app.ui.common.CircleIconButton(onClick = onDismiss) {
+                Icon(Icons.Rounded.Close, contentDescription = stringResource(R.string.inbox_sms_banner_dismiss))
+            }
         }
     }
 }

@@ -1,6 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <paths>
     <cache-path name="shared" path="shared/" />
-    <!-- A photo the camera app writes for the composer, deleted once read. -->
+    <!-- A photo the camera app writes for the composer, deleted once sent or removed. -->
     <cache-path name="camera" path="camera/" />
+    <!-- An MMS being sent, read by the system's MMS service, deleted once it reports. -->
+    <cache-path name="mms" path="mms/" />
+    <!-- A received file opened in another app, deleted at the next start. -->
+    <cache-path name="opened" path="opened/" />
 </paths>

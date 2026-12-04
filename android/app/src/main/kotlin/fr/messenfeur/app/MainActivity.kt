@@ -4,8 +4,11 @@ import android.content.Context
 import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
@@ -14,6 +17,7 @@ import fr.messenfeur.app.navigation.destination
 import fr.messenfeur.app.ui.DatabaseErrorScreen
 import fr.messenfeur.core.ffi.ConversationRef
 import fr.messenfeur.designsystem.MessenfeurTheme
+import fr.messenfeur.designsystem.ThemeMode
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.launch
 
@@ -31,8 +35,28 @@ class MainActivity : ComponentActivity() {
             val colorSource by app.preferences.colorSource.collectAsStateWithLifecycle()
             val typeface by app.preferences.typeface.collectAsStateWithLifecycle()
             val fontWeight by app.preferences.fontWeight.collectAsStateWithLifecycle()
+            val themeMode by app.preferences.themeMode.collectAsStateWithLifecycle()
+            val profilePhotos by app.preferences.profilePhotos.collectAsStateWithLifecycle()
             val state by app.state.collectAsStateWithLifecycle()
-            MessenfeurTheme(colorSource = colorSource, typeface = typeface, fontWeight = fontWeight) {
+            val dark = when (themeMode) {
+                ThemeMode.System -> isSystemInDarkTheme()
+                ThemeMode.Light -> false
+                ThemeMode.Dark -> true
+            }
+            // System bar icons follow the app's theme, not Android's, when the two differ.
+            DisposableEffect(dark) {
+                val transparent = android.graphics.Color.TRANSPARENT
+                val style = if (dark) SystemBarStyle.dark(transparent) else SystemBarStyle.light(transparent, transparent)
+                enableEdgeToEdge(statusBarStyle = style, navigationBarStyle = style)
+                onDispose { }
+            }
+            MessenfeurTheme(
+                darkTheme = dark,
+                colorSource = colorSource,
+                typeface = typeface,
+                fontWeight = fontWeight,
+                showProfilePhotos = profilePhotos,
+            ) {
                 when (val current = state) {
                     is MessenfeurApp.CoreState.Ready -> MessenfeurNavigation(app = app, openRequests = openRequests)
                     MessenfeurApp.CoreState.Unreadable -> DatabaseErrorScreen(onReset = app::resetLocalData)

@@ -16,6 +16,8 @@ final class AppModel {
     private(set) var state: State
     /// Bumped when the inbox or accounts change.
     private(set) var inboxRevision = 0
+    /// Bumped when a conversation's look or the theme catalog changes.
+    private(set) var appearanceRevision = 0
     /// Bumped per conversation when its messages change.
     private(set) var conversationRevisions: [ConversationRef: Int] = [:]
 
@@ -56,8 +58,10 @@ final class AppModel {
             for await change in messenfeur.changes {
                 guard let self else { return }
                 switch change {
-                case .accounts, .inbox:
+                case .accounts, .inbox, .spaces:
                     self.inboxRevision += 1
+                case .appearance:
+                    self.appearanceRevision += 1
                 case .conversation(let reference):
                     self.conversationRevisions[reference, default: 0] += 1
                 case .incoming:

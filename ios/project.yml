@@ -27,6 +27,10 @@ targets:
     platform: iOS
     sources:
       - path: Messenfeur
+      # Wallpapers shared with the Android app (design/wallpapers/CREDITS.md).
+      - path: ../design/wallpapers/assets/wallpapers
+        type: folder
+        buildPhase: resources
     dependencies:
       - package: MessenfeurCore
     info:

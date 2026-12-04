@@ -544,3 +544,114 @@ fn requests_stay_accepted_and_never_cover_conversations_the_account_wrote_in() {
     store.insert_message(&text(&friend.key, "out", Some("me:2"), 100, "Hello", MessageState::Sent)).unwrap();
     assert!(!store.mark_request(&friend.key).unwrap());
 }
+
+#[test]
+fn spaces_sort_conversations_and_survive_service_updates() {
+    let store = Store::open_in_memory(&KEY).unwrap();
+    let signal = account(Service::Signal, "a");
+    store.upsert_account(&signal, 1).unwrap();
+    let work = conversation(&signal, "1", "Alice", 10);
+    let family = conversation(&signal, "2", "Bob", 20);
+    store.upsert_conversation(&work).unwrap();
+    store.upsert_conversation(&family).unwrap();
+    store.upsert_space(&Space { id: "w".into(), name: " Work ".into(), symbol: "💼".into(), color: 0xFF2F80ED }).unwrap();
+    store.upsert_space(&Space { id: "f".into(), name: "Family".into(), symbol: "icon:home".into(), color: 0xFFE85C24 }).unwrap();
+    assert!(store.upsert_space(&Space { id: "x".into(), name: "  ".into(), symbol: "x".into(), color: 0 }).is_err());
+    assert_eq!(store.spaces().unwrap().iter().map(|s| s.name.as_str()).collect::<Vec<_>>(), ["Work", "Family"]);
+
+    store.set_conversation_space(&work.key, Some("w")).unwrap();
+    // A service update of the conversation keeps its space.
+    store.upsert_conversation(&work).unwrap();
+    let inbox = store.space_inbox(InboxFilter::All, None, false, "w").unwrap();
+    assert_eq!(inbox.len(), 1);
+    assert_eq!(inbox[0].space.as_deref(), Some("w"));
+    assert_eq!(store.inbox(InboxFilter::All, None, false).unwrap().len(), 2);
+
+    store.set_unread_count(&work.key, 2).unwrap();
+    assert_eq!(store.space_unread().unwrap().get("w"), Some(&1));
+
+    store.order_spaces(&["f".into(), "w".into()]).unwrap();
+    assert_eq!(store.spaces().unwrap()[0].id, "f");
+    store.delete_space("w").unwrap();
+    assert_eq!(store.conversation_space(&work.key).unwrap(), None);
+    assert!(store.set_conversation_space(&ConversationKey::new(signal.id.clone(), "missing"), Some("f")).is_err());
+}
+
+#[test]
+fn looks_keep_local_choices_apart_from_the_service_theme() {
+    let store = Store::open_in_memory(&KEY).unwrap();
+    let instagram = account(Service::Instagram, "1");
+    store.upsert_account(&instagram, 1).unwrap();
+    let thread = conversation(&instagram, "t", "Alice", 10);
+    store.upsert_conversation(&thread).unwrap();
+    assert_eq!(store.look(&thread.key).unwrap(), ConversationLook::default());
+
+    assert!(store.set_service_theme(&thread.key, Some("100"), 5).unwrap());
+    assert!(!store.set_service_theme(&thread.key, Some("100"), 6).unwrap(), "same theme, no change");
+    store.put_wallpaper_image("photo:a", "image/jpeg", b"jpeg", 1).unwrap();
+    store.set_local_look(&thread.key, Some("messenfeur:dawn"), None, Some("photo:a")).unwrap();
+    let look = store.look(&thread.key).unwrap();
+    assert_eq!(look.theme.as_deref(), Some("messenfeur:dawn"));
+    assert_eq!(look.wallpaper.as_deref(), Some("photo:a"));
+    assert_eq!(look.service_theme.as_deref(), Some("100"));
+    assert_eq!(look.service_checked_ms, 6);
+    assert_eq!(store.wallpaper_image("photo:a").unwrap().as_deref(), Some(&b"jpeg"[..]));
+
+    // A photo no conversation uses is deleted.
+    store.set_local_look(&thread.key, None, None, None).unwrap();
+    assert!(!store.has_wallpaper_image("photo:a").unwrap());
+    // Looks go with their conversation.
+    store.delete_conversation(&thread.key).unwrap();
+    store.upsert_conversation(&thread).unwrap();
+    assert_eq!(store.look(&thread.key).unwrap(), ConversationLook::default());
+
+    store.set_service_catalog("instagram", "{\"themes\":[]}", 9).unwrap();
+    assert_eq!(store.service_catalog("instagram").unwrap(), Some(("{\"themes\":[]}".into(), 9)));
+}
+
+#[test]
+fn a_forgotten_media_reference_is_found_and_replaced() {
+    let store = Store::open_in_memory(&KEY).unwrap();
+    let telegram = account(Service::Telegram, "t1");
+    store.upsert_account(&telegram, 1).unwrap();
+    let conv = conversation(&telegram, "100", "Alice", 0);
+    store.upsert_conversation(&conv).unwrap();
+    let sticker = Attachment {
+        kind: messenfeur_model::ContentKind::Sticker,
+        mime_type: "application/x-tgsticker".into(),
+        file_name: None,
+        size_bytes: None,
+        width: Some(512),
+        height: Some(512),
+        duration_ms: None,
+        local_uri: None,
+        remote_ref: Some("telegram-file:t1:7".into()),
+        preview_ref: Some("telegram-file:t1:8".into()),
+    };
+    let message = Message {
+        id: MessageId("m1".into()),
+        conversation: conv.key.clone(),
+        remote_id: Some("100:5".into()),
+        sender: Sender::Me,
+        sent_at_ms: 5,
+        body: MessageBody::Media { attachments: vec![sticker], caption: None },
+        state: MessageState::Sent,
+        reply_to: None,
+        reactions: Vec::new(),
+    };
+    store.insert_message(&message).unwrap();
+
+    let owner = store.attachment_owner(&telegram.id, "telegram-file:t1:8").unwrap().unwrap();
+    assert_eq!(owner.conversation_remote_id, "100");
+    assert_eq!(owner.message_remote_id.as_deref(), Some("100:5"));
+    assert_eq!(owner.position, 0);
+    assert!(owner.preview);
+    assert!(!store.attachment_owner(&telegram.id, "telegram-file:t1:7").unwrap().unwrap().preview);
+    let other = account(Service::Telegram, "t2");
+    assert!(store.attachment_owner(&other.id, "telegram-file:t1:7").unwrap().is_none());
+
+    store.replace_attachment_reference("telegram-file:t1:7", "telegram-file:t1:70").unwrap();
+    let MessageBody::Media { attachments, .. } = store.message(&message.id).unwrap().unwrap().body else { panic!() };
+    assert_eq!(attachments[0].remote_ref.as_deref(), Some("telegram-file:t1:70"));
+    assert_eq!(attachments[0].preview_ref.as_deref(), Some("telegram-file:t1:8"));
+}

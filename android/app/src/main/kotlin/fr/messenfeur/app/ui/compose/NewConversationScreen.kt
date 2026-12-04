@@ -7,6 +7,7 @@ import android.provider.ContactsContract
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -22,6 +23,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
@@ -94,14 +96,24 @@ fun NewConversationScreen(app: MessenfeurApp, onBack: () -> Unit, onOpen: (Conve
 
     val accounts by app.messenfeur.accounts.collectAsStateWithLifecycle(initialValue = emptyList())
     val instagram = accounts.firstOrNull { it.service == ServiceKind.INSTAGRAM && it.status is AccountStatus.Active }
+    val messenger = accounts.firstOrNull { it.service == ServiceKind.MESSENGER && it.status is AccountStatus.Active }
     val signal = accounts.firstOrNull { it.service == ServiceKind.SIGNAL && it.status is AccountStatus.Active }
     val telegram = accounts.firstOrNull { it.service == ServiceKind.TELEGRAM && it.status is AccountStatus.Active }
+    val whatsapp = accounts.firstOrNull { it.service == ServiceKind.WHATS_APP && it.status is AccountStatus.Active }
     var service by rememberSaveable { mutableStateOf<ServiceKind?>(null) }
     val selected = service ?: when {
         signal != null -> ServiceKind.SIGNAL
         telegram != null -> ServiceKind.TELEGRAM
+        whatsapp != null -> ServiceKind.WHATS_APP
+        messenger != null && !app.sms.isDefaultSmsApp -> ServiceKind.MESSENGER
         instagram != null && !app.sms.isDefaultSmsApp -> ServiceKind.INSTAGRAM
         else -> ServiceKind.SMS
+    }
+    // Instagram and Messenger share their search, conversations and groups.
+    val meta = when (selected) {
+        ServiceKind.MESSENGER -> messenger
+        ServiceKind.INSTAGRAM -> instagram
+        else -> null
     }
     var people by remember { mutableStateOf(emptyList<ContactRecord>()) }
     var firstMessageTo by remember { mutableStateOf<ContactRecord?>(null) }
@@ -141,18 +153,27 @@ fun NewConversationScreen(app: MessenfeurApp, onBack: () -> Unit, onOpen: (Conve
         }
     }
 
-    LaunchedEffect(query, hasContacts, selected, instagram?.id, telegram?.id) {
+    LaunchedEffect(query, hasContacts, selected, meta?.id, telegram?.id, whatsapp?.id) {
         error = null
-        if (selected == ServiceKind.TELEGRAM && telegram != null) {
+        if (selected == ServiceKind.WHATS_APP && whatsapp != null) {
             contacts = emptyList()
-            people = emptyList()
-            if (query.isBlank()) {
-                searching = false
-                return@LaunchedEffect
-            }
             searching = true
             try {
-                delay(400)
+                if (query.isNotBlank()) delay(350)
+                people = app.messenfeur.whatsappSearch(whatsapp.id, query.trim())
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                error = (failure as? fr.messenfeur.core.ffi.CoreException)?.let(::readable) ?: failure.message
+            } finally {
+                searching = false
+            }
+        } else if (selected == ServiceKind.TELEGRAM && telegram != null) {
+            contacts = emptyList()
+            searching = true
+            try {
+                // Nothing typed: the account's contacts.
+                if (query.isNotBlank()) delay(400)
                 people = app.messenfeur.telegramSearch(telegram.id, query.trim())
             } catch (cancelled: kotlinx.coroutines.CancellationException) {
                 throw cancelled
@@ -161,17 +182,18 @@ fun NewConversationScreen(app: MessenfeurApp, onBack: () -> Unit, onOpen: (Conve
             } finally {
                 searching = false
             }
-        } else if (selected == ServiceKind.INSTAGRAM && instagram != null) {
+        } else if (meta != null) {
             contacts = emptyList()
             people = emptyList()
-            if (query.isBlank()) {
+            // Nothing typed: Messenger lists the people of recent conversations; Instagram waits for a name.
+            if (query.isBlank() && selected == ServiceKind.INSTAGRAM) {
                 searching = false
                 return@LaunchedEffect
             }
             searching = true
             try {
-                delay(300)
-                people = app.messenfeur.instagramSearch(instagram.id, query.trim())
+                if (query.isNotBlank()) delay(300)
+                people = app.messenfeur.instagramSearch(meta.id, query.trim())
             } catch (cancelled: kotlinx.coroutines.CancellationException) {
                 throw cancelled
             } catch (failure: Exception) {
@@ -187,7 +209,7 @@ fun NewConversationScreen(app: MessenfeurApp, onBack: () -> Unit, onOpen: (Conve
     }
 
     fun pick(contact: ContactRecord) {
-        val account = instagram ?: return
+        val account = meta ?: return
         if (groupMode) {
             members = if (members.any { it.id == contact.id }) members.filterNot { it.id == contact.id } else members + contact
             return
@@ -198,8 +220,26 @@ fun NewConversationScreen(app: MessenfeurApp, onBack: () -> Unit, onOpen: (Conve
                 .onFailure { error = it.message }
         }
     }
+    fun openWhatsApp(contact: ContactRecord) {
+        val account = whatsapp ?: return
+        if (groupMode) {
+            members = if (members.any { it.id == contact.id }) members.filterNot { it.id == contact.id } else members + contact
+            return
+        }
+        scope.launch {
+            runCatching { app.messenfeur.whatsappConversationWith(account.id, contact) }
+                .onSuccess(onOpen)
+                .onFailure { error = it.message }
+        }
+    }
     fun openTelegram(contact: ContactRecord) {
         val account = telegram ?: return
+        if (groupMode) {
+            // Only people can be added to a group, not other groups.
+            if ((contact.id.toLongOrNull() ?: 0L) <= 0L) return
+            members = if (members.any { it.id == contact.id }) members.filterNot { it.id == contact.id } else members + contact
+            return
+        }
         scope.launch {
             runCatching { app.messenfeur.telegramConversationWith(account.id, contact) }
                 .onSuccess(onOpen)
@@ -220,8 +260,12 @@ fun NewConversationScreen(app: MessenfeurApp, onBack: () -> Unit, onOpen: (Conve
             runCatching {
                 if (selected == ServiceKind.SIGNAL) {
                     app.messenfeur.signalCreateGroup(signal!!.id, groupName.trim(), members, null)
+                } else if (selected == ServiceKind.WHATS_APP) {
+                    app.messenfeur.whatsappCreateGroup(whatsapp!!.id, groupName.trim(), members)
+                } else if (selected == ServiceKind.TELEGRAM) {
+                    app.messenfeur.telegramCreateGroup(telegram!!.id, groupName.trim(), members)
                 } else {
-                    app.messenfeur.instagramCreateGroup(instagram!!.id, members)
+                    app.messenfeur.instagramCreateGroup(meta!!.id, members)
                 }
             }
                 .onSuccess(onOpen)
@@ -264,18 +308,25 @@ fun NewConversationScreen(app: MessenfeurApp, onBack: () -> Unit, onOpen: (Conve
         },
     ) { padding ->
         Column(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding).imePadding()) {
-            if ((instagram != null || signal != null || telegram != null) && !groupMode) {
-                Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            if ((instagram != null || messenger != null || signal != null || telegram != null || whatsapp != null) && !groupMode) {
+                // Scrolls sideways when the services do not fit: a squeezed chip wrapped its
+                // label one letter per line.
+                Row(
+                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
                     listOfNotNull(
                         ServiceKind.SIGNAL.takeIf { signal != null },
                         ServiceKind.TELEGRAM.takeIf { telegram != null },
+                        ServiceKind.WHATS_APP.takeIf { whatsapp != null },
+                        ServiceKind.MESSENGER.takeIf { messenger != null },
                         ServiceKind.INSTAGRAM.takeIf { instagram != null },
                         ServiceKind.SMS,
                     ).forEach { kind ->
                         FilterChip(
                             selected = selected == kind,
                             onClick = { if (selected != kind) { service = kind; query = "" } },
-                            label = { Text(stringResource(kind.labelRes)) },
+                            label = { Text(stringResource(kind.labelRes), maxLines = 1, softWrap = false) },
                             leadingIcon = { ServiceBadge(kind.style, size = FilterChipDefaults.IconSize) },
                             shape = CircleShape,
                         )
@@ -288,8 +339,10 @@ fun NewConversationScreen(app: MessenfeurApp, onBack: () -> Unit, onOpen: (Conve
                 label = stringResource(
                     when (selected) {
                         ServiceKind.INSTAGRAM -> R.string.compose_search_instagram
+                        ServiceKind.MESSENGER -> R.string.compose_search_messenger
                         ServiceKind.SIGNAL -> R.string.compose_search_signal
                         ServiceKind.TELEGRAM -> R.string.compose_search_telegram
+                        ServiceKind.WHATS_APP -> R.string.compose_search_whatsapp
                         ServiceKind.SMS -> R.string.compose_search
                     },
                 ),
@@ -309,7 +362,14 @@ fun NewConversationScreen(app: MessenfeurApp, onBack: () -> Unit, onOpen: (Conve
                             val name = member.name.ifBlank { member.username }
                             InputChip(
                                 selected = true,
-                                onClick = { if (selected == ServiceKind.SIGNAL) openSignal(member) else pick(member) },
+                                onClick = {
+                                    when (selected) {
+                                        ServiceKind.SIGNAL -> openSignal(member)
+                                        ServiceKind.WHATS_APP -> openWhatsApp(member)
+                                        ServiceKind.TELEGRAM -> openTelegram(member)
+                                        else -> pick(member)
+                                    }
+                                },
                                 label = { Text(name) },
                                 trailingIcon = { Icon(Icons.Rounded.Close, contentDescription = stringResource(R.string.compose_remove_person, name), modifier = Modifier.size(18.dp)) },
                             )
@@ -329,7 +389,7 @@ fun NewConversationScreen(app: MessenfeurApp, onBack: () -> Unit, onOpen: (Conve
                 modifier = Modifier.weight(1f).fillMaxWidth(),
                 contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 12.dp),
             ) {
-                if (selected == ServiceKind.INSTAGRAM && instagram != null) {
+                if (meta != null) {
                     if (!groupMode && query.isBlank()) {
                         item(key = "new-group") {
                             ComposerShortcut(Icons.Rounded.GroupAdd, stringResource(R.string.compose_new_group)) { groupMode = true }
@@ -344,9 +404,41 @@ fun NewConversationScreen(app: MessenfeurApp, onBack: () -> Unit, onOpen: (Conve
                             EmptyState(Icons.Rounded.PersonSearch, stringResource(R.string.compose_no_results))
                         }
                     }
-                    instagramResults(people, selected = if (groupMode) members.mapTo(mutableSetOf()) { it.id } else null, onPick = ::pick)
+                    instagramResults(people, selected = if (groupMode) members.mapTo(mutableSetOf()) { it.id } else null, style = selected.style, onPick = ::pick)
+                } else if (selected == ServiceKind.WHATS_APP && whatsapp != null) {
+                    if (!groupMode && query.isBlank()) {
+                        item(key = "whatsapp-new-group") {
+                            ComposerShortcut(Icons.Rounded.GroupAdd, stringResource(R.string.compose_new_group)) { groupMode = true }
+                        }
+                    }
+                    if (searching && people.isEmpty()) {
+                        item(key = "whatsapp-searching") {
+                            Box(Modifier.fillMaxWidth().padding(16.dp), contentAlignment = Alignment.Center) { LoadingIndicator() }
+                        }
+                    } else if (people.isEmpty() && query.isNotBlank() && error == null) {
+                        item(key = "no-whatsapp-recipients") {
+                            EmptyState(Icons.Rounded.PersonSearch, stringResource(R.string.compose_no_results))
+                        }
+                    }
+                    itemsIndexed(people, key = { _, contact -> "whatsapp/" + contact.id }) { index, contact ->
+                        RecipientRow(
+                            name = contact.name.ifBlank { contact.username },
+                            subtitle = contact.username,
+                            shape = groupedItemShape(index == 0, index == people.lastIndex),
+                            onClick = { openWhatsApp(contact) },
+                            avatar = {
+                                ConversationAvatar(contact.name, ServiceStyle.WhatsApp, isGroup = false, imageUrl = contact.avatarUrl ?: fr.messenfeur.app.media.ContactPhotos.reference(contact.username), size = 44.dp)
+                            },
+                            checked = if (groupMode) members.any { it.id == contact.id } else null,
+                        )
+                    }
                 } else if (selected == ServiceKind.TELEGRAM && telegram != null) {
-                    if (searching) {
+                    if (!groupMode && query.isBlank()) {
+                        item(key = "telegram-new-group") {
+                            ComposerShortcut(Icons.Rounded.GroupAdd, stringResource(R.string.compose_new_group)) { groupMode = true }
+                        }
+                    }
+                    if (searching && people.isEmpty()) {
                         item(key = "telegram-searching") {
                             Box(Modifier.fillMaxWidth().padding(16.dp), contentAlignment = Alignment.Center) { LoadingIndicator() }
                         }
@@ -355,15 +447,17 @@ fun NewConversationScreen(app: MessenfeurApp, onBack: () -> Unit, onOpen: (Conve
                             EmptyState(Icons.Rounded.PersonSearch, stringResource(R.string.compose_no_results))
                         }
                     }
-                    itemsIndexed(people, key = { _, contact -> "telegram/" + contact.id }) { index, contact ->
+                    val shownPeople = if (groupMode) people.filter { (it.id.toLongOrNull() ?: 0L) > 0L } else people
+                    itemsIndexed(shownPeople, key = { _, contact -> "telegram/" + contact.id }) { index, contact ->
                         RecipientRow(
                             name = contact.name.ifBlank { contact.username },
-                            subtitle = contact.username,
-                            shape = groupedItemShape(index == 0, index == people.lastIndex),
+                            subtitle = contact.username.takeIf { it.isNotBlank() }?.let { "@$it" }.orEmpty(),
+                            shape = groupedItemShape(index == 0, index == shownPeople.lastIndex),
                             onClick = { openTelegram(contact) },
                             avatar = {
                                 ConversationAvatar(contact.name, ServiceStyle.Telegram, isGroup = false, imageUrl = contact.avatarUrl, size = 44.dp)
                             },
+                            checked = if (groupMode) members.any { it.id == contact.id } else null,
                         )
                     }
                 } else if (selected == ServiceKind.SIGNAL && signal != null) {
@@ -408,7 +502,7 @@ fun NewConversationScreen(app: MessenfeurApp, onBack: () -> Unit, onOpen: (Conve
                             shape = groupedItemShape(index == 0, index == signalMatches.lastIndex),
                             onClick = { openSignal(contact) },
                             avatar = {
-                                ConversationAvatar(contact.name, ServiceStyle.Signal, isGroup = false, imageUrl = contact.avatarUrl, size = 44.dp)
+                                ConversationAvatar(contact.name, ServiceStyle.Signal, isGroup = false, imageUrl = contact.avatarUrl ?: fr.messenfeur.app.media.ContactPhotos.reference(contact.username), size = 44.dp)
                             },
                             checked = if (groupMode) picked else null,
                         )
@@ -446,13 +540,13 @@ fun NewConversationScreen(app: MessenfeurApp, onBack: () -> Unit, onOpen: (Conve
                             subtitle = "${contact.number} · ${contact.type}",
                             shape = groupedItemShape(index == 0, index == contacts.lastIndex),
                             onClick = { open(contact.number) },
-                            avatar = { ConversationAvatar(name = contact.name, service = null, isGroup = false, size = 44.dp) },
+                            avatar = { ConversationAvatar(name = contact.name, service = null, isGroup = false, imageUrl = fr.messenfeur.app.media.ContactPhotos.reference(contact.number), size = 44.dp) },
                         )
                     }
                 }
             }
-            if (groupMode && selected == ServiceKind.SIGNAL) {
-                Text(
+            if (groupMode && (selected == ServiceKind.SIGNAL || selected == ServiceKind.WHATS_APP || selected == ServiceKind.TELEGRAM)) {
+                if (selected == ServiceKind.SIGNAL) Text(
                     stringResource(R.string.new_signal_group_invited),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -484,7 +578,7 @@ fun NewConversationScreen(app: MessenfeurApp, onBack: () -> Unit, onOpen: (Conve
         contact = firstMessageTo,
         sending = sending,
         onSend = { contact, text ->
-            val account = instagram ?: return@FirstMessage
+            val account = meta ?: return@FirstMessage
             sending = true
             scope.launch {
                 runCatching { app.messenfeur.instagramStartConversation(account.id, contact, text.trim()) }

@@ -1,5 +1,6 @@
 package fr.messenfeur.app.ui.common
 
+import androidx.compose.ui.draw.shadow
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -74,10 +75,50 @@ internal fun ScreenHeader(
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-internal fun BackButton(onClick: () -> Unit) {
-    IconButton(onClick = onClick, shapes = IconButtonDefaults.shapes(), modifier = Modifier.padding(start = 4.dp, end = 4.dp)) {
+internal fun BackButton(
+    onClick: () -> Unit,
+    container: androidx.compose.ui.graphics.Color = MaterialTheme.colorScheme.surfaceContainerHigh,
+    elevation: androidx.compose.ui.unit.Dp = 0.dp,
+) {
+    // Expressive: icon buttons sit in a filled circle, so they read as buttons.
+    androidx.compose.material3.FilledTonalIconButton(
+        onClick = onClick,
+        // A fixed circle: these buttons do not change shape when pressed.
+        shape = androidx.compose.foundation.shape.CircleShape,
+        colors = IconButtonDefaults.filledTonalIconButtonColors(containerColor = container, contentColor = MaterialTheme.colorScheme.onSurface),
+        modifier = Modifier.padding(start = 4.dp, end = 4.dp)
+            .shadow(
+                elevation,
+                androidx.compose.foundation.shape.CircleShape,
+                clip = false,
+                ambientColor = androidx.compose.ui.graphics.Color.Black,
+                spotColor = androidx.compose.ui.graphics.Color.Black,
+            ),
+    ) {
         Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = stringResource(R.string.conversation_back))
     }
+}
+
+/** An icon action in a filled circle, the Expressive way. */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+internal fun CircleIconButton(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    container: androidx.compose.ui.graphics.Color = MaterialTheme.colorScheme.surfaceContainerHigh,
+    contentColor: androidx.compose.ui.graphics.Color = MaterialTheme.colorScheme.onSurface,
+    content: @Composable () -> Unit,
+) {
+    androidx.compose.material3.FilledTonalIconButton(
+        onClick = onClick,
+        enabled = enabled,
+        // A fixed circle: these buttons do not change shape when pressed.
+        shape = androidx.compose.foundation.shape.CircleShape,
+        colors = IconButtonDefaults.filledTonalIconButtonColors(containerColor = container, contentColor = contentColor),
+        modifier = modifier,
+        content = content,
+    )
 }
 
 @Composable

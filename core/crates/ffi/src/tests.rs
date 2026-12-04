@@ -132,6 +132,30 @@ fn transport_may_answer_before_send_returns() {
 }
 
 #[test]
+fn media_for_a_platform_transport_carries_its_bytes() {
+    let core = core();
+    let transport = Arc::new(ImmediateTransport { core: Mutex::new(Some(core.clone())), sent: Mutex::new(Vec::new()) });
+    core.register_transport(ServiceKind::Sms, transport.clone());
+    let reference = sms_conversation(&core);
+    let media = OutgoingMedia {
+        kind: ContentKind::Photo,
+        mime_type: "image/jpeg".into(),
+        file_name: Some("photo.jpg".into()),
+        data: vec![0xFF, 0xD8, 0xFF, 0xD9],
+        width: Some(2),
+        height: Some(2),
+        duration_ms: None,
+        waveform: Vec::new(),
+        local_uri: None,
+    };
+    let message = core.send_media(reference, media, None).unwrap();
+    assert_eq!(message.state, DeliveryState::Sent);
+    let sent = transport.sent.lock().unwrap();
+    assert_eq!(sent[0].media.as_deref(), Some(&[0xFF, 0xD8, 0xFF, 0xD9][..]));
+    assert!(matches!(&sent[0].content, MessageContent::Media { attachments, .. } if attachments[0].mime_type == "image/jpeg"));
+}
+
+#[test]
 fn failed_message_is_retried_and_restart_marks_in_flight_as_uncertain() {
     let core = core();
     let reference = sms_conversation(&core);
@@ -237,6 +261,45 @@ fn instagram_events_build_the_inbox_and_settle_sent_messages() {
     let reply = core.messages(reference, None, 1).unwrap()[0].reply_to.clone().unwrap();
     assert!(reply.found);
     assert_eq!((reply.sender_remote_id, reply.preview.as_str()), (None, "On y va ?"));
+}
+
+#[test]
+fn a_messenger_session_becomes_a_messenger_account_with_its_own_inbox() {
+    use messenfeur_instagram::Event;
+    let core = core();
+    let recorder = Arc::new(Recorder::default());
+    core.add_observer(recorder.clone());
+    let slot: std::sync::Arc<std::sync::Mutex<Option<AccountId>>> = Default::default();
+    let event = |json: &str| serde_json::from_str::<Event>(json).unwrap();
+
+    // Messenger has names and no usernames; the session says which platform it belongs to.
+    core.apply_instagram_event(&slot, event(r#"{"type":"session","session":{"platform":"messenger","fbid":"1000","name":"Synthetic Me","cookies":{}}}"#));
+    let accounts = core.accounts().unwrap();
+    assert_eq!(accounts[0].id, "messenger:1000");
+    assert_eq!(accounts[0].service, ServiceKind::Messenger);
+    assert_eq!((accounts[0].display_name.as_str(), accounts[0].handle.as_deref()), ("Synthetic Me", None));
+
+    core.apply_instagram_event(&slot, event(r#"{"type":"threads","threads":[{"id":"2000","title":"Ada Example","participants":[{"id":"2000","name":"Ada Example"}],
+        "last_activity_ms":2000,"unread_count":1,"read_watermarks":{}}]}"#));
+    core.apply_instagram_event(&slot, event(r#"{"type":"messages","thread":"2000","unread":true,"messages":[{"id":"mid.1","sender":"2000","timestamp_ms":2000,"kind":"text","text":"MS-TEST-1"}]}"#));
+    let inbox = core.inbox(InboxFilterRecord::Service { service: ServiceKind::Messenger }, None, false).unwrap();
+    assert_eq!(inbox.len(), 1);
+    assert_eq!(inbox[0].title, "Ada Example");
+    assert!(core.inbox(InboxFilterRecord::Service { service: ServiceKind::Instagram }, None, false).unwrap().is_empty());
+    let reference = inbox[0].reference.clone();
+
+    // Typing and seen reach the app as for Instagram.
+    core.apply_instagram_event(&slot, event(r#"{"type":"typing","thread":"2000","sender":"2000","active":true}"#));
+    assert!(recorder.changes.lock().unwrap().iter().any(|change| matches!(change, CoreChange::Typing { active: true, .. })));
+    let sent = core.send_text(reference.clone(), "MS-TEST-2".into(), None).unwrap();
+    let otid = sent.id.trim_start_matches("instagram-otid:").to_owned();
+    core.apply_instagram_event(&slot, event(&format!(
+        r#"{{"type":"messages","thread":"2000","messages":[{{"id":"mid.2","otid":"{otid}","sender":"1000","from_me":true,"timestamp_ms":3000,"kind":"text","text":"MS-TEST-2"}}]}}"#
+    )));
+    core.apply_instagram_event(&slot, event(r#"{"type":"read_receipt","thread":"2000","participant":"2000","timestamp_ms":3500}"#));
+    let messages = core.messages(reference, None, 10).unwrap();
+    assert_eq!(messages.len(), 2);
+    assert_eq!(messages[0].state, DeliveryState::Read);
 }
 
 #[test]
@@ -635,4 +698,36 @@ fn telegram_updates_become_conversations_and_messages() {
     let messages = core.messages(reference, None, 10).unwrap();
     assert_eq!(messages.len(), 1);
     assert_eq!(messages[0].id, sent.id);
+}
+
+#[test]
+fn spaces_and_looks_through_the_interface() {
+    let core = core();
+    let reference = sms_conversation(&core);
+    let work = core.save_space(None, "Work".into(), "icon:work".into(), 0xFF2F80ED).unwrap();
+    assert!(core.save_space(None, "   ".into(), "x".into(), 0).is_err());
+    core.set_conversation_space(reference.clone(), Some(work.id.clone())).unwrap();
+    let inbox = core.space_inbox(InboxFilterRecord::All, None, false, Some(work.id.clone())).unwrap();
+    assert_eq!(inbox.len(), 1);
+    assert_eq!(inbox[0].space_id.as_deref(), Some(work.id.as_str()));
+    assert_eq!(core.conversation(reference.clone()).unwrap().unwrap().space_id.as_deref(), Some(work.id.as_str()));
+    core.delete_space(work.id.clone()).unwrap();
+    assert!(core.spaces().unwrap().is_empty());
+    assert_eq!(core.space_inbox(InboxFilterRecord::All, None, false, None).unwrap()[0].space_id, None);
+
+    // No look by default; choices stay on this device and SMS has no shared theme.
+    let appearance = core.conversation_appearance(reference.clone()).unwrap();
+    assert_eq!(appearance.dark, LookRecord { bubbles: None, wallpaper: None });
+    assert!(!appearance.can_share);
+    core.set_conversation_appearance(reference.clone(), Some("messenfeur:wave".into()), Some("palette:gold".into()), None).unwrap();
+    let appearance = core.conversation_appearance(reference.clone()).unwrap();
+    assert_eq!(appearance.dark.bubbles.unwrap().outgoing[0], 0xFFFF_C83D);
+    assert!(matches!(appearance.dark.wallpaper, Some(WallpaperRecord::Picture { ref reference, .. }) if reference == "asset:wallpapers/wave.jpg"));
+    assert!(core.set_conversation_appearance(reference.clone(), Some("unknown".into()), None, None).is_err());
+    assert!(core.set_shared_theme(reference.clone(), "instagram:1".into()).is_err());
+
+    let photo = core.add_wallpaper_photo(vec![1, 2, 3], "image/jpeg".into()).unwrap();
+    core.set_conversation_appearance(reference.clone(), None, None, Some(photo.clone())).unwrap();
+    assert_eq!(core.load_media(format!("wallpaper-image:{photo}")).unwrap(), vec![1, 2, 3]);
+    assert!(core.keep_wallpaper_image("photo:x".into(), vec![1], "image/jpeg".into()).is_err(), "only theme backgrounds are kept this way");
 }

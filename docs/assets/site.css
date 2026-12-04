@@ -82,6 +82,9 @@ h3 { font-size: 22px; font-weight: 600; margin: 8px 0 4px; }
 .badge.signal::before { background: #3A76F0; }
 .badge.instagram::before { background: linear-gradient(45deg, #FFD25E, #D62976, #4F5BD5); }
 .badge.sms::before { background: #0E7C86; }
+.badge.whatsapp::before { background: #25D366; }
+.badge.telegram::before { background: #2AABEE; }
+.badge.messenger::before { background: linear-gradient(45deg, #0866FF, #A033FF); }
 
 .actions { display: flex; gap: 12px; justify-content: center; flex-wrap: wrap; }
 .button {

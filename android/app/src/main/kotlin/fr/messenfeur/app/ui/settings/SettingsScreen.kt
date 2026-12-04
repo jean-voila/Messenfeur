@@ -1,5 +1,7 @@
 package fr.messenfeur.app.ui.settings
 
+import androidx.compose.ui.unit.sp
+import fr.messenfeur.app.ui.common.ConfirmButton
 import android.content.Intent
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.background
@@ -50,8 +52,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -83,18 +83,43 @@ import fr.messenfeur.core.ffi.ServiceKind
 import fr.messenfeur.designsystem.ColorSource
 import fr.messenfeur.designsystem.ServiceBadge
 import fr.messenfeur.designsystem.ServiceStyle
+import androidx.compose.material.icons.rounded.BrightnessAuto
+import androidx.compose.material.icons.rounded.LightMode
+import androidx.compose.material.icons.rounded.DarkMode
+import androidx.compose.material.icons.rounded.Palette
+import androidx.compose.material.icons.rounded.Wallpaper
+import androidx.compose.material3.ButtonGroupDefaults
+import androidx.compose.material3.ToggleButton
+import androidx.compose.material3.ToggleButtonDefaults
+import androidx.compose.material3.Switch
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.text.style.TextOverflow
+import fr.messenfeur.designsystem.ThemeMode
 import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-fun SettingsScreen(app: MessenfeurApp, onBack: () -> Unit, onInstagramLogin: () -> Unit, onSignalLogin: () -> Unit, onTelegramLogin: () -> Unit) {
+fun SettingsScreen(
+    app: MessenfeurApp,
+    onBack: () -> Unit,
+    onInstagramLogin: () -> Unit,
+    onMessengerLogin: () -> Unit,
+    onSignalLogin: () -> Unit,
+    onTelegramLogin: () -> Unit,
+    onWhatsAppLogin: () -> Unit,
+) {
     val context = LocalContext.current
     val colorSource by app.preferences.colorSource.collectAsStateWithLifecycle()
     var confirmReset by remember { mutableStateOf(false) }
     val accounts by app.messenfeur.accounts.collectAsStateWithLifecycle(initialValue = emptyList())
     val instagram = accounts.firstOrNull { it.service == ServiceKind.INSTAGRAM }
+    val messenger = accounts.firstOrNull { it.service == ServiceKind.MESSENGER }
     val signal = accounts.firstOrNull { it.service == ServiceKind.SIGNAL }
     val telegram = accounts.firstOrNull { it.service == ServiceKind.TELEGRAM }
+    val whatsapp = accounts.firstOrNull { it.service == ServiceKind.WHATS_APP }
     var confirmSignOut by remember { mutableStateOf<AccountRecord?>(null) }
     val scope = rememberCoroutineScope()
     var refresh by remember { mutableIntStateOf(0) }
@@ -145,6 +170,18 @@ fun SettingsScreen(app: MessenfeurApp, onBack: () -> Unit, onInstagramLogin: () 
                     action = if (instagram == null || instagram.status !is AccountStatus.Active) onInstagramLogin else ({ confirmSignOut = instagram }),
                     actionLabel = stringResource(if (instagram == null || instagram.status !is AccountStatus.Active) R.string.settings_sign_in else R.string.settings_sign_out),
                 )
+                HorizontalDivider(Modifier.padding(horizontal = 16.dp))
+                AccountRow(
+                    service = ServiceStyle.Messenger,
+                    name = stringResource(R.string.service_messenger),
+                    status = when (messenger?.status) {
+                        null -> stringResource(R.string.settings_not_signed_in)
+                        is AccountStatus.Active -> messenger.displayName
+                        else -> stringResource(R.string.settings_needs_attention)
+                    },
+                    action = if (messenger == null || messenger.status !is AccountStatus.Active) onMessengerLogin else ({ confirmSignOut = messenger }),
+                    actionLabel = stringResource(if (messenger == null || messenger.status !is AccountStatus.Active) R.string.settings_sign_in else R.string.settings_sign_out),
+                )
                 if (telegram != null || app.messenfeur.telegramAvailable) {
                     HorizontalDivider(Modifier.padding(horizontal = 16.dp))
                     AccountRow(
@@ -159,9 +196,21 @@ fun SettingsScreen(app: MessenfeurApp, onBack: () -> Unit, onInstagramLogin: () 
                         actionLabel = stringResource(if (telegram == null || telegram.status !is AccountStatus.Active) R.string.settings_sign_in else R.string.settings_sign_out),
                     )
                 }
+                HorizontalDivider(Modifier.padding(horizontal = 16.dp))
+                AccountRow(
+                    service = ServiceStyle.WhatsApp,
+                    name = whatsapp?.handle ?: stringResource(R.string.service_whatsapp),
+                    status = when (whatsapp?.status) {
+                        null -> stringResource(R.string.settings_not_signed_in)
+                        is AccountStatus.Active -> whatsapp.displayName
+                        else -> stringResource(R.string.settings_needs_attention)
+                    },
+                    action = if (whatsapp == null || whatsapp.status !is AccountStatus.Active) onWhatsAppLogin else ({ confirmSignOut = whatsapp }),
+                    actionLabel = stringResource(if (whatsapp == null || whatsapp.status !is AccountStatus.Active) R.string.whatsapp_link_action else R.string.settings_sign_out),
+                )
             }
 
-            if (instagram != null || signal != null || telegram != null) {
+            if (instagram != null || messenger != null || signal != null || telegram != null || whatsapp != null) {
                 val power = context.getSystemService(PowerManager::class.java)
                 val exempt = remember(refresh) { power.isIgnoringBatteryOptimizations(context.packageName) }
                 SectionLabel(stringResource(R.string.settings_background))
@@ -182,25 +231,7 @@ fun SettingsScreen(app: MessenfeurApp, onBack: () -> Unit, onInstagramLogin: () 
             }
 
             SectionLabel(stringResource(R.string.settings_appearance))
-            Group {
-                Column(Modifier.padding(20.dp)) {
-                    Text(stringResource(R.string.settings_colors), style = MaterialTheme.typography.titleMedium)
-                    Spacer(Modifier.height(12.dp))
-                    val options = buildList {
-                        add(ColorSource.Brand to R.string.settings_colors_brand)
-                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) add(ColorSource.Wallpaper to R.string.settings_colors_wallpaper)
-                    }
-                    SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-                        options.forEachIndexed { index, (source, label) ->
-                            SegmentedButton(
-                                selected = colorSource == source,
-                                onClick = { app.preferences.setColorSource(source) },
-                                shape = SegmentedButtonDefaults.itemShape(index, options.size),
-                            ) { Text(stringResource(label)) }
-                        }
-                    }
-                }
-            }
+            Group { AppearanceSettings(app, colorSource) }
 
             SectionLabel(stringResource(R.string.settings_typography))
             Group { TypographySettings(app) }
@@ -228,7 +259,7 @@ fun SettingsScreen(app: MessenfeurApp, onBack: () -> Unit, onInstagramLogin: () 
             title = { Text(stringResource(R.string.settings_sign_out_title, account.handle ?: account.displayName)) },
             text = { Text(stringResource(R.string.settings_sign_out_body)) },
             confirmButton = {
-                TextButton(onClick = {
+                ConfirmButton(destructive = true, onClick = {
                     confirmSignOut = null
                     scope.launch { runCatching { app.messenfeur.signOut(account.id) } }
                 }) { Text(stringResource(R.string.settings_sign_out)) }
@@ -244,10 +275,89 @@ fun SettingsScreen(app: MessenfeurApp, onBack: () -> Unit, onInstagramLogin: () 
             title = { Text(stringResource(R.string.settings_reset)) },
             text = { Text(stringResource(R.string.settings_reset_body)) },
             confirmButton = {
-                TextButton(onClick = { confirmReset = false; app.resetLocalData() }) { Text(stringResource(R.string.settings_reset_confirm)) }
+                ConfirmButton(destructive = true, onClick = { confirmReset = false; app.resetLocalData() }) { Text(stringResource(R.string.settings_reset_confirm)) }
             },
             dismissButton = { TextButton(onClick = { confirmReset = false }) { Text(stringResource(R.string.settings_cancel)) } },
         )
+    }
+}
+
+/** Theme, palette and profile pictures, with Material 3 Expressive connected buttons. */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun AppearanceSettings(app: MessenfeurApp, colorSource: ColorSource) {
+    val themeMode by app.preferences.themeMode.collectAsStateWithLifecycle()
+    val profilePhotos by app.preferences.profilePhotos.collectAsStateWithLifecycle()
+    Column(Modifier.padding(horizontal = 20.dp, vertical = 16.dp)) {
+        Text(stringResource(R.string.settings_theme), style = MaterialTheme.typography.titleMedium)
+        Spacer(Modifier.height(12.dp))
+        val modes = listOf(
+            Triple(ThemeMode.System, R.string.settings_theme_system, Icons.Rounded.BrightnessAuto),
+            Triple(ThemeMode.Light, R.string.settings_theme_light, Icons.Rounded.LightMode),
+            Triple(ThemeMode.Dark, R.string.settings_theme_dark, Icons.Rounded.DarkMode),
+        )
+        ConnectedChoices(modes.map { (mode, label, icon) -> Choice(stringResource(label), icon, themeMode == mode) { app.preferences.setThemeMode(mode) } })
+
+        Spacer(Modifier.height(20.dp))
+        Text(stringResource(R.string.settings_colors), style = MaterialTheme.typography.titleMedium)
+        Spacer(Modifier.height(12.dp))
+        val sources = buildList {
+            add(Triple(ColorSource.Brand, R.string.settings_colors_brand, Icons.Rounded.Palette))
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) add(Triple(ColorSource.Wallpaper, R.string.settings_colors_wallpaper, Icons.Rounded.Wallpaper))
+        }
+        ConnectedChoices(sources.map { (source, label, icon) -> Choice(stringResource(label), icon, colorSource == source) { app.preferences.setColorSource(source) } })
+    }
+    HorizontalDivider(Modifier.padding(horizontal = 16.dp))
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier.fillMaxWidth()
+            .toggleable(value = profilePhotos, role = Role.Switch, onValueChange = app.preferences::setProfilePhotos)
+            .padding(horizontal = 20.dp, vertical = 14.dp),
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(stringResource(R.string.settings_profile_photos), style = MaterialTheme.typography.titleMedium)
+            Text(
+                stringResource(R.string.settings_profile_photos_body),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        Switch(checked = profilePhotos, onCheckedChange = null, modifier = Modifier.padding(start = 12.dp))
+    }
+}
+
+private data class Choice(val label: String, val icon: ImageVector, val selected: Boolean, val onSelect: () -> Unit)
+
+/** One choice among a few, as a connected button group: the selected one fills and rounds. */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun ConnectedChoices(choices: List<Choice>) {
+    Row(
+        Modifier.fillMaxWidth().selectableGroup(),
+        horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween),
+    ) {
+        choices.forEachIndexed { index, choice ->
+            ToggleButton(
+                checked = choice.selected,
+                onCheckedChange = { if (!choice.selected) choice.onSelect() },
+                shapes = when (index) {
+                    0 -> ButtonGroupDefaults.connectedLeadingButtonShapes()
+                    choices.lastIndex -> ButtonGroupDefaults.connectedTrailingButtonShapes()
+                    else -> ButtonGroupDefaults.connectedMiddleButtonShapes()
+                },
+                modifier = Modifier.weight(1f).heightIn(min = 48.dp).semantics { role = Role.RadioButton },
+            ) {
+                Icon(choice.icon, contentDescription = null, modifier = Modifier.size(ToggleButtonDefaults.IconSize))
+                Spacer(Modifier.size(ToggleButtonDefaults.IconSpacing))
+                // Shrinks rather than cuts the label when the typeface runs wide.
+                androidx.compose.foundation.text.BasicText(
+                    choice.label,
+                    maxLines = 1,
+                    style = MaterialTheme.typography.labelLarge.copy(color = androidx.compose.material3.LocalContentColor.current),
+                    autoSize = androidx.compose.foundation.text.TextAutoSize.StepBased(minFontSize = 10.sp, maxFontSize = MaterialTheme.typography.labelLarge.fontSize),
+                )
+            }
+        }
     }
 }
 
@@ -263,6 +373,7 @@ private fun TypographySettings(app: MessenfeurApp) {
                 TypefaceChoice.GoogleSansFlex -> R.string.typeface_google
                 TypefaceChoice.BricolageGrotesque -> R.string.typeface_bricolage
                 TypefaceChoice.Outfit -> R.string.typeface_outfit
+                TypefaceChoice.MessenfeurUI -> R.string.typeface_messenfeur_ui
             })
             val sample = remember(choice, weight) { messenfeurTypography(choice, weight).titleMedium }
             Row(

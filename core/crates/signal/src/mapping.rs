@@ -441,8 +441,23 @@ fn body_of(data: &DataMessage) -> Option<MessageBody> {
             None => MessageBody::Unsupported { description: String::new() },
         });
     }
-    if data.gift_badge.is_some() || !data.contact.is_empty() {
-        return Some(MessageBody::Unsupported { description: String::new() });
+    if data.gift_badge.is_some() {
+        return Some(MessageBody::Event { kind: messenfeur_model::EventKind::Gift, actor: None, people: Vec::new(), value: None });
+    }
+    if let Some(contact) = data.contact.first() {
+        let name = contact.name.as_ref().map(|name| {
+            name.nickname.clone().filter(|name| !name.is_empty()).unwrap_or_else(|| {
+                [name.given_name.as_deref(), name.family_name.as_deref()]
+                    .into_iter()
+                    .flatten()
+                    .filter(|part| !part.is_empty())
+                    .collect::<Vec<_>>()
+                    .join(" ")
+            })
+        });
+        let numbers = contact.number.iter().filter_map(|number| number.value.clone());
+        let lines: Vec<String> = name.into_iter().chain(numbers).filter(|line| !line.is_empty()).collect();
+        return Some(if lines.is_empty() { MessageBody::Unsupported { description: String::new() } } else { MessageBody::Text { text: lines.join("\n") } });
     }
     None
 }

@@ -199,6 +199,19 @@ pub enum Event {
     ThreadPinned { thread: String, pinned: bool },
     ThreadRenamed { thread: String, title: String },
     ThreadDeleted { thread: String },
+    /// The theme everyone in the thread sees; empty for the default.
+    ThreadTheme {
+        thread: String,
+        #[serde(default)]
+        theme: String,
+    },
+    /// Someone started or stopped typing in a thread.
+    Typing {
+        thread: String,
+        sender: String,
+        #[serde(default)]
+        active: bool,
+    },
     Connection {
         state: String,
         #[serde(default)]

@@ -1,0 +1,17 @@
+<p>Messenfeur is an open-source messaging app that brings your conversations from <b>Signal</b>, <b>WhatsApp</b>, <b>Telegram</b>, <b>Messenger</b>, <b>Instagram</b> and <b>SMS/MMS</b> into one inbox.</p>
+
+<p>It speaks each service's own protocol from your phone. There is no Messenfeur server, no account to create, no analytics and no tracking.</p>
+
+<ul>
+<li><b>One inbox</b>, sorted by activity, with filters per service and your own spaces. The service is always visible on each conversation.</li>
+<li><b>Signal</b>, linked as a new device like Signal Desktop, with Signal's protocol: end-to-end encryption, groups, polls, one-to-one voice and video calls.</li>
+<li><b>WhatsApp</b>, linked as a companion device like WhatsApp Web.</li>
+<li><b>Telegram</b>, through TDLib, Telegram's own library.</li>
+<li><b>Messenger</b> and <b>Instagram</b> direct messages and groups, without stories, feeds or reels.</li>
+<li><b>SMS and MMS</b>, as the default SMS app.</li>
+<li>Replies, reactions, edits, deletion for everyone, photos, videos, GIFs, voice messages with their waveform, typing indicators, read receipts and disappearing messages, wherever the service offers them.</li>
+<li>Material 3 Expressive, light and dark themes, wallpaper colors, conversation themes and wallpapers.</li>
+<li>Messages and keys in an encrypted database, its key held by the Android Keystore.</li>
+</ul>
+
+<p>Using Instagram, Messenger or WhatsApp from a third-party app is against Meta's terms: the service may ask you to confirm your identity, or restrict the account. Messenfeur is not made by, nor affiliated with, Signal, Meta, WhatsApp, Instagram, Telegram or Google.</p>

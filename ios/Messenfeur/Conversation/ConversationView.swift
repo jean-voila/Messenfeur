@@ -14,11 +14,32 @@ struct ConversationView: View {
     @State private var confirmUnsend = false
     @State private var messageActionFailed = false
     @State private var limit: UInt32 = 60
+    @State private var appearance: ConversationAppearanceRecord?
+    @Environment(\.colorScheme) private var scheme
     @FocusState private var composerFocused: Bool
+
+    private var look: LookRecord? { appearance?.look(for: scheme) }
 
     private var service: ServiceKind { reference.service ?? .sms }
 
     var body: some View {
+        GeometryReader { screen in
+            messageList
+                .environment(\.gradientSpan, screen.frame(in: .global))
+                .environment(\.bubbleColors, look?.bubbles)
+        }
+        .background { if let wallpaper = look?.wallpaper { WallpaperView(wallpaper: wallpaper, core: messenfeur.core, dim: appearance?.dim ?? false) } }
+        .toolbarBackground(look?.wallpaper == nil ? .automatic : .hidden, for: .navigationBar)
+        .tint(look?.bubbles?.accent.color)
+        .task(id: model.appearanceRevision) { await reloadAppearance() }
+        .task {
+            let core = messenfeur.core
+            let reference = reference
+            _ = try? await coreCall { try core.refreshSharedTheme(reference: reference) }
+        }
+    }
+
+    private var messageList: some View {
         ScrollView {
             LazyVStack(spacing: 0) {
                 ForEach(Array(chronological.enumerated()), id: \.element.id) { index, message in
@@ -68,6 +89,16 @@ struct ConversationView: View {
                 }
             }
         }
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                NavigationLink {
+                    AppearanceView(messenfeur: messenfeur, reference: reference)
+                } label: {
+                    Image(systemName: "paintpalette")
+                }
+                .accessibilityLabel(Text("Appearance"))
+            }
+        }
         .toolbar(.hidden, for: .tabBar)
         .task(id: model.revision(of: reference)) { await reload() }
         .task(id: model.inboxRevision) { await reloadConversation() }
@@ -90,7 +121,7 @@ struct ConversationView: View {
     private var composer: some View {
         HStack(alignment: .bottom, spacing: 8) {
             TextField(text: $draft, axis: .vertical) {
-                Text("\(Text(service.name)) message")
+                Text("Message")
             }
             .lineLimit(1...6)
             .focused($composerFocused)
@@ -127,6 +158,12 @@ struct ConversationView: View {
         guard conversation?.kind == .group, let sender = message.senderRemoteId else { return nil }
         if let previous, !startsDay, sameRun(previous, message) { return nil }
         return conversation?.participants.first { $0.remoteId == sender }?.label ?? sender
+    }
+
+    private func reloadAppearance() async {
+        let core = messenfeur.core
+        let reference = reference
+        appearance = try? await coreCall { try core.conversationAppearance(reference: reference) }
     }
 
     private func reload() async {
@@ -194,6 +231,8 @@ private struct MessageBubble: View {
     let onDelete: () -> Void
     let onUnsend: (() -> Void)?
 
+    @Environment(\.bubbleColors) private var bubbles
+
     private var mine: Bool { message.senderRemoteId == nil }
     private var failed: Bool { if case .failed = message.state { true } else { false } }
 
@@ -206,8 +245,14 @@ private struct MessageBubble: View {
                 .font(.body)
                 .padding(.horizontal, 14)
                 .padding(.vertical, 9)
-                .foregroundStyle(mine && !failed ? Color("OnBubbleMine") : .primary)
-                .background(bubbleShape.fill(background))
+                .foregroundStyle(textColor)
+                .background {
+                    if mine && !failed, let bubbles {
+                        BubbleFill(colors: bubbles.outgoing.map(\.color), shape: bubbleShape)
+                    } else {
+                        bubbleShape.fill(background)
+                    }
+                }
                 .frame(maxWidth: 300, alignment: mine ? .trailing : .leading)
                 .contextMenu {
                     if case .text(let text) = message.content {
@@ -277,6 +322,9 @@ private struct MessageBubble: View {
             )
         case .payment(_, let note):
             Label(note ?? String(localized: "Payment"), systemImage: "creditcard")
+        case .event(let kind, let actor, let people, let value):
+            Text(EventText.describe(kind: kind, actor: actor, mine: message.senderRemoteId == nil, people: people, value: value, service: message.conversation.service))
+                .font(.footnote).foregroundStyle(.secondary)
         case .unsupported(let description):
             Text(description.isEmpty ? String(localized: "Messenfeur cannot show this message yet") : description).italic()
         }
@@ -319,7 +367,14 @@ private struct MessageBubble: View {
 
     private var background: Color {
         if failed { return Color.red.opacity(0.18) }
+        if let bubbles, !mine { return bubbles.incoming.color }
         return mine ? Color("BubbleMine") : Color(.secondarySystemBackground)
+    }
+
+    private var textColor: Color {
+        if failed { return .primary }
+        if let bubbles { return mine ? bubbles.outgoingText.color : bubbles.incomingText.color }
+        return mine ? Color("OnBubbleMine") : .primary
     }
 
     private var bubbleShape: UnevenRoundedRectangle {

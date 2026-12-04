@@ -1,5 +1,6 @@
 package fr.messenfeur.app.ui.conversation
 
+import fr.messenfeur.app.ui.common.ConfirmButton
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.animateFloatAsState
@@ -175,7 +176,7 @@ internal fun PollBubble(poll: MessageContent.Poll, mine: Boolean, onVote: (List<
         AlertDialog(
             onDismissRequest = { confirmEnd = false },
             text = { Text(stringResource(R.string.poll_end_confirm)) },
-            confirmButton = { TextButton(onClick = { confirmEnd = false; onEnd() }) { Text(stringResource(R.string.poll_end)) } },
+            confirmButton = { ConfirmButton(destructive = false, onClick = { confirmEnd = false; onEnd() }) { Text(stringResource(R.string.poll_end)) } },
             dismissButton = { TextButton(onClick = { confirmEnd = false }) { Text(stringResource(android.R.string.cancel)) } },
         )
     }
@@ -212,7 +213,7 @@ internal fun CallBubble(call: MessageContent.Call, mine: Boolean, onCallBack: ((
             }
         }
         if (onCallBack != null) {
-            IconButton(onClick = onCallBack) {
+            fr.messenfeur.app.ui.common.CircleIconButton(onClick = onCallBack) {
                 Icon(if (call.video) Icons.Rounded.Videocam else Icons.Rounded.Call, stringResource(R.string.call_back))
             }
         }

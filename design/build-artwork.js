@@ -4,11 +4,11 @@
 //     'eval(String(NSString.stringWithContentsOfFile_encoding_error(context.repository + "/design/build-artwork.js", 4, null)))' \
 //     --context='{"repository":"/path/to/Messenfeur"}' --without-activating=YES
 //
-// Rebuilds, from native layers, the logo master, the screenshots in docs/assets/img/screens/
+// Rebuilds, from native layers, the logo renders, the screenshots in docs/assets/img/screens/
 // and the palette of design/IDENTITY.md:
 //   design/messenfeur-preview.sketch    banner and two mockups -> docs/assets/img/*.png
 //   design/messenfeur-instagram.sketch  story and carousel     -> exported only with context.output
-//   design/messenfeur-logo.sketch       icon exports           -> design/logo.png, iOS icon, site icon
+//   design/messenfeur-logo.sketch       logo board (renders of design/build-logo.py, run it first)
 // Then run design/embed-font.py on each document.
 (() => {
 const sketch = require('sketch/dom');
@@ -66,10 +66,10 @@ function text(parent, name, value, x, y, size, color, weight, width, align, roun
   layer.name = name;
   return layer;
 }
+// The logo's glow and shadows need SVG filters, which Sketch's SVG import drops: its layers are
+// the PNGs that design/build-logo.py renders (run it first).
 function logo(parent, x, y, size) {
-  const vector = sketch.createLayerFromData(NSData.dataWithContentsOfFile(root + '/design/logo.svg'), 'svg');
-  vector.parent = parent; vector.name = 'Logo / Vector'; vector.frame = R(x, y, size, size);
-  return vector;
+  return new sketch.Image({parent, name: 'Logo', image: root + '/design/logo.png', frame: R(x, y, size, size)});
 }
 function board(page, name, w, h, x, y, fill) {
   const b = new sketch.Group({parent: page, name, groupBehavior: sketch.GroupBehavior.Frame, frame: R(x, y, w, h),
@@ -116,7 +116,7 @@ rectangle(banner, 'Lime accent', 1150, 520, 120, 36, 18, C.lime).transform.rotat
 logo(banner, 76, 228, 148);
 text(banner, 'Name', 'Messenfeur', 262, 212, 92, C.text, 780);
 text(banner, 'Description', 'Open-source messaging app for Android and iOS', 266, 336, 27, C.secondary, 500);
-text(banner, 'Services', 'Signal · Instagram · SMS, in one inbox', 266, 381, 25, C.acid, 550);
+text(banner, 'Services', 'Signal · WhatsApp · Telegram · Messenger · Instagram · SMS', 266, 383, 22, C.acid, 550);
 phone(banner, 'Inbox', 'inbox', 930, 40, 236);
 
 function mockup(name, files, labels, x, y, mirrored) {
@@ -150,14 +150,14 @@ const story = board(socialPage, 'story', 1080, 1920, 0, 0);
 backgroundShapes(story, 1080, 1920, false);
 logo(story, 80, 150, 120);
 text(story, 'Name', 'Messenfeur', 222, 162, 76, C.text, 780);
-text(story, 'Description', 'Signal, Instagram and SMS\nin one open-source app', 80, 330, 64, C.text, 700, 920);
+text(story, 'Description', 'Six messaging services\nin one open-source app', 80, 330, 64, C.text, 700, 920);
 text(story, 'Platforms', 'Android · iOS · no server, no tracking', 80, 510, 34, C.acid, 550, 920);
 phone(story, 'Inbox', 'inbox', 108, 650, 400);
 phone(story, 'Signal', 'conversation', 560, 760, 400);
 rectangle(story, 'Lime accent', 860, 1760, 160, 48, 24, C.lime).transform.rotation = -18;
 
 const slides = [
-  ['One inbox', 'Signal, Instagram and SMS side by side. Each conversation shows its service.', ['inbox']],
+  ['One inbox', 'Signal, WhatsApp, Telegram, Messenger, Instagram and SMS side by side. Each conversation shows its service.', ['inbox']],
   ['Signal, natively', 'Messenfeur links to your account like Signal Desktop, with Signal’s own protocol. Replies, reactions, edits, voice and disappearing messages.', ['conversation']],
   ['Instagram, without the feed', 'Direct messages and groups, nothing else.', ['group']],
   ['Yours', 'Encrypted on the phone, no server, no analytics. Open source under AGPL-3.0.', ['settings']],
@@ -175,26 +175,26 @@ social.save(root + '/design/messenfeur-instagram.sketch', error => {
   if (context.output) socialPage.layers.forEach(b => sketch.export(b, {output: context.output, formats: 'png', scales: '1', overwriting: true}));
 });
 
-// Logo exports
+// Logo board: the renders of design/build-logo.py, side by side, for reference.
 
 const icons = newDocument('Logo');
 const iconPage = icons.pages[0];
-const master = new sketch.Artboard({parent: iconPage, name: 'logo', frame: R(0, 0, 1024, 1024)});
-logo(master, 0, 0, 1024);
-// iOS draws its own corners: the icon is the full square, without transparency.
-const ios = new sketch.Artboard({parent: iconPage, name: 'icon-1024', frame: R(1100, 0, 1024, 1024)});
-rectangle(ios, 'Background', 0, 0, 1024, 1024, 0, gradient(C.container, C.deep));
-const glyph = sketch.createLayerFromData(NSData.dataWithContentsOfFile(root + '/design/logo-glyph.svg'), 'svg');
-glyph.parent = ios; glyph.frame = R(72, 72, 880, 880);
-const round = new sketch.Artboard({parent: iconPage, name: 'icon', frame: R(2200, 0, 512, 512)});
-const disc = rectangle(round, 'Disc', 0, 0, 512, 512, 256, gradient(C.container, C.deep));
-const roundGlyph = sketch.createLayerFromData(NSData.dataWithContentsOfFile(root + '/design/logo-glyph.svg'), 'svg');
-roundGlyph.parent = round; roundGlyph.frame = R(46, 46, 420, 420);
+[
+  ['logo', '/design/logo.png', 1024, '#E9E9EE'],
+  ['icon-ios', '/ios/Messenfeur/Resources/Assets.xcassets/AppIcon.appiconset/icon-1024.png', 1024, '#E9E9EE'],
+  ['icon-ios-dark', '/ios/Messenfeur/Resources/Assets.xcassets/AppIcon.appiconset/icon-1024-dark.png', 1024, '#111114'],
+  ['icon-round', '/docs/assets/img/icon.png', 512, C.night],
+  ['android-foreground', '/android/app/src/main/res/mipmap-xxxhdpi/ic_launcher_foreground.png', 432, '#FFFFFF'],
+].reduce((x, [name, file, size, fill]) => {
+  const b = board(iconPage, name, size, size, x, 0, fill);
+  new sketch.Image({parent: b, name: 'Render / ' + name, image: root + file, frame: R(0, 0, size, size)});
+  return x + size + 100;
+}, 0);
+const mono = sketch.createLayerFromData(NSData.dataWithContentsOfFile(root + '/design/logo-mono.svg'), 'svg');
+const monoBoard = board(iconPage, 'logo-mono', 1024, 1024, 0, 1124, '#FFFFFF');
+mono.parent = monoBoard; mono.name = 'Logo / Mono'; mono.frame = R(0, 0, 1024, 1024);
 icons.save(root + '/design/messenfeur-logo.sketch', error => {
   if (error) throw error;
-  sketch.export(master, {output: root + '/design', formats: 'png', scales: '1', overwriting: true});
-  sketch.export(ios, {output: root + '/ios/Messenfeur/Resources/Assets.xcassets/AppIcon.appiconset', formats: 'png', scales: '1', overwriting: true});
-  sketch.export(round, {output: root + '/docs/assets/img', formats: 'png', scales: '1', overwriting: true});
   console.log('Saved the three documents and their exports.');
 });
 })();

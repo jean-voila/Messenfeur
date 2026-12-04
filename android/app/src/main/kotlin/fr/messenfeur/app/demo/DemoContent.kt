@@ -1,5 +1,6 @@
 package fr.messenfeur.app.demo
 
+import android.content.Context
 import fr.messenfeur.core.Messenfeur
 import fr.messenfeur.core.ffi.AccountStatus
 import fr.messenfeur.core.ffi.AttachmentRecord
@@ -27,7 +28,13 @@ object DemoContent {
 
     private const val SIGNAL = "signal:00000000-0000-4000-8000-00000000d3e0"
     private const val INSTAGRAM = "instagram:1000000000000001"
+    private const val MESSENGER = "messenger:2000000000000001"
+    private const val TELEGRAM = "telegram:7000000110"
+    private const val WHATSAPP = "whatsapp:15550110@s.whatsapp.net"
     private const val SMS = "sms:default"
+
+    /** Raised when the conversations change: an installed demo build then seeds them again. */
+    private const val VERSION = 5
 
     private fun person(id: String, name: String, handle: String? = null) = ParticipantRecord(id, name, handle, null)
 
@@ -39,6 +46,17 @@ object DemoContent {
     private val sam = person("1000000000000013", "Sam Okafor", "@samokafor")
     private val dad = person("+15550100", "Dad", "+1 555 0100")
     private val bakery = person("+15550199", "Rivoli Bakery", "+1 555 0199")
+    private val me = person(SIGNAL.substringAfter(':'), "Alex Rivera", "+1 555 0110")
+    private val yuki = person("7000000201", "Yuki Tanaka", "@yuki_t")
+    private val omar = person("7000000202", "Omar Haddad", "@omarh")
+    private val clara = person("7000000203", "Clara Nguyen", "@claranguyen")
+    private val priya = person("15550123@s.whatsapp.net", "Priya Nair", "+1 555 0123")
+    private val tom = person("15550124@s.whatsapp.net", "Tom Becker", "+1 555 0124")
+    private val nina = person("15550125@s.whatsapp.net", "Nina Rossi", "+1 555 0125")
+    private val elena = person("2000000000000021", "Elena Petrova")
+
+    private fun event(kind: fr.messenfeur.core.ffi.EventKindRecord, actor: String?, people: List<String> = emptyList(), value: String? = null) =
+        MessageContent.Event(kind, actor, people, value)
 
     private fun picture(name: String, width: Int, height: Int) = AttachmentRecord(
         kind = ContentKind.PHOTO,
@@ -90,10 +108,16 @@ object DemoContent {
 
     private fun text(value: String) = MessageContent.Text(value)
 
-    suspend fun seed(messenfeur: Messenfeur) {
-        if (messenfeur.accounts.first().isNotEmpty()) return
+    suspend fun seed(context: Context, messenfeur: Messenfeur) {
+        val preferences = context.getSharedPreferences("demo", Context.MODE_PRIVATE)
+        val accounts = messenfeur.accounts.first()
+        if (accounts.isNotEmpty() && preferences.getInt("version", 0) == VERSION) return
+        accounts.forEach { messenfeur.removeAccount(it.id) }
         messenfeur.upsertPlatformAccount(ServiceKind.SIGNAL, SIGNAL.substringAfter(':'), "Alex Rivera", "+1 555 0110", AccountStatus.Active)
         messenfeur.upsertPlatformAccount(ServiceKind.INSTAGRAM, INSTAGRAM.substringAfter(':'), "Alex Rivera", "@alex.rivera", AccountStatus.Active)
+        messenfeur.upsertPlatformAccount(ServiceKind.MESSENGER, MESSENGER.substringAfter(':'), "Alex Rivera", null, AccountStatus.Active)
+        messenfeur.upsertPlatformAccount(ServiceKind.TELEGRAM, TELEGRAM.substringAfter(':'), "Alex Rivera", "@alexrivera", AccountStatus.Active)
+        messenfeur.upsertPlatformAccount(ServiceKind.WHATS_APP, WHATSAPP.substringAfter(':'), "Alex Rivera", "+1 555 0110", AccountStatus.Active)
         messenfeur.upsertPlatformAccount(ServiceKind.SMS, "default", "SMS", null, AccountStatus.Active)
         val now = System.currentTimeMillis()
 
@@ -135,6 +159,42 @@ object DemoContent {
                 Line("2", lea, 30, text("Found a rooftop for Saturday night")),
                 Line("3", sam, 12, MessageContent.Media(listOf(picture("mountains", 1500, 1100)), "Or we hike Sintra on Sunday?")),
                 Line("4", jonas, 2, text("Both. Obviously.")),
+            ),
+        )
+        conversation(
+            TELEGRAM, "-1001000000301", ConversationKind.GROUP, "Climbing crew 🧗", listOf(yuki, omar, clara), 2,
+            listOf(
+                Line("1", omar, 95, text("Boulder session Thursday after work?")),
+                Line("2", null, 90, text("In, if we go early"), reactions = listOf(ReactionRecord(omar.remoteId, "💪"))),
+                Line("3", clara, 22, text("Bringing the new shoes, finally")),
+                Line("4", yuki, 6, text("Booked the 6 pm slot for four"), replyTo = "1", reactions = listOf(ReactionRecord(clara.remoteId, "🙌"))),
+            ),
+        )
+        conversation(
+            WHATSAPP, "120363000000000777@g.us", ConversationKind.GROUP, "Garden club 🌱", listOf(priya, tom, nina), 2,
+            listOf(
+                Line("1", priya, 300, event(fr.messenfeur.core.ffi.EventKindRecord.GROUP_CREATED, priya.displayName, value = "Garden club 🌱")),
+                Line("2", priya, 299, event(fr.messenfeur.core.ffi.EventKindRecord.MEMBERS_ADDED, priya.displayName, listOf("Tom Becker", "Nina Rossi", "Alex Rivera"))),
+                Line("3", tom, 120, text("Tomatoes are finally turning red 🍅")),
+                Line("4", nina, 118, MessageContent.Media(listOf(picture("mountains", 1500, 1100)), "Swap seeds on Sunday?"), reactions = listOf(ReactionRecord(priya.remoteId, "🌻"))),
+                Line("5", null, 60, text("Count me in, I’ll bring basil"), replyTo = "4"),
+                Line("6", priya, 41, event(fr.messenfeur.core.ffi.EventKindRecord.ADMINS_ADDED, priya.displayName, listOf("Alex Rivera"))),
+                Line("7", tom, 8, text("Sunday 10 am at the community plot")),
+            ),
+        )
+        conversation(
+            WHATSAPP, priya.remoteId, ConversationKind.DIRECT, null, listOf(priya), 1,
+            listOf(
+                Line("1", priya, 900, event(fr.messenfeur.core.ffi.EventKindRecord.JOINED_SERVICE, priya.displayName)),
+                Line("2", priya, 25, text("Did the seedlings survive the frost?")),
+            ),
+        )
+        conversation(
+            TELEGRAM, yuki.remoteId, ConversationKind.DIRECT, null, listOf(yuki), 1,
+            listOf(
+                Line("1", yuki, 180, text("Did you get tickets for Friday?")),
+                Line("2", null, 176, text("Two seats, row F 🎟️"), reactions = listOf(ReactionRecord(yuki.remoteId, "🔥"))),
+                Line("3", yuki, 11, text("See you at the entrance at 8")),
             ),
         )
         conversation(
@@ -182,9 +242,31 @@ object DemoContent {
             ),
         )
         conversation(
+            MESSENGER, elena.remoteId, ConversationKind.DIRECT, null, listOf(elena), 1,
+            listOf(
+                Line("1", null, 900, text("Is the climbing gym open Sunday?"), state = DeliveryState.Read),
+                Line("2", elena, 880, text("From 9, I booked us a wall at 10 🧗")),
+            ),
+        )
+        conversation(
             SMS, "9", ConversationKind.DIRECT, null, listOf(bakery), 0,
             listOf(Line("1", bakery, 2900, text("Your order is ready for pickup."))),
         )
+        conversation(
+            SIGNAL, me.remoteId, ConversationKind.DIRECT, null, listOf(me), 0,
+            listOf(
+                Line("1", null, 4300, text("Studio gate code 4417")),
+                Line("2", null, 1300, text("Gift ideas: film rolls for Maya, a Lisbon guide for Jonas")),
+            ),
+        )
         messenfeur.setFlags(ConversationRef(SIGNAL, maya.remoteId), pinned = true, muted = false, archived = false)
+        messenfeur.setFlags(ConversationRef(SIGNAL, me.remoteId), pinned = true, muted = false, archived = false)
+        messenfeur.spaces.first().forEach { messenfeur.deleteSpace(it.id) }
+        val friends = messenfeur.saveSpace(null, "Friends", "icon:favorite", 0xFFDF4F88u)
+        val work = messenfeur.saveSpace(null, "Work", "💼", 0xFF2F80EDu)
+        messenfeur.setConversationSpace(ConversationRef(SIGNAL, maya.remoteId), friends.id)
+        messenfeur.setConversationSpace(ConversationRef(SIGNAL, noah.remoteId), work.id)
+        messenfeur.setAppearance(ConversationRef(SIGNAL, maya.remoteId), "messenfeur:wave", null, null)
+        preferences.edit().putInt("version", VERSION).apply()
     }
 }

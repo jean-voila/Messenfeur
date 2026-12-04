@@ -57,21 +57,34 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import fr.messenfeur.app.MessenfeurApp
 import fr.messenfeur.app.R
 import fr.messenfeur.app.ui.common.ScreenHeader
+import fr.messenfeur.app.ui.common.labelRes
+import fr.messenfeur.app.ui.common.style
 import fr.messenfeur.core.ffi.LoginFieldRecord
 import fr.messenfeur.core.ffi.LoginStepRecord
+import fr.messenfeur.core.ffi.ServiceKind
 import fr.messenfeur.designsystem.ServiceBadge
-import fr.messenfeur.designsystem.ServiceStyle
 
 /**
  * Instagram sign-in, the way Instagram's Android app does it. Each screen is a step the
  * service returns, drawn with native fields so password managers can fill them. The
  * password is encrypted for Instagram and never stored.
  */
+@Composable
+fun InstagramLoginScreen(app: MessenfeurApp, onDone: () -> Unit) = MetaLoginScreen(app, ServiceKind.INSTAGRAM, onDone)
+
+/** Messenger sign-in, the way Messenger's Android app does it, with a Facebook account. */
+@Composable
+fun MessengerLoginScreen(app: MessenfeurApp, onDone: () -> Unit) = MetaLoginScreen(app, ServiceKind.MESSENGER, onDone)
+
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-fun InstagramLoginScreen(app: MessenfeurApp, onDone: () -> Unit) {
-    val messages = LoginMessages(stringResource(R.string.login_error_network), stringResource(R.string.login_error_service))
-    val viewModel = viewModel { InstagramLoginViewModel(app.messenfeur, messages) }
+private fun MetaLoginScreen(app: MessenfeurApp, service: ServiceKind, onDone: () -> Unit) {
+    val messenger = service == ServiceKind.MESSENGER
+    val messages = LoginMessages(
+        stringResource(if (messenger) R.string.login_error_network_messenger else R.string.login_error_network),
+        stringResource(if (messenger) R.string.login_error_service_messenger else R.string.login_error_service),
+    )
+    val viewModel = viewModel(key = service.name) { InstagramLoginViewModel(app.messenfeur, messages, service) }
     val state by viewModel.state.collectAsStateWithLifecycle()
 
     LaunchedEffect(state.account) { if (state.account != null) onDone() }
@@ -82,7 +95,7 @@ fun InstagramLoginScreen(app: MessenfeurApp, onDone: () -> Unit) {
     BackHandler(onBack = leave)
 
     Scaffold(
-        topBar = { ScreenHeader(stringResource(R.string.login_instagram_title), leave) },
+        topBar = { ScreenHeader(stringResource(service.labelRes), leave) },
     ) { padding ->
         Column(
             verticalArrangement = Arrangement.spacedBy(16.dp),
@@ -105,9 +118,11 @@ fun InstagramLoginScreen(app: MessenfeurApp, onDone: () -> Unit) {
                         modifier = Modifier.fillMaxWidth(),
                     ) {
                         Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                            ServiceBadge(ServiceStyle.Instagram, size = 44.dp)
+                            ServiceBadge(service.style, size = 44.dp)
                             StepContent(
                                 step = current,
+                                credentials = stringResource(if (messenger) R.string.login_messenger_credentials else R.string.login_instagram_credentials),
+                                first = current.id == state.firstStep,
                                 values = state.values,
                                 busy = state.busy,
                                 onValue = viewModel::setValue,
@@ -127,7 +142,7 @@ fun InstagramLoginScreen(app: MessenfeurApp, onDone: () -> Unit) {
                 }
             }
             Text(
-                stringResource(R.string.login_instagram_privacy),
+                stringResource(if (messenger) R.string.login_messenger_privacy else R.string.login_instagram_privacy),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -139,6 +154,8 @@ fun InstagramLoginScreen(app: MessenfeurApp, onDone: () -> Unit) {
 @Composable
 private fun StepContent(
     step: LoginStepRecord,
+    credentials: String,
+    first: Boolean,
     values: Map<String, String>,
     busy: Boolean,
     onValue: (String, String) -> Unit,
@@ -147,7 +164,7 @@ private fun StepContent(
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
         val instructions = step.instructions.ifBlank {
-            if (step.id == "credentials") stringResource(R.string.login_instagram_credentials) else ""
+            if (first) credentials else ""
         }
         if (instructions.isNotBlank()) Text(instructions, style = MaterialTheme.typography.bodyLarge)
         when (step.kind) {

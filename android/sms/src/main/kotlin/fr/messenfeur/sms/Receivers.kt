@@ -58,6 +58,7 @@ class SmsStatusReceiver : BroadcastReceiver() {
     companion object {
         const val ACTION_SENT = "fr.messenfeur.sms.SENT"
         const val ACTION_DELIVERED = "fr.messenfeur.sms.DELIVERED"
+        const val ACTION_MMS_SENT = "fr.messenfeur.sms.MMS_SENT"
         const val EXTRA_MESSAGE_ID = "message_id"
         const val EXTRA_PROVIDER_ID = "provider_id"
     }

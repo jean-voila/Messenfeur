@@ -26,8 +26,27 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: core
+      - name: Protocol Buffers compiler
+        run: sudo apt-get update -q && sudo apt-get install -y -q protobuf-compiler
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: core/instagram-go/go.mod
+          cache-dependency-path: core/instagram-go/go.sum
       - run: cargo test --workspace
         working-directory: core
+
+  go:
+    name: Go library tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: core/instagram-go/go.mod
+          cache-dependency-path: core/instagram-go/go.sum
+      - run: go test ./...
+        working-directory: core/instagram-go
 
   android:
     name: Android build and lint
@@ -48,6 +67,12 @@ jobs:
       - name: Android SDK packages
         run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "platforms;android-37.2" "ndk;30.0.16248370" > /dev/null
       - run: cargo install cargo-ndk --locked
+      - name: Protocol Buffers compiler
+        run: sudo apt-get update -q && sudo apt-get install -y -q protobuf-compiler
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: core/instagram-go/go.mod
+          cache-dependency-path: core/instagram-go/go.sum
       - uses: gradle/actions/setup-gradle@v4
       - run: ./gradlew --no-daemon :app:assembleDebug :app:lintDebug :core:lintDebug :sms:lintDebug :designsystem:lintDebug
         working-directory: android
@@ -69,5 +94,9 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: core
-      - run: brew install xcodegen
+      - run: brew install xcodegen protobuf
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: core/instagram-go/go.mod
+          cache-dependency-path: core/instagram-go/go.sum
       - run: scripts/ios.sh simulator

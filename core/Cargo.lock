@@ -3052,11 +3052,13 @@ version = "0.1.0"
 name = "messenfeur-ffi"
 version = "0.1.0"
 dependencies = [
+ "base64 0.22.1",
  "messenfeur-instagram",
  "messenfeur-model",
  "messenfeur-signal",
  "messenfeur-store",
  "messenfeur-telegram",
+ "messenfeur-whatsapp",
  "serde",
  "serde_json",
  "tempfile",
@@ -3125,6 +3127,22 @@ dependencies = [
  "messenfeur-model",
  "serde_json",
  "thiserror 2.0.21",
+]
+
+[[package]]
+name = "messenfeur-whatsapp"
+version = "0.1.0"
+dependencies = [
+ "base64 0.22.1",
+ "hex",
+ "messenfeur-instagram",
+ "messenfeur-model",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "tempfile",
+ "thiserror 2.0.21",
+ "uuid",
 ]
 
 [[package]]

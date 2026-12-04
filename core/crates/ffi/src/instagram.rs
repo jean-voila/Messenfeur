@@ -1,12 +1,14 @@
-//! Instagram accounts: sign-in, the Go client of each account, and its events.
+//! Instagram and Messenger accounts: sign-in, the Go client of each account, and its events.
+//! Both of Meta's services go through the same Go library and publish the same events.
 //!
 //! Events arrive on Go's threads. They are queued and applied by one worker thread, in
 //! order, so the Go side is never blocked by the store and never called back while it
 //! publishes.
 
+use std::ops::Not;
 use crate::{AccountRecord, ConversationRef, CoreChange, CoreError, CoreResult, MessenfeurCore, now_ms};
 use messenfeur_instagram::{
-    AccountInfo, Event, GoClient, InstagramError, LoginProgress, LoginStep, Message as IgMessage, MessagePage, Person, Sent,
+    AccountInfo, Event, GoClient, InstagramError, LoginProgress, LoginStep, Message as IgMessage, MessagePage, Person, Platform, Sent,
     ThreadLookup,
     conversation_from_thread, message_from_instagram, outgoing_message_id,
 };
@@ -17,6 +19,7 @@ use messenfeur_model::{
 use messenfeur_store::{InsertOutcome, Store};
 use std::collections::HashMap;
 use std::sync::mpsc::{Receiver, Sender as ChannelSender, channel};
+use std::path::PathBuf;
 use std::sync::{Arc, Mutex, Weak};
 
 /// The account a client belongs to, known once its session is.
@@ -39,30 +42,39 @@ pub(crate) struct Instagram {
     pub(crate) pending_media: Mutex<HashMap<MessageId, Arc<PendingMedia>>>,
     /// Tray ids of stickers waiting to be sent, while the app runs.
     pub(crate) pending_stickers: Mutex<HashMap<MessageId, String>>,
-    login: Mutex<Option<(Arc<GoClient>, AccountSlot)>>,
+    /// Sign-ins in progress, one per platform.
+    login: Mutex<HashMap<&'static str, (Arc<GoClient>, AccountSlot)>>,
     events: ChannelSender<QueuedEvent>,
     locale: String,
+    /// Where Messenger keeps the stores of its encrypted chats, next to the database.
+    directory: PathBuf,
 }
 
 impl Instagram {
-    pub(crate) fn new(locale: String) -> (Instagram, Receiver<QueuedEvent>) {
+    pub(crate) fn new(locale: String, directory: PathBuf) -> (Instagram, Receiver<QueuedEvent>) {
         let (events, receiver) = channel();
         (
             Instagram {
                 clients: Mutex::default(),
                 pending_media: Mutex::default(),
                 pending_stickers: Mutex::default(),
-                login: Mutex::default(), events, locale },
+                login: Mutex::default(),
+                events,
+                locale,
+                directory,
+            },
             receiver,
         )
     }
 
-    fn new_client(&self, session: Option<&serde_json::Value>, slot: AccountSlot) -> Arc<GoClient> {
+    fn new_client(&self, session: Option<&serde_json::Value>, platform: Platform, slot: AccountSlot) -> Arc<GoClient> {
         let events = self.events.clone();
         let handler_slot = Arc::clone(&slot);
-        Arc::new(GoClient::new(
+        Arc::new(GoClient::for_platform(
             session,
             &self.locale,
+            platform,
+            &self.directory.to_string_lossy(),
             Arc::new(move |json: &str| {
                 let _ = events.send(QueuedEvent { slot: Arc::clone(&handler_slot), json: json.to_owned() });
             }),
@@ -82,10 +94,13 @@ fn participant_of(contact: &ContactRecord) -> messenfeur_model::Participant {
     messenfeur_model::Participant {
         remote_id: contact.id.clone(),
         display_name: Some(contact.name.clone()).filter(|name| !name.is_empty()).or_else(|| Some(contact.username.clone())),
-        handle: Some(format!("@{}", contact.username)),
+        handle: Some(format!("@{}", contact.username)).filter(|_| !contact.username.is_empty()),
         avatar_ref: contact.avatar_url.clone(),
     }
 }
+
+/// Media of Messenger's encrypted chats, which the Go client downloads and decrypts.
+pub(crate) const MESSENGER_MEDIA_PREFIX: &str = "messenger-media:";
 
 /// Why a media message cannot be retried: its bytes only lived while the app ran.
 const MEDIA_GONE: &str = "Send this media again: Messenfeur no longer has it";
@@ -225,13 +240,26 @@ impl From<Person> for ContactRecord {
     }
 }
 
-fn account_for(info: &AccountInfo) -> Account {
-    let id = AccountId::new(Service::Instagram, info.fbid.clone());
+fn service_of(platform: Platform) -> Service {
+    match platform {
+        Platform::Instagram => Service::Instagram,
+        Platform::Messenger => Service::Messenger,
+    }
+}
+
+fn platform_of(service: Service) -> Platform {
+    if service == Service::Messenger { Platform::Messenger } else { Platform::Instagram }
+}
+
+fn account_for(info: &AccountInfo, platform: Platform) -> Account {
+    let service = service_of(platform);
+    let id = AccountId::new(service, info.fbid.clone());
     Account {
-        service: Service::Instagram,
+        service,
         display_name: Some(info.name.clone())
             .filter(|name| !name.is_empty())
-            .unwrap_or_else(|| format!("@{}", info.username)),
+            .or_else(|| Some(format!("@{}", info.username)).filter(|_| !info.username.is_empty()))
+            .unwrap_or_else(|| "Messenger".to_owned()),
         handle: Some(format!("@{}", info.username)).filter(|_| !info.username.is_empty()),
         state: AccountState::Active,
         id,
@@ -244,48 +272,32 @@ impl MessenfeurCore {
     /// send the fields of each step the service returns (an empty map keeps waiting on a
     /// display step). Blocks on the network: call it off the main thread.
     pub fn instagram_login(&self, input: HashMap<String, String>) -> CoreResult<LoginProgressRecord> {
-        let (client, slot) = {
-            let mut login = lock(&self.instagram.login);
-            login
-                .get_or_insert_with(|| {
-                    let slot: AccountSlot = Arc::default();
-                    (self.instagram.new_client(None, Arc::clone(&slot)), slot)
-                })
-                .clone()
-        };
-        // The client stays after a failure: retries come from the same app installation,
-        // as they would from the official app.
-        let progress: LoginProgress = client.call("login.submit", &serde_json::json!(input)).map_err(instagram_error)?;
-        if let Some(step) = progress.step {
-            return Ok(LoginProgressRecord::Step { step: step.into() });
-        }
-        let Some(info) = progress.complete else {
-            return Err(CoreError::Service { detail: "Instagram returned no sign-in result".into() });
-        };
-        let account = account_for(&info);
-        self.store().upsert_account(&account, now_ms())?;
-        *lock(&slot) = Some(account.id.clone());
-        lock(&self.instagram.clients).insert(account.id.clone(), client);
-        *lock(&self.instagram.login) = None;
-        self.notify(&[CoreChange::Accounts, CoreChange::Inbox]);
-        Ok(LoginProgressRecord::Complete { account: account.into() })
+        self.meta_login(Platform::Instagram, input)
     }
 
     /// Abandons the sign-in in progress.
     pub fn instagram_login_cancel(&self) {
-        let client = lock(&self.instagram.login).as_ref().map(|(client, _)| Arc::clone(client));
-        if let Some(client) = client {
-            let _ = client.call::<serde_json::Value>("login.cancel", &serde_json::json!({}));
-        }
+        self.meta_login_cancel(Platform::Instagram);
     }
 
-    /// Opens the stored Instagram sessions and starts receiving messages. Returns at once;
+    /// Advances the Messenger sign-in, as `instagram_login` does for Instagram: Meta's own
+    /// screens, field by field. Blocks on the network.
+    pub fn messenger_login(&self, input: HashMap<String, String>) -> CoreResult<LoginProgressRecord> {
+        self.meta_login(Platform::Messenger, input)
+    }
+
+    /// Abandons the Messenger sign-in in progress.
+    pub fn messenger_login_cancel(&self) {
+        self.meta_login_cancel(Platform::Messenger);
+    }
+
+    /// Opens the stored Instagram and Messenger sessions and starts receiving messages. Returns at once;
     /// the inbox arrives through change notifications.
     pub fn connect_instagram(&self) -> CoreResult<()> {
         let accounts = self.store().accounts()?;
         // An account that needs the person (an ended session, a check) is not retried on its
         // own: each attempt would be one more request Instagram refuses.
-        for account in accounts.into_iter().filter(|account| account.service == Service::Instagram && account.state == AccountState::Active) {
+        for account in accounts.into_iter().filter(|account| account.service.is_meta() && account.state == AccountState::Active) {
             if self.instagram.client(&account.id).is_some() {
                 continue;
             }
@@ -294,7 +306,7 @@ impl MessenfeurCore {
             let known = self.store().latest_service_message_times(&account.id)?;
             let Ok(session) = serde_json::from_slice::<serde_json::Value>(&secret) else { continue };
             let slot: AccountSlot = Arc::new(Mutex::new(Some(account.id.clone())));
-            let client = self.instagram.new_client(Some(&session), slot);
+            let client = self.instagram.new_client(Some(&session), platform_of(account.service), slot);
             lock(&self.instagram.clients).insert(account.id.clone(), Arc::clone(&client));
             let core = self.weak();
             let id = account.id.clone();
@@ -315,6 +327,7 @@ impl MessenfeurCore {
         for client in self.signal.all_clients() {
             client.reconnect();
         }
+        self.whatsapp.reconnect();
         let clients: Vec<_> = lock(&self.instagram.clients).values().cloned().collect();
         for client in clients {
             std::thread::spawn(move || {
@@ -325,13 +338,13 @@ impl MessenfeurCore {
 
     /// Whether some account needs a permanent connection (no push channel reaches the app).
     pub fn needs_connection(&self) -> bool {
-        !lock(&self.instagram.clients).is_empty() || self.signal.has_clients() || self.telegram.has_sessions()
+        !lock(&self.instagram.clients).is_empty() || self.signal.has_clients() || self.telegram.has_sessions() || self.whatsapp.has_sessions()
     }
 
     /// Signs out of a service account and deletes everything Messenfeur kept for it.
     pub fn sign_out(&self, account_id: String) -> CoreResult<()> {
         let id = AccountId::parse(&account_id).ok_or_else(|| CoreError::InvalidArgument { detail: account_id.clone() })?;
-        if id.service() == Service::Instagram {
+        if id.service().is_meta() {
             if let Some(client) = lock(&self.instagram.clients).remove(&id) {
                 let _ = client.call::<serde_json::Value>("logout", &serde_json::json!({}));
             }
@@ -341,6 +354,9 @@ impl MessenfeurCore {
         }
         if id.service() == Service::Telegram {
             self.sign_out_telegram(&id);
+        }
+        if id.service() == Service::WhatsApp {
+            self.sign_out_whatsapp(&id);
         }
         self.store().remove_account(&id)?;
         self.notify(&[CoreChange::Accounts, CoreChange::Inbox]);
@@ -401,6 +417,20 @@ impl MessenfeurCore {
     /// Sets the account's reaction to a message, or removes it with `None`. Shown at once,
     /// undone if the service refuses. Blocks on the network.
     pub fn react(&self, message_id: String, emoji: Option<String>) -> CoreResult<()> {
+        if let Some(message) = self.service_message(&message_id, Service::WhatsApp)? {
+            let account = message.conversation.account.clone();
+            let remote_id = message.remote_id.clone().unwrap_or_default();
+            let previous = message.reactions.iter().find(|reaction| reaction.sender == Sender::Me).map(|r| r.emoji.clone());
+            let reference: ConversationRef = (&message.conversation).into();
+            self.store().set_reaction(&account, &remote_id, &Sender::Me, emoji.as_deref())?;
+            self.notify(&[CoreChange::Conversation { reference: reference.clone() }]);
+            if let Err(error) = self.whatsapp_react(&message, emoji.as_deref()) {
+                self.store().set_reaction(&account, &remote_id, &Sender::Me, previous.as_deref())?;
+                self.notify(&[CoreChange::Conversation { reference }]);
+                return Err(error);
+            }
+            return Ok(());
+        }
         if let Some(message) = self.service_message(&message_id, Service::Telegram)? {
             let (session, chat, id) = self.telegram_message(&message)?;
             let account = message.conversation.account.clone();
@@ -458,12 +488,19 @@ impl MessenfeurCore {
         Ok(())
     }
 
-    /// Removes one of the account's messages for everyone. Blocks on the network.
+    /// Removes a message for everyone: the account's own, or, where the service lets group
+    /// admins do it (Telegram, WhatsApp), someone else's. Blocks on the network.
     pub fn unsend(&self, message_id: String) -> CoreResult<()> {
-        if let Some(message) = self.service_message(&message_id, Service::Telegram)? {
-            if message.sender != Sender::Me {
+        if let Some(message) = self.service_message(&message_id, Service::WhatsApp)? {
+            if message.sender != Sender::Me && message.conversation.remote_id.ends_with("@g.us").not() {
                 return Err(CoreError::InvalidArgument { detail: "only your own messages can be removed for everyone".into() });
             }
+            self.whatsapp_revoke(&message)?;
+            self.store().delete_message(&message.id)?;
+            self.notify(&[CoreChange::Inbox, CoreChange::Conversation { reference: (&message.conversation).into() }]);
+            return Ok(());
+        }
+        if let Some(message) = self.service_message(&message_id, Service::Telegram)? {
             let (session, chat, id) = self.telegram_message(&message)?;
             session.client_delete(chat, id).map_err(crate::telegram::telegram_error)?;
             self.store().delete_message(&message.id)?;
@@ -495,6 +532,16 @@ impl MessenfeurCore {
     pub fn edit_message(&self, message_id: String, text: String) -> CoreResult<()> {
         if text.trim().is_empty() {
             return Err(CoreError::InvalidArgument { detail: "empty message".into() });
+        }
+        if let Some(message) = self.service_message(&message_id, Service::WhatsApp)? {
+            if message.sender != Sender::Me || !matches!(message.body, MessageBody::Text { .. }) {
+                return Err(CoreError::InvalidArgument { detail: "only your own texts can be edited".into() });
+            }
+            self.whatsapp_edit(&message, &text)?;
+            let remote_id = message.remote_id.clone().unwrap_or_default();
+            self.store().edit_text(&message.conversation.account, &remote_id, &text)?;
+            self.notify(&[CoreChange::Inbox, CoreChange::Conversation { reference: (&message.conversation).into() }]);
+            return Ok(());
         }
         if let Some(message) = self.service_message(&message_id, Service::Telegram)? {
             if message.sender != Sender::Me || !matches!(message.body, MessageBody::Text { .. }) {
@@ -572,7 +619,7 @@ impl MessenfeurCore {
     /// of the account. Blocks on the network.
     pub fn set_muted(&self, reference: ConversationRef, muted: bool) -> CoreResult<()> {
         let key = crate::conversation_key(&reference)?;
-        if key.service() == Service::Instagram {
+        if key.service().is_meta() {
             self.instagram_client(&reference.account_id)?
                 .call::<serde_json::Value>("thread.mute", &serde_json::json!({ "thread": key.remote_id, "muted": muted }))
                 .map_err(instagram_error)?;
@@ -581,6 +628,9 @@ impl MessenfeurCore {
             let session = self.telegram_session(&reference.account_id)?;
             let chat: i64 = key.remote_id.parse().map_err(|_| CoreError::InvalidArgument { detail: key.remote_id.clone() })?;
             session.client_mute(chat, muted).map_err(crate::telegram::telegram_error)?;
+        }
+        if key.service() == Service::WhatsApp {
+            self.whatsapp_call(&reference.account_id, "chat.mute", serde_json::json!({ "chat": key.remote_id, "value": muted }))?;
         }
         let store = self.store();
         if let Some(conversation) = store.conversation(&key)? {
@@ -594,6 +644,12 @@ impl MessenfeurCore {
     /// Leaves an Instagram group; it disappears from Messenfeur. Blocks on the network.
     pub fn leave_group(&self, reference: ConversationRef) -> CoreResult<()> {
         let key = crate::conversation_key(&reference)?;
+        if matches!(key.service(), Service::WhatsApp | Service::Telegram) {
+            self.edit_group(reference, crate::GroupChangeRecord::Leave)?;
+            self.store().delete_conversation(&key)?;
+            self.notify(&[CoreChange::Inbox]);
+            return Ok(());
+        }
         if key.service() == Service::Signal {
             self.signal_client(&reference.account_id)?
                 .edit_group(key.remote_id.clone(), messenfeur_signal::GroupChange::Leave)
@@ -613,9 +669,9 @@ impl MessenfeurCore {
     /// Adds people found by search to an Instagram group. Blocks on the network.
     pub fn add_to_group(&self, reference: ConversationRef, contacts: Vec<ContactRecord>) -> CoreResult<()> {
         let key = crate::conversation_key(&reference)?;
-        if key.service() == Service::Signal {
+        if matches!(key.service(), Service::Signal | Service::WhatsApp | Service::Telegram) {
             let people = contacts.into_iter().map(|contact| contact.id).collect();
-            return self.signal_edit_group(reference, crate::GroupChangeRecord::Add { people });
+            return self.edit_group(reference, crate::GroupChangeRecord::Add { people });
         }
         let people: Vec<&str> = contacts.iter().map(|contact| contact.profile_id.as_str()).collect();
         self.instagram_client(&reference.account_id)?
@@ -627,8 +683,8 @@ impl MessenfeurCore {
     /// Takes someone out of an Instagram group. Blocks on the network.
     pub fn remove_from_group(&self, reference: ConversationRef, participant_remote_id: String) -> CoreResult<()> {
         let key = crate::conversation_key(&reference)?;
-        if key.service() == Service::Signal {
-            return self.signal_edit_group(reference, crate::GroupChangeRecord::Remove { person: participant_remote_id });
+        if matches!(key.service(), Service::Signal | Service::WhatsApp | Service::Telegram) {
+            return self.edit_group(reference, crate::GroupChangeRecord::Remove { person: participant_remote_id });
         }
         self.instagram_client(&reference.account_id)?
             .call::<serde_json::Value>("group.remove", &serde_json::json!({ "thread": key.remote_id, "person": participant_remote_id }))
@@ -638,6 +694,13 @@ impl MessenfeurCore {
 
     /// Blocks or unblocks someone on Instagram. Blocks on the network.
     pub fn set_blocked(&self, account_id: String, participant_remote_id: String, blocked: bool) -> CoreResult<()> {
+        if AccountId::parse(&account_id).is_some_and(|id| id.service() == Service::WhatsApp) {
+            self.whatsapp_call(&account_id, "block", serde_json::json!({ "person": participant_remote_id, "blocked": blocked }))?;
+            return Ok(());
+        }
+        if AccountId::parse(&account_id).is_some_and(|id| id.service() == Service::Telegram) {
+            return self.telegram_block(&account_id, &participant_remote_id, blocked);
+        }
         if AccountId::parse(&account_id).is_some_and(|id| id.service() == Service::Signal) {
             return self
                 .signal_client(&account_id)?
@@ -711,8 +774,8 @@ impl MessenfeurCore {
     /// Renames a group. Blocks on the network.
     pub fn rename_group(&self, reference: ConversationRef, title: String) -> CoreResult<()> {
         let key = crate::conversation_key(&reference)?;
-        if key.service() == Service::Signal {
-            self.signal_edit_group(reference.clone(), crate::GroupChangeRecord::Title { title: title.clone() })?;
+        if matches!(key.service(), Service::Signal | Service::WhatsApp | Service::Telegram) {
+            self.edit_group(reference.clone(), crate::GroupChangeRecord::Title { title: title.clone() })?;
             self.store().set_title(&key, Some(title.trim()).filter(|title| !title.is_empty()))?;
             self.notify(&[CoreChange::Inbox, CoreChange::Conversation { reference }]);
             return Ok(());
@@ -735,7 +798,7 @@ impl MessenfeurCore {
             self.notify(&[CoreChange::Conversation { reference }]);
             return Ok(inserted);
         }
-        if key.service() != Service::Instagram {
+        if !key.service().is_meta() {
             return Ok(0);
         }
         let client = self.instagram.client(&key.account).ok_or_else(|| CoreError::Network { detail: "not connected".into() })?;
@@ -750,6 +813,69 @@ impl MessenfeurCore {
 }
 
 impl MessenfeurCore {
+    fn meta_login(&self, platform: Platform, input: HashMap<String, String>) -> CoreResult<LoginProgressRecord> {
+        let (client, slot) = {
+            let mut login = lock(&self.instagram.login);
+            login
+                .entry(platform.code())
+                .or_insert_with(|| {
+                    let slot: AccountSlot = Arc::default();
+                    (self.instagram.new_client(None, platform, Arc::clone(&slot)), slot)
+                })
+                .clone()
+        };
+        // The client stays after a failure: retries come from the same app installation,
+        // as they would from the official app.
+        let progress: LoginProgress = client.call("login.submit", &serde_json::json!(input)).map_err(instagram_error)?;
+        if let Some(step) = progress.step {
+            return Ok(LoginProgressRecord::Step { step: step.into() });
+        }
+        let Some(info) = progress.complete else {
+            return Err(CoreError::Service { detail: "The service returned no sign-in result".into() });
+        };
+        let account = account_for(&info, platform);
+        self.store().upsert_account(&account, now_ms())?;
+        *lock(&slot) = Some(account.id.clone());
+        lock(&self.instagram.clients).insert(account.id.clone(), client);
+        lock(&self.instagram.login).remove(platform.code());
+        self.notify(&[CoreChange::Accounts, CoreChange::Inbox]);
+        Ok(LoginProgressRecord::Complete { account: account.into() })
+    }
+
+    fn meta_login_cancel(&self, platform: Platform) {
+        let client = lock(&self.instagram.login).get(platform.code()).map(|(client, _)| Arc::clone(client));
+        if let Some(client) = client {
+            let _ = client.call::<serde_json::Value>("login.cancel", &serde_json::json!({}));
+        }
+    }
+
+    /// The bytes of a Messenger encrypted-chat media: any connected Messenger client can
+    /// fetch it, since the reference carries its key.
+    pub(crate) fn messenger_load_media(&self, reference: &str) -> CoreResult<Vec<u8>> {
+        use base64::Engine;
+        #[derive(serde::Deserialize)]
+        struct Downloaded {
+            data: String,
+        }
+        let clients: Vec<_> = lock(&self.instagram.clients)
+            .iter()
+            .filter(|(id, _)| id.service() == Service::Messenger)
+            .map(|(_, client)| Arc::clone(client))
+            .collect();
+        let mut last = CoreError::Network { detail: "Messenger is not connected".into() };
+        for client in clients {
+            match client.call::<Downloaded>("media.download", &serde_json::json!({ "ref": reference })) {
+                Ok(downloaded) => {
+                    return base64::engine::general_purpose::STANDARD
+                        .decode(downloaded.data)
+                        .map_err(|error| CoreError::Service { detail: error.to_string() });
+                }
+                Err(error) => last = instagram_error(error),
+            }
+        }
+        Err(last)
+    }
+
     fn page_instagram_folders(&self, method: &str) -> CoreResult<bool> {
         let clients: Vec<_> = lock(&self.instagram.clients).values().cloned().collect();
         let mut more = false;
@@ -795,7 +921,7 @@ impl MessenfeurCore {
             .store()
             .message(&MessageId(message_id.to_owned()))?
             .ok_or_else(|| CoreError::NotFound { detail: format!("message {message_id}") })?;
-        if message.conversation.service() != Service::Instagram {
+        if !message.conversation.service().is_meta() {
             return Err(CoreError::InvalidArgument { detail: "this service does not allow it".into() });
         }
         let remote_id = message
@@ -945,6 +1071,19 @@ impl MessenfeurCore {
                 core.instagram_failed(&account, error);
             }
             core.notify(&[CoreChange::Inbox, CoreChange::Conversation { reference: (&message.conversation).into() }]);
+        });
+    }
+
+    /// Tells the thread the account is typing, or stopped. Instagram's client drops it when its
+    /// request budget has no slot free at once.
+    pub(crate) fn instagram_typing(&self, key: &ConversationKey, typing: bool) {
+        let Some(client) = self.instagram.client(&key.account) else { return };
+        if matches!(self.store().conversation(key), Ok(Some(conversation)) if conversation.request) {
+            return;
+        }
+        let thread = key.remote_id.clone();
+        std::thread::spawn(move || {
+            let _ = client.call::<serde_json::Value>("typing", &serde_json::json!({ "thread": thread, "typing": typing }));
         });
     }
 
@@ -1116,6 +1255,10 @@ impl MessenfeurCore {
                     self.store().set_title(&key(&thread), Some(&title).filter(|title| !title.is_empty()).map(String::as_str))?;
                     vec![CoreChange::Inbox]
                 }
+                Event::Typing { thread, sender, active } => {
+                    vec![CoreChange::Typing { reference: (&key(&thread)).into(), participant: sender, active }]
+                }
+                Event::ThreadTheme { thread, theme } => self.apply_shared_theme(&key(&thread), &theme)?,
                 Event::ThreadDeleted { thread } => {
                     self.store().delete_conversation(&key(&thread))?;
                     vec![CoreChange::Inbox]
@@ -1154,7 +1297,7 @@ impl MessenfeurCore {
             username: session.get("username").and_then(|v| v.as_str()).unwrap_or_default().to_owned(),
             name: session.get("name").and_then(|v| v.as_str()).unwrap_or_default().to_owned(),
         };
-        let account = account_for(&info);
+        let account = account_for(&info, Platform::of_session(session));
         let store = self.store();
         let existing = store.account(&account.id).ok().flatten();
         if existing.as_ref().map(|existing| (&existing.display_name, &existing.handle, &existing.state))
@@ -1170,10 +1313,9 @@ impl MessenfeurCore {
         }
         // A sign-in in progress that just completed becomes the account's client.
         let mut login = lock(&self.instagram.login);
-        if login.as_ref().is_some_and(|(_, login_slot)| Arc::ptr_eq(login_slot, slot)) {
-            if let Some((client, _)) = login.take() {
-                lock(&self.instagram.clients).insert(account.id.clone(), client);
-            }
+        let platform = login.iter().find(|(_, (_, login_slot))| Arc::ptr_eq(login_slot, slot)).map(|(platform, _)| *platform);
+        if let Some((client, _)) = platform.and_then(|platform| login.remove(platform)) {
+            lock(&self.instagram.clients).insert(account.id.clone(), client);
         }
     }
 }

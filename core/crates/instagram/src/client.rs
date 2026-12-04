@@ -57,6 +57,31 @@ impl InstagramError {
     }
 }
 
+/// Which of Meta's services a client talks to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Platform {
+    Instagram,
+    Messenger,
+}
+
+impl Platform {
+    pub fn code(self) -> &'static str {
+        match self {
+            Platform::Instagram => "instagram",
+            Platform::Messenger => "messenger",
+        }
+    }
+
+    /// The platform a saved session belongs to.
+    pub fn of_session(session: &serde_json::Value) -> Platform {
+        if session.get("platform").and_then(|value| value.as_str()) == Some("messenger") {
+            Platform::Messenger
+        } else {
+            Platform::Instagram
+        }
+    }
+}
+
 /// Receives the client's events as JSON, from Go's threads.
 pub type EventHandler = dyn Fn(&str) + Send + Sync;
 
@@ -86,7 +111,25 @@ extern "C" fn on_event(context: usize, json: *const c_char) {
 impl GoClient {
     /// `session` is what a previous `session` event published, or `None` before sign-in.
     pub fn new(session: Option<&serde_json::Value>, locale: &str, handler: Arc<EventHandler>) -> GoClient {
-        let config = serde_json::json!({ "session": session, "locale": locale }).to_string();
+        Self::for_platform(session, locale, Platform::Instagram, "", handler)
+    }
+
+    /// A client of one of Meta's services. `directory` is where Messenger keeps the store of
+    /// its encrypted chats.
+    pub fn for_platform(
+        session: Option<&serde_json::Value>,
+        locale: &str,
+        platform: Platform,
+        directory: &str,
+        handler: Arc<EventHandler>,
+    ) -> GoClient {
+        let config = serde_json::json!({
+            "session": session,
+            "locale": locale,
+            "platform": platform.code(),
+            "directory": directory,
+        })
+        .to_string();
         let config = CString::new(config).expect("JSON has no NUL byte");
         let handler = Box::into_raw(Box::new(handler)) as *const Arc<EventHandler>;
         let handle = unsafe { mf_ig_client_new(config.as_ptr(), on_event, handler as usize) };

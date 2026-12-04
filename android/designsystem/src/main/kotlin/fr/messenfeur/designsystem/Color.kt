@@ -22,8 +22,10 @@ object Nuit {
 }
 
 val NuitDark: ColorScheme = darkColorScheme(
-    primary = Color(0xFF7C86F2),
-    onPrimary = Color(0xFF070948),
+    // Light periwinkle with dark navy on it (Material's tone 80 and 20): selected controls and
+    // filled buttons stay crisp on graphite.
+    primary = Color(0xFFBCC2FF),
+    onPrimary = Color(0xFF0E1477),
     primaryContainer = Color(0xFF2125AE),
     onPrimaryContainer = Color(0xFFE3E5FF),
     inversePrimary = Color(0xFF2A2DC0),
@@ -45,7 +47,7 @@ val NuitDark: ColorScheme = darkColorScheme(
     onSurface = Color(0xFFE5E4EA),
     surfaceVariant = Color(0xFF45464F),
     onSurfaceVariant = Color(0xFFC6C5D0),
-    surfaceTint = Color(0xFF7C86F2),
+    surfaceTint = Color(0xFFBCC2FF),
     inverseSurface = Color(0xFFE5E4EA),
     inverseOnSurface = Color(0xFF2F3036),
     outline = Color(0xFF90909A),

@@ -5,8 +5,10 @@ extension ServiceKind {
     var name: LocalizedStringResource {
         switch self {
         case .instagram: "Instagram"
+        case .messenger: "Messenger"
         case .signal: "Signal"
         case .telegram: "Telegram"
+        case .whatsApp: "WhatsApp"
         case .sms: "SMS"
         }
     }
@@ -14,8 +16,10 @@ extension ServiceKind {
     var color: Color {
         switch self {
         case .instagram: Color("ServiceInstagram")
+        case .messenger: Color(red: 0x00 / 255, green: 0x84 / 255, blue: 0xFF / 255)
         case .signal: Color("ServiceSignal")
         case .telegram: Color(red: 0x2A / 255, green: 0xAB / 255, blue: 0xEE / 255)
+        case .whatsApp: Color(red: 0x1D / 255, green: 0xAA / 255, blue: 0x61 / 255)
         case .sms: Color("ServiceSms")
         }
     }
@@ -23,8 +27,10 @@ extension ServiceKind {
     var glyph: Image {
         switch self {
         case .instagram: Image("ServiceGlyphInstagram")
+        case .messenger: Image(systemName: "bolt.horizontal.circle.fill")
         case .signal: Image("ServiceGlyphSignal")
         case .telegram: Image(systemName: "paperplane.fill")
+        case .whatsApp: Image(systemName: "phone.bubble.fill")
         case .sms: Image(systemName: "message.fill")
         }
     }
@@ -34,8 +40,10 @@ extension ConversationRef {
     var service: ServiceKind? {
         switch accountId.split(separator: ":", maxSplits: 1).first {
         case "instagram": .instagram
+        case "messenger": .messenger
         case "signal": .signal
         case "telegram": .telegram
+        case "whatsapp": .whatsApp
         case "sms": .sms
         default: nil
         }

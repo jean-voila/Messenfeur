@@ -28,7 +28,11 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.runtime.staticCompositionLocalOf
 import coil3.compose.AsyncImage
+
+/** Whether profile pictures are shown; when not, avatars keep their initials. */
+val LocalShowProfilePhotos = staticCompositionLocalOf { true }
 
 /** Small round mark naming a service, drawn on avatars and next to conversation titles. */
 @Composable
@@ -45,6 +49,13 @@ fun ServiceBadge(service: ServiceStyle, modifier: Modifier = Modifier, size: Dp 
         val glyphModifier = Modifier.size(size * 0.58f)
         when (val glyph = service.glyph) {
             null -> Icon(Icons.Rounded.Sms, contentDescription = null, tint = colors.onBadge, modifier = glyphModifier)
+            // A blue bubble on white; its zigzag is cut out and shows the white below.
+            else if service == ServiceStyle.Messenger -> Icon(
+                painterResource(glyph),
+                contentDescription = null,
+                tint = colors.messengerGlyph,
+                modifier = Modifier.size(size * 0.74f),
+            )
             else -> Icon(painterResource(glyph), contentDescription = null, tint = colors.onBadge, modifier = glyphModifier)
         }
     }
@@ -92,7 +103,7 @@ fun ConversationAvatar(
                     fontSize = (size.value * 0.38f).sp,
                 )
             }
-            if (imageUrl != null) {
+            if (imageUrl != null && LocalShowProfilePhotos.current) {
                 AsyncImage(
                     model = imageUrl,
                     contentDescription = null,

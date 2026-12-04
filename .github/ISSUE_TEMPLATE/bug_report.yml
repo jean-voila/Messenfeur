@@ -1,0 +1,56 @@
+name: Bug report
+description: Something does not work as it should.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Never paste real account data: no usernames, phone numbers, tokens, codes or message contents.
+        Report security issues privately (see SECURITY.md), not here.
+  - type: dropdown
+    id: service
+    attributes:
+      label: Service
+      multiple: true
+      options: [Instagram, Messenger, Signal, Telegram, WhatsApp, SMS/MMS, All or none]
+    validations:
+      required: true
+  - type: dropdown
+    id: platform
+    attributes:
+      label: Platform
+      options: [Android, iOS]
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version or commit
+      placeholder: Settings › About, or a commit hash
+    validations:
+      required: true
+  - type: input
+    id: device
+    attributes:
+      label: Device and OS version
+      placeholder: Pixel 9, Android 17
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Open …
+        2. Tap …
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected and actual behavior
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs or screenshots
+      description: Remove names, numbers and message contents first. Screenshots of the demo build are best.

@@ -26,7 +26,7 @@
     <string name="setup_instagram_body">Vos messages privés, dans la même boîte.</string>
 
     <string name="conversation_back">Retour</string>
-    <string name="conversation_message_hint">Message %1$s</string>
+    <string name="conversation_message_hint">Message</string>
     <string name="conversation_send">Envoyer</string>
     <string name="conversation_today">Aujourd’hui</string>
     <string name="conversation_yesterday">Hier</string>
@@ -84,7 +84,7 @@
     <string name="conversation_camera_unavailable">Appareil photo indisponible.</string>
     <string name="conversation_camera_needed">Autorisez l’appareil photo pour prendre des photos.</string>
     <string name="conversation_gallery">Photos et vidéos</string>
-    <string name="conversation_gallery_send">Envoyer (%1$d)</string>
+    <string name="conversation_gallery_send">Ajouter (%1$d)</string>
     <string name="conversation_pin">Épingler</string>
     <string name="conversation_unpin">Désépingler</string>
     <string name="conversation_mute">Mettre en sourdine</string>
@@ -431,4 +431,191 @@
     </plurals>
     <string name="history_skipped">Lié sans l’historique des messages</string>
     <string name="history_failed">L’historique des messages n’a pas pu être transféré</string>
+    <!-- Conversation events: actor form, the account's own, and the short form for previews. -->
+    <string name="event_joined_service" formatted="true">%1$s a rejoint %2$s</string>
+    <string name="event_joined_service_you" formatted="true">Vous avez rejoint %2$s</string>
+    <string name="event_joined_service_short" formatted="true">A rejoint %2$s</string>
+    <string name="event_group_created" formatted="true">%1$s a créé le groupe</string>
+    <string name="event_group_created_you" formatted="true">Vous avez créé le groupe</string>
+    <string name="event_group_created_short" formatted="true">Groupe créé</string>
+    <string name="event_group_created_titled" formatted="true">%1$s a créé le groupe « %2$s »</string>
+    <string name="event_group_created_titled_you" formatted="true">Vous avez créé le groupe « %2$s »</string>
+    <string name="event_group_created_titled_short" formatted="true">Groupe « %2$s » créé</string>
+    <string name="event_members_added" formatted="true">%1$s a ajouté %2$s</string>
+    <string name="event_members_added_you" formatted="true">Vous avez ajouté %2$s</string>
+    <string name="event_members_added_short" formatted="true">Ajout : %2$s</string>
+    <string name="event_member_joined" formatted="true">%1$s a rejoint le groupe</string>
+    <string name="event_member_joined_you" formatted="true">Vous avez rejoint le groupe</string>
+    <string name="event_member_joined_short" formatted="true">Nouveau membre</string>
+    <string name="event_member_left" formatted="true">%1$s a quitté le groupe</string>
+    <string name="event_member_left_you" formatted="true">Vous avez quitté le groupe</string>
+    <string name="event_member_left_short" formatted="true">Un membre est parti</string>
+    <string name="event_member_removed" formatted="true">%1$s a retiré %2$s</string>
+    <string name="event_member_removed_you" formatted="true">Vous avez retiré %2$s</string>
+    <string name="event_member_removed_short" formatted="true">Retrait : %2$s</string>
+    <string name="event_title_changed" formatted="true">%1$s a renommé le groupe « %2$s »</string>
+    <string name="event_title_changed_you" formatted="true">Vous avez renommé le groupe « %2$s »</string>
+    <string name="event_title_changed_short" formatted="true">Groupe renommé « %2$s »</string>
+    <string name="event_photo_changed" formatted="true">%1$s a changé la photo du groupe</string>
+    <string name="event_photo_changed_you" formatted="true">Vous avez changé la photo du groupe</string>
+    <string name="event_photo_changed_short" formatted="true">Photo du groupe changée</string>
+    <string name="event_photo_removed" formatted="true">%1$s a retiré la photo du groupe</string>
+    <string name="event_photo_removed_you" formatted="true">Vous avez retiré la photo du groupe</string>
+    <string name="event_photo_removed_short" formatted="true">Photo du groupe retirée</string>
+    <string name="event_description_changed" formatted="true">%1$s a modifié la description</string>
+    <string name="event_description_changed_you" formatted="true">Vous avez modifié la description</string>
+    <string name="event_description_changed_short" formatted="true">Description modifiée</string>
+    <string name="event_message_pinned" formatted="true">%1$s a épinglé un message</string>
+    <string name="event_message_pinned_you" formatted="true">Vous avez épinglé un message</string>
+    <string name="event_message_pinned_short" formatted="true">Message épinglé</string>
+    <string name="event_screenshot_taken" formatted="true">%1$s a fait une capture d’écran</string>
+    <string name="event_screenshot_taken_you" formatted="true">Vous avez fait une capture d’écran</string>
+    <string name="event_screenshot_taken_short" formatted="true">Capture d’écran</string>
+    <string name="event_timer_on" formatted="true">%1$s a réglé les messages éphémères sur %2$s</string>
+    <string name="event_timer_on_you" formatted="true">Vous avez réglé les messages éphémères sur %2$s</string>
+    <string name="event_timer_on_short" formatted="true">Messages éphémères : %2$s</string>
+    <string name="event_timer_off" formatted="true">%1$s a désactivé les messages éphémères</string>
+    <string name="event_timer_off_you" formatted="true">Vous avez désactivé les messages éphémères</string>
+    <string name="event_timer_off_short" formatted="true">Messages éphémères désactivés</string>
+    <string name="event_group_call_started" formatted="true">%1$s a lancé un appel de groupe</string>
+    <string name="event_group_call_started_you" formatted="true">Vous avez lancé un appel de groupe</string>
+    <string name="event_group_call_started_short" formatted="true">Appel de groupe lancé</string>
+    <string name="event_group_call_ended" formatted="true">Appel de groupe terminé</string>
+    <string name="event_group_call_ended_you" formatted="true">Appel de groupe terminé</string>
+    <string name="event_group_call_ended_short" formatted="true">Appel de groupe terminé</string>
+    <string name="event_admins_added" formatted="true">%1$s a nommé %2$s admin</string>
+    <string name="event_admins_added_you" formatted="true">Vous avez nommé %2$s admin</string>
+    <string name="event_admins_added_short" formatted="true">Nouvel admin : %2$s</string>
+    <string name="event_admins_removed" formatted="true">%1$s a retiré %2$s des admins</string>
+    <string name="event_admins_removed_you" formatted="true">Vous avez retiré %2$s des admins</string>
+    <string name="event_admins_removed_short" formatted="true">Plus admin : %2$s</string>
+    <string name="event_gift" formatted="true">%1$s a offert un cadeau</string>
+    <string name="event_gift_you" formatted="true">Vous avez offert un cadeau</string>
+    <string name="event_gift_short" formatted="true">Cadeau</string>
+    <string name="event_group_upgraded" formatted="true">Le groupe a été mis à niveau</string>
+    <string name="event_group_upgraded_you" formatted="true">Le groupe a été mis à niveau</string>
+    <string name="event_group_upgraded_short" formatted="true">Groupe mis à niveau</string>
+    <string name="event_number_changed" formatted="true">%1$s a changé de numéro</string>
+    <string name="event_number_changed_you" formatted="true">Vous avez changé de numéro</string>
+    <string name="event_number_changed_short" formatted="true">Numéro changé</string>
+    <string name="event_safety_number_changed" formatted="true">Numéro de sécurité avec %1$s modifié</string>
+    <string name="event_safety_number_changed_you" formatted="true">Numéro de sécurité modifié</string>
+    <string name="event_safety_number_changed_short" formatted="true">Numéro de sécurité modifié</string>
+    <string name="event_other" formatted="true">%1$s a modifié la conversation</string>
+    <string name="event_other_you" formatted="true">Vous avez modifié la conversation</string>
+    <string name="event_other_short" formatted="true">Conversation modifiée</string>
+    <string name="event_someone">Quelqu’un</string>
+    <string name="event_and">%1$s et %2$s</string>
+    <string name="whatsapp_title">WhatsApp</string>
+    <string name="whatsapp_link_action">Associer</string>
+    <string name="whatsapp_link_title">Associer cet appareil</string>
+    <string name="whatsapp_link_body">Messenfeur devient un appareil connecté de votre WhatsApp, comme WhatsApp Web. Votre téléphone reste l’appareil principal.</string>
+    <string name="whatsapp_link_phone">Associer avec le numéro</string>
+    <string name="whatsapp_link_qr">Afficher un QR code</string>
+    <string name="whatsapp_scan">Dans WhatsApp sur votre téléphone : Paramètres, Appareils connectés, Connecter un appareil. Scannez ce code.</string>
+    <string name="whatsapp_scan_same_phone">WhatsApp est sur ce téléphone ? Partagez le code vers un autre écran, ou associez avec votre numéro.</string>
+    <string name="whatsapp_qr_description">Code à scanner avec WhatsApp</string>
+    <string name="whatsapp_phone_body">Votre numéro WhatsApp, avec l’indicatif du pays.</string>
+    <string name="whatsapp_get_code">Obtenir un code</string>
+    <string name="whatsapp_code_body">Saisissez ce code dans WhatsApp</string>
+    <string name="whatsapp_code_steps">WhatsApp affiche une notification. Sinon : Paramètres, Appareils connectés, Connecter un appareil, puis Connecter avec le numéro de téléphone.</string>
+    <string name="whatsapp_copy_code">Copier le code</string>
+    <string name="whatsapp_waiting">En attente de WhatsApp…</string>
+    <string name="whatsapp_privacy">Les clés restent chiffrées sur cet appareil. Messenfeur n’a pas de serveur.</string>
+    <string name="whatsapp_error_network">WhatsApp est injoignable.</string>
+    <string name="whatsapp_error_service">WhatsApp a refusé l’association.</string>
+    <string name="compose_search_whatsapp">Nom ou numéro avec indicatif</string>
+    <string name="inbox_mark_read">Marquer comme lu</string>
+    <string name="details_owner">Propriétaire</string>
+    <string name="details_make_owner">Céder la propriété</string>
+    <string name="details_make_owner_body">%1$s devient propriétaire. Vous restez admin. Telegram demande votre mot de passe cloud.</string>
+    <string name="details_make_owner_password">Mot de passe cloud</string>
+    <string name="details_make_owner_confirm">Céder</string>
+    <string name="conversation_delete_for_everyone_admin">Supprimer pour tous</string>
+    <string name="inbox_sms_banner_dismiss">Masquer</string>
+    <string name="settings_theme">Thème</string>
+    <string name="settings_theme_system">Système</string>
+    <string name="settings_theme_light">Clair</string>
+    <string name="settings_theme_dark">Sombre</string>
+    <string name="settings_profile_photos">Photos de profil</string>
+    <string name="settings_profile_photos_body">Désactivées : initiales à la place.</string>
+    <string name="conversation_media_sending">Envoi en cours</string>
+    <string name="login_messenger_credentials">Connectez-vous avec votre compte Facebook.</string>
+    <string name="login_messenger_privacy">Votre mot de passe n’est jamais enregistré. Meta n’autorise pas les applications tierces et peut restreindre votre compte.</string>
+    <string name="login_error_network_messenger">Messenger est injoignable. Vérifiez la connexion et réessayez.</string>
+    <string name="login_error_service_messenger">Messenger n’a pas pu terminer la connexion.</string>
+    <string name="compose_search_messenger">Rechercher sur Messenger</string>
+    <string name="conversation_attachment_remove">Retirer</string>
+    <string name="conversation_attachment_preview">Aperçu</string>
+    <string name="appearance_title">Apparence</string>
+    <string name="appearance_shared">Partagé sur Instagram</string>
+    <string name="appearance_shared_detail">Visible par tous dans la conversation.</string>
+    <string name="appearance_local">Sur cet appareil</string>
+    <string name="appearance_instagram_themes">Thèmes Instagram</string>
+    <string name="appearance_themes">Thèmes</string>
+    <string name="appearance_bubbles">Bulles</string>
+    <string name="appearance_wallpaper">Fond d’écran</string>
+    <string name="appearance_none">Aucun</string>
+    <string name="appearance_from_theme">Thème</string>
+    <string name="appearance_photo">Photo</string>
+    <string name="appearance_reset">Réinitialiser</string>
+    <string name="appearance_share_title">Changer le thème pour tout le monde ?</string>
+    <string name="appearance_share_confirm">Changer</string>
+    <string name="appearance_failed">Impossible de changer l’apparence</string>
+    <string name="appearance_selected">Sélectionné</string>
+    <string name="appearance_preview_1">Toujours ok pour ce soir ?</string>
+    <string name="appearance_preview_2">Oui !</string>
+    <string name="appearance_preview_3">J’apporte le dessert</string>
+    <string name="appearance_preview_4">Parfait</string>
+    <string name="look_night">Nuit</string>
+    <string name="look_wave">Grande Vague</string>
+    <string name="look_fuji">Fuji rouge</string>
+    <string name="look_shower">Averse</string>
+    <string name="look_fireworks">Feux d’artifice</string>
+    <string name="look_starry">Nuit étoilée</string>
+    <string name="look_lilies">Nymphéas</string>
+    <string name="look_marble">Bille bleue</string>
+    <string name="look_dawn">Aube</string>
+    <string name="look_aurora">Aurore</string>
+    <string name="look_ember">Braise</string>
+    <string name="look_mist">Brume</string>
+    <string name="look_ocean">Océan</string>
+    <string name="look_lagoon">Lagon</string>
+    <string name="look_forest">Forêt</string>
+    <string name="look_lime">Citron vert</string>
+    <string name="look_gold">Or</string>
+    <string name="look_sunset">Couchant</string>
+    <string name="look_rose">Rose</string>
+    <string name="look_berry">Baie</string>
+    <string name="look_lavender">Lavande</string>
+    <string name="look_graphite">Graphite</string>
+    <string name="spaces_title">Espaces</string>
+    <string name="spaces_new">Nouvel espace</string>
+    <string name="spaces_edit">Modifier l’espace</string>
+    <string name="spaces_name">Nom</string>
+    <string name="spaces_symbol">Emoji ou icône</string>
+    <string name="spaces_other_emoji">Autre emoji</string>
+    <string name="spaces_color">Couleur</string>
+    <string name="spaces_save">Enregistrer</string>
+    <string name="spaces_delete">Supprimer</string>
+    <string name="spaces_delete_title">Supprimer %1$s ?</string>
+    <string name="spaces_delete_body">Ses conversations restent dans la boîte de réception.</string>
+    <string name="spaces_move">Déplacer vers un espace</string>
+    <string name="spaces_action">Espace</string>
+    <string name="spaces_none">Aucun espace</string>
+    <string name="spaces_empty">Aucun espace</string>
+    <string name="spaces_inbox_empty">Aucune conversation dans cet espace</string>
+    <string name="spaces_move_up">Monter</string>
+    <string name="spaces_move_down">Descendre</string>
+    <plurals name="spaces_unread">
+        <item quantity="one">%d conversation non lue</item>
+        <item quantity="many">%d conversations non lues</item>
+        <item quantity="other">%d conversations non lues</item>
+    </plurals>
+    <string name="appearance_instagram_default">Par défaut</string>
+    <string name="appearance_dim">Assombrir le fond</string>
+    <string name="appearance_crop_title">Ajuster la photo</string>
+    <string name="appearance_crop_done">Utiliser</string>
+    <string name="conversation_media_retry">Toucher pour réessayer</string>
+    <string name="conversation_file_unavailable">Impossible d’ouvrir ce fichier</string>
 </resources>

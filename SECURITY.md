@@ -5,9 +5,15 @@ Please report vulnerabilities privately, through GitHub's
 public issues. Describe the problem, the affected version or commit, and how to reproduce it.
 Do not include real account data, tokens or message contents.
 
+## Supported versions
+
+Messenfeur is in early development: fixes go into the latest commit of `main` only.
+
 Messenfeur keeps messages, keys and sessions in an encrypted database on the device, its key
 sealed by the Android Keystore or kept in the iOS Keychain. Issues in Signal's protocol
 libraries belong to [libsignal](https://github.com/signalapp/libsignal),
 [libsignal-service-rs](https://github.com/whisperfish/libsignal-service-rs) and
-[presage](https://github.com/whisperfish/presage); issues in the Instagram library to
-[mautrix-meta](https://github.com/mautrix/meta).
+[presage](https://github.com/whisperfish/presage); issues in the Instagram and Messenger
+library to [mautrix-meta](https://github.com/mautrix/meta); issues in the WhatsApp library to
+[whatsmeow](https://github.com/tulir/whatsmeow); issues in TDLib to
+[Telegram](https://github.com/tdlib/td).

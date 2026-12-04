@@ -5,13 +5,16 @@ import (
 	"errors"
 	"fmt"
 	"math/rand/v2"
+	"path"
 	"strings"
 	"time"
 
 	"go.mau.fi/util/ptr"
 
+	"go.mau.fi/mautrix-meta/pkg/instameow"
 	"go.mau.fi/mautrix-meta/pkg/instameow/slidetypes"
 	"go.mau.fi/mautrix-meta/pkg/messagix/httpclient"
+	"go.mau.fi/mautrix-meta/pkg/messagix/types"
 )
 
 // mediaRequest describes a photo, video, GIF or voice message to send; its bytes come
@@ -37,7 +40,8 @@ func (c *client) sendMedia(ctx context.Context, request mediaRequest, data []byt
 		return nil, withKind(errorInvalid, errors.New("media, thread and type are required"))
 	}
 	upload := &httpclient.MercuryUploadMedia{
-		Filename:    request.FileName,
+		// The name travels in a header: plain ASCII, as Instagram's own clients name uploads.
+		Filename:    uploadName(request.FileName, request.MimeType),
 		MimeType:    request.MimeType,
 		MediaData:   data,
 		IsVoiceClip: request.Voice,
@@ -49,7 +53,7 @@ func (c *client) sendMedia(ctx context.Context, request mediaRequest, data []byt
 		}
 		upload.WaveformData = &httpclient.WaveformData{Amplitudes: request.Waveform, SamplingFrequency: frequency}
 	}
-	attachmentID, err := messaging.GetHTTP().SendInstagramRUploadRequest(ctx, upload)
+	attachmentID, err := c.upload(ctx, messaging, request.Thread, upload)
 	if err != nil {
 		return nil, fmt.Errorf("upload: %w", err)
 	}
@@ -80,6 +84,76 @@ func (c *client) sendMedia(ctx context.Context, request mediaRequest, data []byt
 	c.log.Info().Str("mime_type", request.MimeType).Int("size", len(data)).Bool("voice", request.Voice).Msg("Sent media")
 	sent := response.GetMessage()
 	return map[string]any{"message_id": sent.MessageID, "timestamp_ms": sent.TimestampMS.UnixMilli()}, nil
+}
+
+// upload sends the bytes the way mautrix-meta does: Instagram's rupload service, again once
+// after reloading the session's page when Instagram asks for it, then the web upload
+// (mercury) when rupload refuses the file. Each attempt goes through the limiter.
+func (c *client) upload(ctx context.Context, messaging *instameow.Client, threadID string, media *httpclient.MercuryUploadMedia) (int64, error) {
+	id, err := messaging.GetHTTP().SendInstagramRUploadRequest(ctx, media)
+	c.limiter.observe(err)
+	if errors.Is(err, types.ErrPleaseReloadPage) {
+		if waitErr := c.limiter.wait(ctx, interactive, 2); waitErr != nil {
+			return 0, waitErr
+		}
+		if reloaded, reloadErr := messaging.ReloadIndex(ctx); reloadErr == nil && reloaded {
+			id, err = messaging.GetHTTP().SendInstagramRUploadRequest(ctx, media)
+			c.limiter.observe(err)
+		}
+	}
+	if err == nil {
+		return id, nil
+	}
+	c.log.Warn().Err(err).Str("mime_type", media.MimeType).Int("size", len(media.MediaData)).Msg("rupload refused the media; trying the web upload")
+	c.threadsMu.Lock()
+	ref := c.threads[threadID]
+	c.threadsMu.Unlock()
+	if ref == nil || ref.Key == 0 {
+		return 0, err
+	}
+	if waitErr := c.limiter.wait(ctx, interactive, 1); waitErr != nil {
+		return 0, err
+	}
+	response, mercuryErr := messaging.GetHTTP().SendMercuryUploadRequest(ctx, ref.Key, media)
+	c.limiter.observe(mercuryErr)
+	if mercuryErr != nil {
+		return 0, fmt.Errorf("%w; web upload: %w", err, mercuryErr)
+	}
+	if response.Payload.RealMetadata == nil || response.Payload.RealMetadata.GetFbId() == 0 {
+		return 0, fmt.Errorf("%w; web upload returned no id", err)
+	}
+	return response.Payload.RealMetadata.GetFbId(), nil
+}
+
+// uploadName is an ASCII file name with the right extension for the type.
+func uploadName(name, mime string) string {
+	extension := ""
+	switch {
+	case mime == "image/jpeg":
+		extension = ".jpg"
+	case mime == "image/png":
+		extension = ".png"
+	case mime == "image/gif":
+		extension = ".gif"
+	case strings.HasPrefix(mime, "video/"):
+		extension = ".mp4"
+	case strings.HasPrefix(mime, "audio/"):
+		extension = ".m4a"
+	}
+	var safe strings.Builder
+	for _, r := range strings.TrimSuffix(name, path.Ext(name)) {
+		if r < 128 && (r == '-' || r == '_' || ('0' <= r && r <= '9') || ('a' <= r && r <= 'z') || ('A' <= r && r <= 'Z')) {
+			safe.WriteRune(r)
+		}
+	}
+	base := safe.String()
+	if base == "" {
+		base = fmt.Sprintf("media_%d", time.Now().UnixMilli())
+	}
+	if len(base) > 64 {
+		base = base[:64]
+	}
+	return base + extension
 }
 
 // react sets or removes the account's reaction to a message. Instagram keeps one per person.

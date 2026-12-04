@@ -1,0 +1,22 @@
+name: Feature request
+description: Suggest something Messenfeur should do.
+labels: [enhancement]
+body:
+  - type: dropdown
+    id: service
+    attributes:
+      label: Service
+      multiple: true
+      options: [Instagram, Messenger, Signal, Telegram, WhatsApp, SMS/MMS, All or none]
+  - type: textarea
+    id: need
+    attributes:
+      label: What you want to do
+      description: The need, as you would describe it to a friend. How the official app does it, if it does.
+    validations:
+      required: true
+  - type: textarea
+    id: notes
+    attributes:
+      label: Anything else
+      description: Messenfeur shows no stories and never works around a service's own security.

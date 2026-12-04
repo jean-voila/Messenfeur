@@ -4,8 +4,10 @@
 
     <!-- Services -->
     <string name="service_instagram" translatable="false">Instagram</string>
+    <string name="service_messenger" translatable="false">Messenger</string>
     <string name="service_signal" translatable="false">Signal</string>
     <string name="service_telegram" translatable="false">Telegram</string>
+    <string name="service_whatsapp" translatable="false">WhatsApp</string>
     <string name="login_telegram_title" translatable="false">Telegram</string>
     <string name="service_sms" translatable="false">SMS</string>
 
@@ -36,7 +38,7 @@
 
     <!-- Conversation -->
     <string name="conversation_back">Back</string>
-    <string name="conversation_message_hint">%1$s message</string>
+    <string name="conversation_message_hint">Message</string>
     <string name="conversation_send">Send</string>
     <string name="conversation_today">Today</string>
     <string name="conversation_yesterday">Yesterday</string>
@@ -94,7 +96,7 @@
     <string name="conversation_camera_unavailable">Camera unavailable.</string>
     <string name="conversation_camera_needed">Allow the camera to take photos.</string>
     <string name="conversation_gallery">Photos and videos</string>
-    <string name="conversation_gallery_send">Send (%1$d)</string>
+    <string name="conversation_gallery_send">Add (%1$d)</string>
     <string name="conversation_pin">Pin</string>
     <string name="conversation_unpin">Unpin</string>
     <string name="conversation_mute">Mute</string>
@@ -235,6 +237,7 @@
     <string name="typeface_google">Google Sans Flex</string>
     <string name="typeface_bricolage">Bricolage Grotesque</string>
     <string name="typeface_outfit">Outfit</string>
+    <string name="typeface_messenfeur_ui" translatable="false">Messenfeur UI</string>
     <string name="details_view_photo">Enlarge profile photo</string>
     <string name="details_profile_photo">Profile photo</string>
     <plurals name="requests_count">
@@ -438,4 +441,190 @@
     </plurals>
     <string name="history_skipped">Linked without message history</string>
     <string name="history_failed">The message history could not be transferred</string>
+    <!-- Conversation events: actor form, the account's own, and the short form for previews. -->
+    <string name="event_joined_service" formatted="true">%1$s joined %2$s</string>
+    <string name="event_joined_service_you" formatted="true">You joined %2$s</string>
+    <string name="event_joined_service_short" formatted="true">Joined %2$s</string>
+    <string name="event_group_created" formatted="true">%1$s created the group</string>
+    <string name="event_group_created_you" formatted="true">You created the group</string>
+    <string name="event_group_created_short" formatted="true">Group created</string>
+    <string name="event_group_created_titled" formatted="true">%1$s created the group “%2$s”</string>
+    <string name="event_group_created_titled_you" formatted="true">You created the group “%2$s”</string>
+    <string name="event_group_created_titled_short" formatted="true">Group “%2$s” created</string>
+    <string name="event_members_added" formatted="true">%1$s added %2$s</string>
+    <string name="event_members_added_you" formatted="true">You added %2$s</string>
+    <string name="event_members_added_short" formatted="true">Added: %2$s</string>
+    <string name="event_member_joined" formatted="true">%1$s joined the group</string>
+    <string name="event_member_joined_you" formatted="true">You joined the group</string>
+    <string name="event_member_joined_short" formatted="true">New member</string>
+    <string name="event_member_left" formatted="true">%1$s left the group</string>
+    <string name="event_member_left_you" formatted="true">You left the group</string>
+    <string name="event_member_left_short" formatted="true">A member left</string>
+    <string name="event_member_removed" formatted="true">%1$s removed %2$s</string>
+    <string name="event_member_removed_you" formatted="true">You removed %2$s</string>
+    <string name="event_member_removed_short" formatted="true">Removed: %2$s</string>
+    <string name="event_title_changed" formatted="true">%1$s renamed the group “%2$s”</string>
+    <string name="event_title_changed_you" formatted="true">You renamed the group “%2$s”</string>
+    <string name="event_title_changed_short" formatted="true">Group renamed “%2$s”</string>
+    <string name="event_photo_changed" formatted="true">%1$s changed the group photo</string>
+    <string name="event_photo_changed_you" formatted="true">You changed the group photo</string>
+    <string name="event_photo_changed_short" formatted="true">Group photo changed</string>
+    <string name="event_photo_removed" formatted="true">%1$s removed the group photo</string>
+    <string name="event_photo_removed_you" formatted="true">You removed the group photo</string>
+    <string name="event_photo_removed_short" formatted="true">Group photo removed</string>
+    <string name="event_description_changed" formatted="true">%1$s changed the description</string>
+    <string name="event_description_changed_you" formatted="true">You changed the description</string>
+    <string name="event_description_changed_short" formatted="true">Description changed</string>
+    <string name="event_message_pinned" formatted="true">%1$s pinned a message</string>
+    <string name="event_message_pinned_you" formatted="true">You pinned a message</string>
+    <string name="event_message_pinned_short" formatted="true">Message pinned</string>
+    <string name="event_screenshot_taken" formatted="true">%1$s took a screenshot</string>
+    <string name="event_screenshot_taken_you" formatted="true">You took a screenshot</string>
+    <string name="event_screenshot_taken_short" formatted="true">Screenshot taken</string>
+    <string name="event_timer_on" formatted="true">%1$s set disappearing messages to %2$s</string>
+    <string name="event_timer_on_you" formatted="true">You set disappearing messages to %2$s</string>
+    <string name="event_timer_on_short" formatted="true">Disappearing messages: %2$s</string>
+    <string name="event_timer_off" formatted="true">%1$s turned off disappearing messages</string>
+    <string name="event_timer_off_you" formatted="true">You turned off disappearing messages</string>
+    <string name="event_timer_off_short" formatted="true">Disappearing messages off</string>
+    <string name="event_group_call_started" formatted="true">%1$s started a group call</string>
+    <string name="event_group_call_started_you" formatted="true">You started a group call</string>
+    <string name="event_group_call_started_short" formatted="true">Group call started</string>
+    <string name="event_group_call_ended" formatted="true">Group call ended</string>
+    <string name="event_group_call_ended_you" formatted="true">Group call ended</string>
+    <string name="event_group_call_ended_short" formatted="true">Group call ended</string>
+    <string name="event_admins_added" formatted="true">%1$s made %2$s an admin</string>
+    <string name="event_admins_added_you" formatted="true">You made %2$s an admin</string>
+    <string name="event_admins_added_short" formatted="true">New admin: %2$s</string>
+    <string name="event_admins_removed" formatted="true">%1$s removed %2$s as admin</string>
+    <string name="event_admins_removed_you" formatted="true">You removed %2$s as admin</string>
+    <string name="event_admins_removed_short" formatted="true">No longer admin: %2$s</string>
+    <string name="event_gift" formatted="true">%1$s sent a gift</string>
+    <string name="event_gift_you" formatted="true">You sent a gift</string>
+    <string name="event_gift_short" formatted="true">Gift</string>
+    <string name="event_group_upgraded" formatted="true">The group was upgraded</string>
+    <string name="event_group_upgraded_you" formatted="true">The group was upgraded</string>
+    <string name="event_group_upgraded_short" formatted="true">Group upgraded</string>
+    <string name="event_number_changed" formatted="true">%1$s changed their number</string>
+    <string name="event_number_changed_you" formatted="true">You changed your number</string>
+    <string name="event_number_changed_short" formatted="true">Number changed</string>
+    <string name="event_safety_number_changed" formatted="true">Safety number with %1$s changed</string>
+    <string name="event_safety_number_changed_you" formatted="true">Safety number changed</string>
+    <string name="event_safety_number_changed_short" formatted="true">Safety number changed</string>
+    <string name="event_other" formatted="true">%1$s updated the conversation</string>
+    <string name="event_other_you" formatted="true">You updated the conversation</string>
+    <string name="event_other_short" formatted="true">Conversation updated</string>
+    <string name="event_someone">Someone</string>
+    <string name="event_and">%1$s and %2$s</string>
+    <string name="whatsapp_title">WhatsApp</string>
+    <string name="whatsapp_link_action">Link</string>
+    <string name="whatsapp_link_title">Link this device</string>
+    <string name="whatsapp_link_body">Messenfeur becomes a linked device of your WhatsApp, like WhatsApp Web. Your phone stays the main device.</string>
+    <string name="whatsapp_link_phone">Link with phone number</string>
+    <string name="whatsapp_link_qr">Show a QR code</string>
+    <string name="whatsapp_scan">In WhatsApp on your phone: Settings, Linked devices, Link a device. Scan this code.</string>
+    <string name="whatsapp_scan_same_phone">WhatsApp on this phone? Share the code to another screen, or link with your phone number.</string>
+    <string name="whatsapp_qr_description">Code to scan with WhatsApp</string>
+    <string name="whatsapp_phone_body">Your WhatsApp number, with its country code.</string>
+    <string name="whatsapp_get_code">Get a code</string>
+    <string name="whatsapp_code_body">Enter this code in WhatsApp</string>
+    <string name="whatsapp_code_steps">WhatsApp shows a notification. Or open Settings, Linked devices, Link a device, then Link with phone number instead.</string>
+    <string name="whatsapp_copy_code">Copy code</string>
+    <string name="whatsapp_waiting">Waiting for WhatsApp…</string>
+    <string name="whatsapp_privacy">Keys stay on this device, encrypted. Messenfeur has no server.</string>
+    <string name="whatsapp_error_network">WhatsApp can\'t be reached.</string>
+    <string name="whatsapp_error_service">WhatsApp refused the link.</string>
+    <string name="compose_search_whatsapp">Name or number with country code</string>
+    <string name="inbox_mark_read">Mark as read</string>
+    <string name="details_owner">Owner</string>
+    <string name="details_make_owner">Make group owner</string>
+    <string name="details_make_owner_body">%1$s becomes the owner. You stay an admin. Telegram asks for your cloud password.</string>
+    <string name="details_make_owner_password">Cloud password</string>
+    <string name="details_make_owner_confirm">Transfer</string>
+    <string name="conversation_delete_for_everyone_admin">Delete for everyone</string>
+    <string name="inbox_sms_banner_dismiss">Dismiss</string>
+    <string name="settings_theme">Theme</string>
+    <string name="settings_theme_system">System</string>
+    <string name="settings_theme_light">Light</string>
+    <string name="settings_theme_dark">Dark</string>
+    <string name="settings_profile_photos">Profile photos</string>
+    <string name="settings_profile_photos_body">Off: initials instead.</string>
+    <string name="conversation_media_sending">Sending</string>
+    <string name="login_messenger_credentials">Sign in with your Facebook account.</string>
+    <string name="login_messenger_privacy">Your password is never stored. Meta doesn’t allow third-party apps and may restrict your account.</string>
+    <string name="login_error_network_messenger">Messenger could not be reached. Check the connection and try again.</string>
+    <string name="login_error_service_messenger">Messenger could not complete the sign-in.</string>
+    <string name="compose_search_messenger">Search Messenger</string>
+    <string name="conversation_attachment_remove">Remove</string>
+    <string name="conversation_attachment_preview">Preview</string>
+    <string name="appearance_title">Appearance</string>
+    <string name="appearance_shared">Shared on Instagram</string>
+    <string name="appearance_shared_detail">Everyone in the conversation sees it.</string>
+    <string name="appearance_local">On this device</string>
+    <string name="appearance_instagram_themes">Instagram themes</string>
+    <string name="appearance_themes">Themes</string>
+    <string name="appearance_bubbles">Bubbles</string>
+    <string name="appearance_wallpaper">Wallpaper</string>
+    <string name="appearance_none">None</string>
+    <string name="appearance_from_theme">Theme</string>
+    <string name="appearance_photo">Photo</string>
+    <string name="appearance_reset">Reset</string>
+    <string name="appearance_share_title">Change the theme for everyone?</string>
+    <string name="appearance_share_confirm">Change</string>
+    <string name="appearance_failed">Couldn’t change the appearance</string>
+    <string name="appearance_selected">Selected</string>
+    <string name="appearance_preview_1">Still on for tonight?</string>
+    <string name="appearance_preview_2">Yes!</string>
+    <string name="appearance_preview_3">I’ll bring dessert</string>
+    <string name="appearance_preview_4">Perfect</string>
+    <string name="look_night">Night</string>
+    <string name="look_wave">Great Wave</string>
+    <string name="look_fuji">Red Fuji</string>
+    <string name="look_shower">Sudden Shower</string>
+    <string name="look_fireworks">Fireworks</string>
+    <string name="look_starry">Starry Night</string>
+    <string name="look_lilies">Water Lilies</string>
+    <string name="look_marble">Blue Marble</string>
+    <string name="look_dawn">Dawn</string>
+    <string name="look_aurora">Aurora</string>
+    <string name="look_ember">Ember</string>
+    <string name="look_mist">Mist</string>
+    <string name="look_ocean">Ocean</string>
+    <string name="look_lagoon">Lagoon</string>
+    <string name="look_forest">Forest</string>
+    <string name="look_lime">Lime</string>
+    <string name="look_gold">Gold</string>
+    <string name="look_sunset">Sunset</string>
+    <string name="look_rose">Rose</string>
+    <string name="look_berry">Berry</string>
+    <string name="look_lavender">Lavender</string>
+    <string name="look_graphite">Graphite</string>
+    <string name="spaces_title">Spaces</string>
+    <string name="spaces_new">New space</string>
+    <string name="spaces_edit">Edit space</string>
+    <string name="spaces_name">Name</string>
+    <string name="spaces_symbol">Emoji or icon</string>
+    <string name="spaces_other_emoji">Other emoji</string>
+    <string name="spaces_color">Color</string>
+    <string name="spaces_save">Save</string>
+    <string name="spaces_delete">Delete</string>
+    <string name="spaces_delete_title">Delete %1$s?</string>
+    <string name="spaces_delete_body">Its conversations stay in the inbox.</string>
+    <string name="spaces_move">Move to a space</string>
+    <string name="spaces_action">Space</string>
+    <string name="spaces_none">No space</string>
+    <string name="spaces_empty">No spaces</string>
+    <string name="spaces_inbox_empty">No conversations in this space</string>
+    <string name="spaces_move_up">Move up</string>
+    <string name="spaces_move_down">Move down</string>
+    <plurals name="spaces_unread">
+        <item quantity="one">%d unread conversation</item>
+        <item quantity="other">%d unread conversations</item>
+    </plurals>
+    <string name="appearance_instagram_default">Default</string>
+    <string name="appearance_dim">Dim the wallpaper</string>
+    <string name="appearance_crop_title">Adjust the photo</string>
+    <string name="appearance_crop_done">Use</string>
+    <string name="conversation_media_retry">Tap to retry</string>
+    <string name="conversation_file_unavailable">Couldn’t open this file</string>
 </resources>

@@ -71,7 +71,10 @@ pub fn message_from_instagram(key: &ConversationKey, message: &IgMessage) -> Mes
             remote_ref: Some(attachment.url.clone())
                 .filter(|url| !url.is_empty())
                 .or_else(|| Some(attachment.target_url.clone()).filter(|url| !url.is_empty())),
-            preview_ref: Some(attachment.preview_url.clone()).filter(|url| !url.is_empty()),
+            // No stories in Messenfeur: a shared story stays a link, without its picture.
+            preview_ref: Some(attachment.preview_url.clone())
+                .filter(|url| !url.is_empty())
+                .filter(|_| !(attachment.kind == "share" && crate::share::is_story_link(&attachment.target_url))),
         })
         .collect();
     let text = Some(message.text.clone()).filter(|text| !text.is_empty());

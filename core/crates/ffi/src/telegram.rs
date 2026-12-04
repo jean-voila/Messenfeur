@@ -63,6 +63,14 @@ pub(crate) struct Session {
 }
 
 impl Session {
+    pub(crate) fn tdlib(&self) -> &TelegramClient {
+        &self.client
+    }
+
+    pub(crate) fn directory(&self) -> &Path {
+        &self.directory
+    }
+
     pub(crate) fn client_react(&self, chat: i64, message: i64, emoji: &str, remove: bool) -> Result<(), TelegramError> {
         self.client.react(chat, message, emoji, remove)
     }
@@ -104,6 +112,10 @@ pub(crate) struct Telegram {
     setup: Mutex<Option<Arc<Session>>>,
     /// Bytes of outgoing media, until the message is handed to TDLib.
     pub(crate) pending_media: Mutex<HashMap<MessageId, Arc<Vec<u8>>>>,
+    /// The TDLib file of a sticker to send, until the message is handed over.
+    pub(crate) pending_stickers: Mutex<HashMap<MessageId, String>>,
+    /// Files TDLib gave a new id since the reference was stored, by stored reference.
+    renamed_files: Mutex<HashMap<String, i64>>,
 }
 
 impl Telegram {
@@ -116,6 +128,8 @@ impl Telegram {
             accounts: Mutex::new(HashMap::new()),
             setup: Mutex::new(None),
             pending_media: Mutex::new(HashMap::new()),
+            pending_stickers: Mutex::new(HashMap::new()),
+            renamed_files: Mutex::new(HashMap::new()),
         }
     }
 
@@ -302,7 +316,12 @@ impl MessenfeurCore {
     /// Blocks on the network.
     pub fn telegram_search(&self, account_id: String, query: String) -> CoreResult<Vec<ContactRecord>> {
         let session = self.telegram_session(&account_id)?;
-        let chats = session.client.search(query.trim()).map_err(telegram_error)?;
+        // Nothing typed: the account's contacts, as Telegram's own "New message" lists them.
+        let chats = if query.trim().is_empty() {
+            session.client.contacts(500).map_err(telegram_error)?
+        } else {
+            session.client.search(query.trim()).map_err(telegram_error)?
+        };
         let mut found = Vec::new();
         for chat_id in chats {
             let Ok(chat) = session.client.chat(chat_id) else { continue };
@@ -321,6 +340,28 @@ impl MessenfeurCore {
             });
         }
         Ok(found)
+    }
+
+    /// Creates a group with these people (private chats found by [`Self::telegram_search`]).
+    pub fn telegram_create_group(&self, account_id: String, title: String, contacts: Vec<ContactRecord>) -> CoreResult<ConversationRef> {
+        let session = self.telegram_session(&account_id)?;
+        let account = crate::account_id_of(&account_id)?;
+        let title = title.trim();
+        if title.is_empty() || contacts.is_empty() {
+            return Err(CoreError::InvalidArgument { detail: "a group needs a name and members".into() });
+        }
+        // A private chat's id is its person's user id.
+        let users: Vec<i64> = contacts.iter().filter_map(|contact| contact.id.parse::<i64>().ok()).filter(|id| *id > 0).collect();
+        if users.is_empty() {
+            return Err(CoreError::InvalidArgument { detail: "a group needs people".into() });
+        }
+        let chat_id = session.client.create_group(title, &users).map_err(telegram_error)?;
+        let chat = session.client.chat(chat_id).map_err(telegram_error)?;
+        let info = mapping::chat_info(&chat).ok_or_else(|| CoreError::InvalidArgument { detail: "not a conversation".into() })?;
+        lock(&session.chats).insert(chat_id, info.clone());
+        self.upsert_telegram_chat(&session, &account, &info, true)?;
+        self.notify(&[CoreChange::Inbox]);
+        Ok(ConversationRef { account_id, remote_id: chat_id.to_string() })
     }
 
     /// The conversation with a chat found by [`Self::telegram_search`], stored if it was not.
@@ -461,14 +502,46 @@ impl MessenfeurCore {
     pub(crate) fn telegram_load_media(&self, reference: &str) -> CoreResult<Vec<u8>> {
         let (account, file) = messenfeur_telegram::parse_file_reference(reference)
             .ok_or_else(|| CoreError::InvalidArgument { detail: "not a Telegram file".into() })?;
+        let account = AccountId::new(Service::Telegram, account);
         let session = self
             .telegram
-            .session(&AccountId::new(Service::Telegram, account))
+            .session(&account)
             .ok_or_else(|| CoreError::Network { detail: "Telegram is not connected".into() })?;
-        session.client.file_bytes(file).map_err(telegram_error)
+        let file = lock(&self.telegram.renamed_files).get(reference).copied().unwrap_or(file);
+        match session.client.file_bytes(file) {
+            // TDLib forgets the ids of files it no longer holds: the message, read again, names
+            // the file anew.
+            Err(TelegramError::Service { code: 400, message }) if message.contains("not found") => {
+                let fresh = self
+                    .telegram_fresh_file(&session, &account, reference)
+                    .ok_or(CoreError::Service { detail: message })?;
+                session.client.file_bytes(fresh).map_err(telegram_error)
+            }
+            other => other.map_err(telegram_error),
+        }
     }
 
-    fn telegram_user(&self, session: &Session, user_id: i64) -> Option<Participant> {
+    /// The current TDLib id of a stored file reference, from its message read again. The stored
+    /// reference is replaced so the next load goes straight to the file.
+    fn telegram_fresh_file(&self, session: &Session, account: &AccountId, reference: &str) -> Option<i64> {
+        let owner = self.store().attachment_owner(account, reference).ok()??;
+        let (chat, message) = messenfeur_telegram::parse_message_remote_id(owner.message_remote_id.as_deref()?)?;
+        let found = session.client.call(json!({ "@type": "getMessage", "chat_id": chat, "message_id": message })).ok()?;
+        let MessageBody::Media { attachments, .. } = mapping::body(&found["content"], account.local())? else {
+            return None;
+        };
+        let attachment = attachments.into_iter().nth(owner.position)?;
+        let fresh = if owner.preview { attachment.preview_ref } else { attachment.remote_ref }?;
+        let (_, id) = messenfeur_telegram::parse_file_reference(&fresh)?;
+        lock(&self.telegram.renamed_files).insert(reference.to_owned(), id);
+        if fresh != reference && self.store().replace_attachment_reference(reference, &fresh).is_ok() {
+            let key = ConversationKey::new(account.clone(), owner.conversation_remote_id);
+            self.notify(&[CoreChange::Conversation { reference: (&key).into() }]);
+        }
+        Some(id)
+    }
+
+    pub(crate) fn telegram_user(&self, session: &Session, user_id: i64) -> Option<Participant> {
         if let Some(known) = lock(&session.users).get(&user_id) {
             return Some(known.clone());
         }
@@ -523,7 +596,21 @@ impl MessenfeurCore {
         let Some(chat_id) = value["chat_id"].as_i64() else { return Ok(None) };
         let info = lock(&session.chats).get(&chat_id).cloned();
         let Some(info) = info else { return Ok(None) };
-        let Some(message) = mapping::message(account, value, info.last_read_outbox) else { return Ok(None) };
+        let Some(mut message) = mapping::message(account, value, info.last_read_outbox) else { return Ok(None) };
+        // Events name people: the mapping gives their ids.
+        if let MessageBody::Event { actor, people, .. } = &mut message.body {
+            let name = |id: &str| {
+                id.parse::<i64>()
+                    .ok()
+                    .and_then(|user_id| self.telegram_user(session, user_id))
+                    .map(|person| person.label().to_owned())
+                    .unwrap_or_else(|| id.to_owned())
+            };
+            if let Sender::Participant(sender) = &message.sender {
+                *actor = Some(name(sender));
+            }
+            *people = people.iter().map(|id| name(id)).collect();
+        }
         let key = message.conversation.clone();
         if self.store().conversation(&key)?.is_none() && !self.upsert_telegram_chat(session, account, &info, true)? {
             return Ok(None);
@@ -579,6 +666,8 @@ impl MessenfeurCore {
         let store = self.store();
         let Some(message) = store.message(&id)? else { return Ok(Vec::new()) };
         if value["@type"] == "error" {
+            // Telegram's error code and name only: never the message.
+            tracing::warn!(code = value["code"].as_i64().unwrap_or_default(), reason = value["message"].as_str().unwrap_or_default(), "Telegram refused a message");
             store.update_message_state(&id, &MessageState::Failed { reason: value["message"].as_str().unwrap_or("Not sent").to_owned() })?;
             drop(store);
             self.forget_outgoing_file(session, local);
@@ -714,8 +803,17 @@ impl MessenfeurCore {
                         if kind == "updateMessageSendSucceeded" {
                             store.set_remote_id(&local.id, &messenfeur_telegram::message_remote_id(chat_id, new))?;
                             store.update_message_state(&local.id, &MessageState::Sent)?;
+                            // Sent media now live on Telegram: the picker's temporary address
+                            // gives way to the server's files.
+                            if matches!(local.body, MessageBody::Media { .. }) {
+                                if let Some(mut sent) = mapping::message(&account, message, 0) {
+                                    sent.reply_to = local.reply_to.clone();
+                                    store.refresh_message(&local.id, &sent)?;
+                                }
+                            }
                         } else {
                             let reason = update["error"]["message"].as_str().unwrap_or("Not sent").to_owned();
+                            tracing::warn!(code = update["error"]["code"].as_i64().unwrap_or_default(), reason = reason.as_str(), "Telegram did not send a message");
                             store.update_message_state(&local.id, &MessageState::Failed { reason })?;
                         }
                         drop(store);
@@ -838,8 +936,18 @@ impl MessenfeurCore {
         };
         let Ok(chat_id) = message.conversation.remote_id.parse::<i64>() else { return fail(self, "unknown chat") };
         let reply_to = message.reply_to.as_deref().and_then(messenfeur_telegram::parse_message_remote_id).map(|(_, id)| id);
+        let sticker = lock(&self.telegram.pending_stickers).remove(&message.id);
         let content = match &message.body {
             MessageBody::Text { text } => messenfeur_telegram::text_content(text),
+            MessageBody::Media { attachments, .. } if sticker.is_some() => {
+                let attachment = attachments.first();
+                sticker_content(
+                    sticker.as_deref().unwrap_or_default(),
+                    attachment.and_then(|a| a.width).unwrap_or(512),
+                    attachment.and_then(|a| a.height).unwrap_or(512),
+                    &attachment.and_then(|a| a.file_name.clone()).unwrap_or_default(),
+                )
+            }
             MessageBody::Media { attachments, caption } => {
                 let (Some(attachment), Some(data)) = (attachments.first(), media) else { return fail(self, "media is missing") };
                 let folder = session.directory.join("outgoing");
@@ -899,27 +1007,101 @@ impl MessenfeurCore {
 }
 
 /// The input content for a file Telegram should send.
+/// A sticker Telegram already has, by its remote file id (TDLib's `inputMessageSticker`).
+fn sticker_content(remote_id: &str, width: u32, height: u32, emoji: &str) -> Value {
+    json!({
+        "@type": "inputMessageSticker",
+        "sticker": {
+            "@type": "inputSticker",
+            "sticker": { "@type": "inputFileRemote", "id": remote_id },
+            "width": width,
+            "height": height,
+        },
+        "emoji": emoji,
+    })
+}
+
+/// A file to send, in TDLib's input types: each media kind wraps its file in its own object
+/// (`inputPhoto`, `inputVideo`, …) since TDLib 1.8.5x.
 fn media_content(attachment: &messenfeur_model::Attachment, path: &Path, caption: Option<&str>) -> Value {
     use messenfeur_model::ContentKind;
     let file = json!({ "@type": "inputFileLocal", "path": path.to_string_lossy() });
     let caption = json!({ "@type": "formattedText", "text": caption.unwrap_or_default(), "entities": [] });
     let seconds = attachment.duration_ms.map(|ms| (ms / 1000) as i64).unwrap_or_default();
+    let width = attachment.width.unwrap_or_default();
+    let height = attachment.height.unwrap_or_default();
     match attachment.kind {
         ContentKind::Photo => json!({
-            "@type": "inputMessagePhoto", "photo": file, "caption": caption,
-            "width": attachment.width.unwrap_or_default(), "height": attachment.height.unwrap_or_default(),
+            "@type": "inputMessagePhoto", "caption": caption,
+            "photo": { "@type": "inputPhoto", "photo": file, "added_sticker_file_ids": [], "width": width, "height": height },
         }),
         ContentKind::Video => json!({
-            "@type": "inputMessageVideo", "video": file, "caption": caption, "duration": seconds,
-            "width": attachment.width.unwrap_or_default(), "height": attachment.height.unwrap_or_default(), "supports_streaming": true,
+            "@type": "inputMessageVideo", "caption": caption,
+            "video": {
+                "@type": "inputVideo", "video": file, "added_sticker_file_ids": [], "duration": seconds,
+                "width": width, "height": height, "supports_streaming": true,
+            },
         }),
         ContentKind::Gif => json!({
-            "@type": "inputMessageAnimation", "animation": file, "caption": caption, "duration": seconds,
-            "width": attachment.width.unwrap_or_default(), "height": attachment.height.unwrap_or_default(),
+            "@type": "inputMessageAnimation", "caption": caption,
+            "animation": { "@type": "inputAnimation", "animation": file, "added_sticker_file_ids": [], "duration": seconds, "width": width, "height": height },
         }),
-        ContentKind::Voice => json!({ "@type": "inputMessageVoiceNote", "voice_note": file, "duration": seconds, "caption": caption }),
-        ContentKind::Audio => json!({ "@type": "inputMessageAudio", "audio": file, "duration": seconds, "caption": caption }),
-        _ => json!({ "@type": "inputMessageDocument", "document": file, "caption": caption }),
+        ContentKind::Sticker => json!({
+            "@type": "inputMessageSticker", "emoji": "",
+            "sticker": { "@type": "inputSticker", "sticker": file, "width": width.max(1), "height": height.max(1) },
+        }),
+        ContentKind::Voice => json!({
+            "@type": "inputMessageVoiceNote", "caption": caption,
+            "voice_note": { "@type": "inputVoiceNote", "voice_note": file, "duration": seconds, "waveform": "" },
+        }),
+        ContentKind::Audio => json!({
+            "@type": "inputMessageAudio", "caption": caption,
+            "audio": { "@type": "inputAudio", "audio": file, "duration": seconds, "title": "", "performer": "" },
+        }),
+        _ => json!({
+            "@type": "inputMessageDocument", "caption": caption,
+            "document": { "@type": "inputDocument", "document": file, "disable_content_type_detection": false },
+        }),
+    }
+}
+
+#[cfg(test)]
+mod content_tests {
+    use super::*;
+    use messenfeur_model::{Attachment, ContentKind};
+
+    fn attachment(kind: ContentKind) -> Attachment {
+        Attachment {
+            kind,
+            mime_type: "application/octet-stream".into(),
+            file_name: None,
+            size_bytes: None,
+            width: Some(640),
+            height: Some(480),
+            duration_ms: Some(3_000),
+            local_uri: None,
+            remote_ref: None,
+            preview_ref: None,
+        }
+    }
+
+    /// The shapes of TDLib's `td_api.tl` (inputMessage* wrapping input* objects).
+    #[test]
+    fn media_follow_tdlib_input_types() {
+        let path = Path::new("/tmp/x");
+        let photo = media_content(&attachment(ContentKind::Photo), path, Some("TG-CAPTION"));
+        assert_eq!(photo["photo"]["@type"], "inputPhoto");
+        assert_eq!(photo["photo"]["photo"]["@type"], "inputFileLocal");
+        assert_eq!(photo["caption"]["text"], "TG-CAPTION");
+        assert_eq!(media_content(&attachment(ContentKind::Video), path, None)["video"]["@type"], "inputVideo");
+        assert_eq!(media_content(&attachment(ContentKind::Gif), path, None)["animation"]["@type"], "inputAnimation");
+        let voice = media_content(&attachment(ContentKind::Voice), path, None);
+        assert_eq!((voice["voice_note"]["@type"].as_str(), voice["voice_note"]["duration"].as_i64()), (Some("inputVoiceNote"), Some(3)));
+        assert_eq!(media_content(&attachment(ContentKind::Audio), path, None)["audio"]["@type"], "inputAudio");
+        assert_eq!(media_content(&attachment(ContentKind::File), path, None)["document"]["@type"], "inputDocument");
+        let sticker = sticker_content("REMOTE", 512, 512, "🙂");
+        assert_eq!(sticker["sticker"]["@type"], "inputSticker");
+        assert_eq!(sticker["sticker"]["sticker"]["id"], "REMOTE");
     }
 }
 

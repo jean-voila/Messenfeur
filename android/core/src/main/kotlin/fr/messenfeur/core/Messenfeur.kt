@@ -61,8 +61,50 @@ class Messenfeur private constructor(private val core: MessenfeurCore) {
         })
     }
 
-    fun inbox(filter: InboxFilterRecord, query: String?, archived: Boolean = false): Flow<List<ConversationSummaryRecord>> =
-        refreshedOn({ it is CoreChange.Inbox || it is CoreChange.Accounts }) { core.inbox(filter, query, archived) }
+    fun inbox(filter: InboxFilterRecord, query: String?, archived: Boolean = false, space: String? = null): Flow<List<ConversationSummaryRecord>> =
+        refreshedOn({ it is CoreChange.Inbox || it is CoreChange.Accounts }) { core.spaceInbox(filter, query, archived, space) }
+
+    // Spaces
+
+    /** Spaces in the person's order, with their unread conversations. */
+    val spaces: Flow<List<fr.messenfeur.core.ffi.SpaceRecord>>
+        get() = refreshedOn({ it is CoreChange.Spaces || it is CoreChange.Inbox }) { core.spaces() }
+
+    suspend fun saveSpace(id: String?, name: String, symbol: String, color: UInt): fr.messenfeur.core.ffi.SpaceRecord =
+        io { core.saveSpace(id, name, symbol, color) }
+
+    suspend fun deleteSpace(id: String) = io { core.deleteSpace(id) }
+
+    suspend fun orderSpaces(ids: List<String>) = io { core.orderSpaces(ids) }
+
+    suspend fun setConversationSpace(reference: ConversationRef, space: String?) = io { core.setConversationSpace(reference, space) }
+
+    // Appearance
+
+    /** Themes, palettes and wallpapers to choose from. */
+    val appearanceCatalog: Flow<fr.messenfeur.core.ffi.AppearanceCatalogRecord>
+        get() = refreshedOn({ it is CoreChange.Appearance }) { core.appearanceCatalog() }
+
+    fun appearance(reference: ConversationRef): Flow<fr.messenfeur.core.ffi.ConversationAppearanceRecord> =
+        refreshedOn({ it is CoreChange.Appearance && it.reference == reference }) { core.conversationAppearance(reference) }
+
+    suspend fun setAppearance(reference: ConversationRef, theme: String?, palette: String?, wallpaper: String?) =
+        io { core.setConversationAppearance(reference, theme, palette, wallpaper) }
+
+    /** Loads Instagram's themes again when they are old; true when they changed. */
+    suspend fun refreshInstagramThemes(force: Boolean = false): Boolean = io {
+        core.refreshInstagramThemes(force).also { changed -> if (changed) changeFlow.tryEmit(CoreChange.Appearance(ConversationRef("", ""))) }
+    }
+
+    suspend fun setSharedTheme(reference: ConversationRef, theme: String) = io { core.setSharedTheme(reference, theme) }
+
+    suspend fun setWallpaperDim(reference: ConversationRef, dim: Boolean) = io { core.setWallpaperDim(reference, dim) }
+
+    suspend fun refreshSharedTheme(reference: ConversationRef) = io { core.refreshSharedTheme(reference) }
+
+    suspend fun addWallpaperPhoto(data: ByteArray, mimeType: String): String = io { core.addWallpaperPhoto(data, mimeType) }
+
+    suspend fun keepWallpaperImage(id: String, data: ByteArray, mimeType: String) = io { core.keepWallpaperImage(id, data, mimeType) }
 
     /** Message requests of every account, newest first. */
     val messageRequests: Flow<List<ConversationSummaryRecord>>
@@ -147,6 +189,12 @@ class Messenfeur private constructor(private val core: MessenfeurCore) {
     suspend fun loadMessageRequests() = io { core.loadMessageRequests() }
 
     /** The sticker packs the Instagram account can send. */
+    /** Stickers to send in this conversation (Instagram, Telegram, WhatsApp's recent ones). */
+    suspend fun stickerTray(reference: ConversationRef): List<StickerPackRecord> = io { core.stickerTray(reference) }
+
+    suspend fun sendSticker(reference: ConversationRef, sticker: StickerRecord, replyTo: String? = null): MessageRecord =
+        io { core.sendSticker(reference, sticker, replyTo) }
+
     suspend fun instagramStickerTray(accountId: String): List<StickerPackRecord> = io { core.instagramStickerTray(accountId) }
 
     suspend fun sendInstagramSticker(reference: ConversationRef, sticker: StickerRecord, replyTo: String? = null): MessageRecord =
@@ -182,6 +230,11 @@ class Messenfeur private constructor(private val core: MessenfeurCore) {
     suspend fun instagramLogin(input: Map<String, String>): LoginProgressRecord = io { core.instagramLogin(input) }
 
     suspend fun cancelInstagramLogin() = io { core.instagramLoginCancel() }
+
+    /** Advances the Messenger sign-in with the fields of the current step. */
+    suspend fun messengerLogin(input: Map<String, String>): LoginProgressRecord = io { core.messengerLogin(input) }
+
+    suspend fun cancelMessengerLogin() = io { core.messengerLoginCancel() }
 
     /** Opens the stored Instagram sessions; messages then arrive through [changes]. */
     suspend fun connectInstagram() = io { core.connectInstagram() }
@@ -258,6 +311,36 @@ class Messenfeur private constructor(private val core: MessenfeurCore) {
 
     suspend fun telegramConversationWith(accountId: String, contact: ContactRecord): ConversationRef =
         io { core.telegramConversationWith(accountId, contact) }
+
+    suspend fun telegramCreateGroup(accountId: String, title: String, people: List<ContactRecord>): ConversationRef =
+        io { core.telegramCreateGroup(accountId, title, people) }
+
+    // WhatsApp
+
+    /** Starts linking as a device: a QR code, or with [phoneNumber] a code to type on the phone. */
+    suspend fun whatsappLinkBegin(phoneNumber: String?): fr.messenfeur.core.ffi.WhatsAppLinkStep = io { core.whatsappLinkBegin(phoneNumber) }
+
+    /** The next linking step: a new QR code, the linked account, or a failure (waits up to 30 s). */
+    suspend fun whatsappLinkWait(): fr.messenfeur.core.ffi.WhatsAppLinkStep = io { core.whatsappLinkWait() }
+
+    suspend fun whatsappLinkCancel() = io { core.whatsappLinkCancel() }
+
+    /** Connects the linked WhatsApp accounts in the background. */
+    suspend fun connectWhatsApp() = io { core.connectWhatsapp() }
+
+    suspend fun whatsappSearch(accountId: String, query: String): List<ContactRecord> = io { core.whatsappSearch(accountId, query) }
+
+    suspend fun whatsappConversationWith(accountId: String, contact: ContactRecord): ConversationRef =
+        io { core.whatsappConversationWith(accountId, contact) }
+
+    suspend fun whatsappCreateGroup(accountId: String, title: String, people: List<ContactRecord>): ConversationRef =
+        io { core.whatsappCreateGroup(accountId, title, people) }
+
+    // Groups, on every service that has them
+
+    suspend fun groupDetails(reference: ConversationRef): fr.messenfeur.core.ffi.GroupDetailsRecord = io { core.groupDetails(reference) }
+
+    suspend fun editGroup(reference: ConversationRef, change: fr.messenfeur.core.ffi.GroupChangeRecord) = io { core.editGroup(reference, change) }
 
     /** The bytes of an encrypted attachment or picture, in memory only. Blocks on the network. */
     fun loadMediaBlocking(reference: String): ByteArray = core.loadMedia(reference)

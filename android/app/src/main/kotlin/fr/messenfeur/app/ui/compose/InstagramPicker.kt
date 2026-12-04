@@ -44,22 +44,27 @@ import fr.messenfeur.designsystem.ConversationAvatar
 import fr.messenfeur.designsystem.ServiceStyle
 
 /**
- * Instagram accounts found by search, in the new message screen. With [selected], each row
- * has a check box: people are being chosen for a group.
+ * Instagram or Messenger accounts found by search, in the new message screen. With
+ * [selected], each row has a check box: people are being chosen for a group.
  */
-fun LazyListScope.instagramResults(results: List<ContactRecord>, selected: Set<String>? = null, onPick: (ContactRecord) -> Unit) {
+fun LazyListScope.instagramResults(
+    results: List<ContactRecord>,
+    selected: Set<String>? = null,
+    style: ServiceStyle = ServiceStyle.Instagram,
+    onPick: (ContactRecord) -> Unit,
+) {
     itemsIndexed(results, key = { _, it -> it.id }) { index, contact ->
         val name = contact.name.ifBlank { contact.username }
         val checked = selected?.contains(contact.id)
         RecipientRow(
             name = name,
-            subtitle = "@${contact.username}",
+            subtitle = contact.username.takeIf(String::isNotBlank)?.let { "@$it" }.orEmpty(),
             shape = groupedItemShape(index == 0, index == results.lastIndex),
             onClick = { onPick(contact) },
             checked = checked,
             verified = contact.verified,
             avatar = {
-                ConversationAvatar(name, ServiceStyle.Instagram, isGroup = false, imageUrl = contact.avatarUrl, size = 44.dp)
+                ConversationAvatar(name, style, isGroup = false, imageUrl = contact.avatarUrl, size = 44.dp)
             },
         )
     }
@@ -99,7 +104,9 @@ internal fun RecipientRow(
                         Icon(Icons.Rounded.Verified, contentDescription = stringResource(R.string.compose_verified), tint = colors.primary, modifier = Modifier.padding(start = 4.dp).size(16.dp))
                     }
                 }
-                Text(subtitle, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (subtitle.isNotBlank()) {
+                    Text(subtitle, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
             }
             if (checked != null) Checkbox(checked = checked, onCheckedChange = null)
         }
@@ -117,7 +124,7 @@ fun FirstMessageSheet(contact: ContactRecord, busy: Boolean, onSend: (String) ->
             OutlinedTextField(
                 value = text,
                 onValueChange = { text = it },
-                label = { Text(stringResource(R.string.conversation_message_hint, stringResource(R.string.service_instagram))) },
+                label = { Text(stringResource(R.string.conversation_message_hint)) },
                 shape = MaterialTheme.shapes.large,
                 modifier = Modifier.fillMaxWidth(),
             )

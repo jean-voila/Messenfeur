@@ -7,6 +7,7 @@ import fr.messenfeur.core.ffi.AccountRecord
 import fr.messenfeur.core.ffi.CoreException
 import fr.messenfeur.core.ffi.LoginProgressRecord
 import fr.messenfeur.core.ffi.LoginStepRecord
+import fr.messenfeur.core.ffi.ServiceKind
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -21,6 +22,8 @@ data class LoginUiState(
     val busy: Boolean = true,
     val error: String? = null,
     val account: AccountRecord? = null,
+    /** Id of the service's first step, where the credentials go. */
+    val firstStep: String? = null,
 )
 
 /**
@@ -31,12 +34,22 @@ data class LoginUiState(
 /** Error texts of a sign-in screen; [linkExpired] is Signal's, when no code was scanned in time. */
 data class LoginMessages(val network: String, val service: String, val linkExpired: String = service)
 
-class InstagramLoginViewModel(private val messenfeur: Messenfeur, private val messages: LoginMessages) : ViewModel() {
+/** Sign-in to one of Meta's services, [ServiceKind.INSTAGRAM] or [ServiceKind.MESSENGER]: both return their own screens as steps. */
+class InstagramLoginViewModel(
+    private val messenfeur: Messenfeur,
+    private val messages: LoginMessages,
+    private val service: ServiceKind = ServiceKind.INSTAGRAM,
+) : ViewModel() {
 
     private val mutableState = MutableStateFlow(LoginUiState())
     val state: StateFlow<LoginUiState> = mutableState.asStateFlow()
     private var waiting: Job? = null
     private var lastUsername: String? = null
+    /** The first step, where the credentials go. */
+    private var firstStep: String? = null
+
+    private suspend fun login(input: Map<String, String>): LoginProgressRecord =
+        if (service == ServiceKind.MESSENGER) messenfeur.messengerLogin(input) else messenfeur.instagramLogin(input)
 
     init {
         advance(emptyMap())
@@ -64,13 +77,13 @@ class InstagramLoginViewModel(private val messenfeur: Messenfeur, private val me
         mutableState.update { it.copy(busy = true, error = null) }
         viewModelScope.launch {
             try {
-                when (val progress = messenfeur.instagramLogin(input)) {
+                when (val progress = login(input)) {
                     is LoginProgressRecord.Step -> show(progress.step)
                     is LoginProgressRecord.Complete -> mutableState.update { it.copy(busy = false, account = progress.account) }
                 }
             } catch (error: CoreException) {
                 val message = describe(error)
-                if (state.value.step?.id != CREDENTIALS) {
+                if (state.value.step?.id != firstStep) {
                     // The service ended the sign-in: start over from the credentials, keeping
                     // the username.
                     restart(message)
@@ -84,18 +97,19 @@ class InstagramLoginViewModel(private val messenfeur: Messenfeur, private val me
     private fun restart(message: String) {
         val username = state.value.values["username"] ?: lastUsername
         viewModelScope.launch {
-            val progress = runCatching { messenfeur.instagramLogin(emptyMap()) }.getOrNull()
+            val progress = runCatching { login(emptyMap()) }.getOrNull()
             val step = (progress as? LoginProgressRecord.Step)?.step
             mutableState.update {
-                LoginUiState(step = step, values = mapOf("username" to username.orEmpty()), busy = false, error = message)
+                LoginUiState(step = step, values = mapOf("username" to username.orEmpty()), busy = false, error = message, firstStep = firstStep)
             }
         }
     }
 
     private fun show(step: LoginStepRecord) {
         state.value.values["username"]?.let { lastUsername = it }
+        if (firstStep == null) firstStep = step.id
         // A new step starts with its own values; a password is never kept across steps.
-        mutableState.update { LoginUiState(step = step, values = step.fields.associate { it.id to it.defaultValue }, busy = false) }
+        mutableState.update { LoginUiState(step = step, values = step.fields.associate { it.id to it.defaultValue }, busy = false, firstStep = firstStep) }
         if (step.kind == "display_and_wait") {
             // Instagram waits for an approval elsewhere: keep asking until the step changes.
             // The call returns once the service moved on (approved, refused or expired).
@@ -115,11 +129,12 @@ class InstagramLoginViewModel(private val messenfeur: Messenfeur, private val me
 
     fun cancel() {
         waiting?.cancel()
-        viewModelScope.launch { runCatching { messenfeur.cancelInstagramLogin() } }
+        viewModelScope.launch {
+            runCatching { if (service == ServiceKind.MESSENGER) messenfeur.cancelMessengerLogin() else messenfeur.cancelInstagramLogin() }
+        }
     }
 
     private companion object {
         const val WAIT_INTERVAL_MS = 500L
-        const val CREDENTIALS = "credentials"
     }
 }

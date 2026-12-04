@@ -14,26 +14,36 @@ pub use ids::{AccountId, ConversationKey, MessageId};
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum Service {
     Instagram,
+    Messenger,
     Signal,
     Telegram,
+    WhatsApp,
     Sms,
 }
 
 impl Service {
-    pub const ALL: [Service; 4] = [Service::Instagram, Service::Signal, Service::Telegram, Service::Sms];
+    pub const ALL: [Service; 6] =
+        [Service::Instagram, Service::Messenger, Service::Signal, Service::Telegram, Service::WhatsApp, Service::Sms];
 
     /// Stable identifier used in storage and account ids. Never shown to the user.
     pub fn code(self) -> &'static str {
         match self {
             Service::Instagram => "instagram",
+            Service::Messenger => "messenger",
             Service::Signal => "signal",
             Service::Telegram => "telegram",
+            Service::WhatsApp => "whatsapp",
             Service::Sms => "sms",
         }
     }
 
     pub fn from_code(code: &str) -> Option<Service> {
         Service::ALL.into_iter().find(|service| service.code() == code)
+    }
+
+    /// Meta's services, which share one client: Instagram and Messenger.
+    pub fn is_meta(self) -> bool {
+        matches!(self, Service::Instagram | Service::Messenger)
     }
 
     /// What the service lets a client do. The interface only offers these actions.
@@ -118,9 +128,9 @@ impl Conversation {
     }
 
     /// The account's conversation with itself: Signal's Note to Self, Telegram's Saved
-    /// Messages (a private chat's id is its user's id).
+    /// Messages (a private chat's id is its user's id), WhatsApp's chat with oneself.
     pub fn is_note_to_self(&self) -> bool {
-        matches!(self.key.account.service(), Service::Signal | Service::Telegram)
+        matches!(self.key.account.service(), Service::Signal | Service::Telegram | Service::WhatsApp)
             && self.kind == ConversationKind::Direct
             && self.key.remote_id == self.key.account.local()
     }
@@ -158,6 +168,11 @@ pub enum ContentKind {
     Call,
     /// A payment, or a request to turn payments on.
     Payment,
+    /// Something that happened in the conversation (see [`EventKind`]). In previews, the text
+    /// is the event's code, then `:` and its value when it has one.
+    Event,
+    /// A line from the service about the conversation, in its own words.
+    Notice,
     /// Something the service sent that Messenfeur cannot show yet.
     Other,
 }
@@ -179,6 +194,8 @@ impl ContentKind {
             ContentKind::Poll => "poll",
             ContentKind::Call => "call",
             ContentKind::Payment => "payment",
+            ContentKind::Event => "event",
+            ContentKind::Notice => "notice",
             ContentKind::Other => "other",
         }
     }
@@ -196,9 +213,11 @@ impl ContentKind {
             "file" => ContentKind::File,
             "ephemeral_photo" => ContentKind::EphemeralPhoto,
             "ephemeral_video" => ContentKind::EphemeralVideo,
+            "notice" => ContentKind::Notice,
             "poll" => ContentKind::Poll,
             "call" => ContentKind::Call,
             "payment" => ContentKind::Payment,
+            "event" => ContentKind::Event,
             "other" => ContentKind::Other,
             _ => return None,
         })
@@ -251,9 +270,115 @@ pub enum MessageBody {
     /// A payment or a payment activation. Amounts are only readable by a wallet: the
     /// notification shows the note.
     Payment { kind: PaymentKind, note: Option<String> },
+    /// Something that happened in the conversation, for the apps to word in the person's
+    /// language. The message's sender is who did it; `actor` is their name when the service
+    /// gave it, `people` the names of those it concerns, `value` a title or a duration.
+    Event { kind: EventKind, actor: Option<String>, people: Vec<String>, value: Option<String> },
     /// A service item Messenfeur cannot display yet. The description says what it is, in the
     /// service's words; it may be empty.
     Unsupported { description: String },
+}
+
+/// What happened, for [`MessageBody::Event`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum EventKind {
+    /// The sender joined the service (a contact signed up).
+    JoinedService,
+    /// The sender created the group; `value` is its title.
+    GroupCreated,
+    /// The sender added `people`.
+    MembersAdded,
+    /// The sender joined the group (by link, request or themselves).
+    MemberJoined,
+    /// The sender left the group.
+    MemberLeft,
+    /// The sender removed `people`.
+    MemberRemoved,
+    /// The sender renamed the group to `value`.
+    TitleChanged,
+    PhotoChanged,
+    PhotoRemoved,
+    DescriptionChanged,
+    /// The sender pinned a message.
+    MessagePinned,
+    ScreenshotTaken,
+    /// Disappearing messages: `value` is the timer in seconds, `0` when turned off.
+    TimerChanged,
+    /// A group call or video chat started, or ended (`value`: its length in seconds).
+    GroupCallStarted,
+    GroupCallEnded,
+    /// The sender made `people` admins, or no longer admins.
+    AdminsAdded,
+    AdminsRemoved,
+    /// The sender gave a gift or a subscription.
+    Gift,
+    /// The group moved to a larger kind of group (Telegram's supergroups).
+    GroupUpgraded,
+    /// The sender's number changed (`value`: nothing, for privacy).
+    NumberChanged,
+    /// The conversation's safety number with the sender changed.
+    SafetyNumberChanged,
+    /// Anything else; `value` is the service's own wording when it gives one.
+    Other,
+}
+
+impl EventKind {
+    pub const ALL: [EventKind; 22] = [
+        EventKind::JoinedService,
+        EventKind::GroupCreated,
+        EventKind::MembersAdded,
+        EventKind::MemberJoined,
+        EventKind::MemberLeft,
+        EventKind::MemberRemoved,
+        EventKind::TitleChanged,
+        EventKind::PhotoChanged,
+        EventKind::PhotoRemoved,
+        EventKind::DescriptionChanged,
+        EventKind::MessagePinned,
+        EventKind::ScreenshotTaken,
+        EventKind::TimerChanged,
+        EventKind::GroupCallStarted,
+        EventKind::GroupCallEnded,
+        EventKind::AdminsAdded,
+        EventKind::AdminsRemoved,
+        EventKind::Gift,
+        EventKind::GroupUpgraded,
+        EventKind::NumberChanged,
+        EventKind::SafetyNumberChanged,
+        EventKind::Other,
+    ];
+
+    pub fn code(self) -> &'static str {
+        match self {
+            EventKind::JoinedService => "joined_service",
+            EventKind::GroupCreated => "group_created",
+            EventKind::MembersAdded => "members_added",
+            EventKind::MemberJoined => "member_joined",
+            EventKind::MemberLeft => "member_left",
+            EventKind::MemberRemoved => "member_removed",
+            EventKind::TitleChanged => "title_changed",
+            EventKind::PhotoChanged => "photo_changed",
+            EventKind::PhotoRemoved => "photo_removed",
+            EventKind::DescriptionChanged => "description_changed",
+            EventKind::MessagePinned => "message_pinned",
+            EventKind::ScreenshotTaken => "screenshot_taken",
+            EventKind::TimerChanged => "timer_changed",
+            EventKind::GroupCallStarted => "group_call_started",
+            EventKind::GroupCallEnded => "group_call_ended",
+            EventKind::AdminsAdded => "admins_added",
+            EventKind::AdminsRemoved => "admins_removed",
+            EventKind::Gift => "gift",
+            EventKind::GroupUpgraded => "group_upgraded",
+            EventKind::NumberChanged => "number_changed",
+            EventKind::SafetyNumberChanged => "safety_number_changed",
+            EventKind::Other => "other",
+        }
+    }
+
+    /// Unknown codes, from a newer version, read as `Other`.
+    pub fn from_code(code: &str) -> EventKind {
+        EventKind::ALL.into_iter().find(|kind| kind.code() == code).unwrap_or(EventKind::Other)
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -396,12 +521,19 @@ impl MessageBody {
             },
             MessageBody::Ephemeral { video: false, .. } => Preview { kind: ContentKind::EphemeralPhoto, text: String::new() },
             MessageBody::Ephemeral { video: true, .. } => Preview { kind: ContentKind::EphemeralVideo, text: String::new() },
-            MessageBody::Notice { text } => Preview { kind: ContentKind::Text, text: first_line(text) },
+            MessageBody::Notice { text } => Preview { kind: ContentKind::Notice, text: first_line(text) },
             MessageBody::Poll { question, .. } => Preview { kind: ContentKind::Poll, text: first_line(question) },
             MessageBody::Call { .. } => Preview { kind: ContentKind::Call, text: String::new() },
             MessageBody::Payment { note, .. } => {
                 Preview { kind: ContentKind::Payment, text: note.as_deref().map(first_line).unwrap_or_default() }
             }
+            MessageBody::Event { kind, value, .. } => Preview {
+                kind: ContentKind::Event,
+                text: match value {
+                    Some(value) => format!("{}:{}", kind.code(), first_line(value)),
+                    None => kind.code().to_owned(),
+                },
+            },
             MessageBody::Unsupported { description } => Preview { kind: ContentKind::Other, text: first_line(description) },
         }
     }
@@ -506,6 +638,31 @@ impl InboxFilter {
     }
 }
 
+/// A space the person sorts conversations into (Work, Family…). Local to this device.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Space {
+    pub id: String,
+    pub name: String,
+    /// An emoji, or `icon:<name>` for one of the apps' icons.
+    pub symbol: String,
+    /// ARGB.
+    pub color: u32,
+}
+
+/// How a conversation looks: this device's choices (ids from the catalogs) and the theme its
+/// service shows to everyone in it.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct ConversationLook {
+    pub theme: Option<String>,
+    pub palette: Option<String>,
+    pub wallpaper: Option<String>,
+    pub service_theme: Option<String>,
+    /// When the service's theme was last read, ms.
+    pub service_checked_ms: i64,
+    /// The wallpaper is dimmed behind the messages.
+    pub dim: bool,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -515,7 +672,9 @@ mod tests {
         for service in Service::ALL {
             assert_eq!(Service::from_code(service.code()), Some(service));
         }
-        assert_eq!(Service::from_code("whatsapp"), None);
+        assert_eq!(Service::from_code("whatsapp"), Some(Service::WhatsApp));
+        assert_eq!(Service::from_code("messenger"), Some(Service::Messenger));
+        assert_eq!(Service::from_code("matrix"), None);
     }
 
     #[test]
@@ -601,12 +760,28 @@ mod tests {
             ContentKind::File,
             ContentKind::EphemeralPhoto,
             ContentKind::EphemeralVideo,
+            ContentKind::Poll,
+            ContentKind::Call,
+            ContentKind::Payment,
+            ContentKind::Event,
             ContentKind::Other,
         ] {
             assert_eq!(ContentKind::from_code(kind.code()), Some(kind));
         }
         assert_eq!(ContentKind::for_mime_type("image/gif"), ContentKind::Gif);
         assert_eq!(ContentKind::for_mime_type("audio/mp4"), ContentKind::Audio);
+    }
+
+    #[test]
+    fn event_codes_round_trip_and_preview() {
+        for kind in EventKind::ALL {
+            assert_eq!(EventKind::from_code(kind.code()), kind);
+        }
+        assert_eq!(EventKind::from_code("from_the_future"), EventKind::Other);
+        let renamed = MessageBody::Event { kind: EventKind::TitleChanged, actor: None, people: vec![], value: Some("Crew\nmore".into()) };
+        assert_eq!(renamed.preview(), Preview { kind: ContentKind::Event, text: "title_changed:Crew".into() });
+        let joined = MessageBody::Event { kind: EventKind::JoinedService, actor: Some("Ada".into()), people: vec![], value: None };
+        assert_eq!(joined.preview().text, "joined_service");
     }
 
     fn photo() -> Attachment {

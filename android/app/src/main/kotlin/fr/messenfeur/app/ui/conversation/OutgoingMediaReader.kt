@@ -42,6 +42,10 @@ object OutgoingMediaReader {
                 val data = resolver.openInputStream(uri)?.use { it.readBytes() } ?: throw MediaRejected(tooLarge = false)
                 if (data.size > MAX_BYTES) throw MediaRejected(tooLarge = true)
                 val (width, height, duration) = if (mime.startsWith("video/")) videoInfo(context, uri) else Triple(null, null, null)
+                fr.messenfeur.app.media.OutgoingPreviews.put(
+                    uri.toString(),
+                    if (mime.startsWith("video/")) videoStill(context, uri) else data.takeIf { it.size <= 8 * 1024 * 1024 },
+                )
                 OutgoingMedia(
                     kind = if (mime == "image/gif") ContentKind.GIF else ContentKind.VIDEO,
                     mimeType = mime,
@@ -86,7 +90,26 @@ object OutgoingMediaReader {
             localUri = uri.toString(),
         )
         bitmap.recycle()
+        fr.messenfeur.app.media.OutgoingPreviews.put(result.localUri, bytes)
         return result
+    }
+
+    /** A still of the video's first frame, for the bubble while it uploads. */
+    private fun videoStill(context: Context, uri: Uri): ByteArray? {
+        val retriever = MediaMetadataRetriever()
+        return try {
+            retriever.setDataSource(context, uri)
+            val frame = retriever.getScaledFrameAtTime(0, MediaMetadataRetriever.OPTION_CLOSEST_SYNC, 720, 720) ?: return null
+            ByteArrayOutputStream().use { out ->
+                frame.compress(Bitmap.CompressFormat.JPEG, 85, out)
+                frame.recycle()
+                out.toByteArray()
+            }
+        } catch (_: RuntimeException) {
+            null
+        } finally {
+            retriever.release()
+        }
     }
 
     private fun videoInfo(context: Context, uri: Uri): Triple<UInt?, UInt?, ULong?> {
@@ -112,11 +135,17 @@ class VoiceRecorder(private val context: Context) {
     private var output: RandomAccessFile? = null
     private var startedAt = 0L
     private val levels = mutableListOf<Float>()
+    private var opus = false
 
     val elapsedMs: Long get() = if (recorder == null) 0 else SystemClock.elapsedRealtime() - startedAt
 
-    fun start() {
-        val file = File.createTempFile("voice-", ".m4a", context.noBackupFilesDir)
+    /**
+     * Starts recording. [opus] records Opus in Ogg, the only voice format Telegram and
+     * WhatsApp play everywhere; otherwise AAC in MPEG-4, as Signal and Instagram send.
+     */
+    fun start(opus: Boolean = false) {
+        this.opus = opus
+        val file = File.createTempFile("voice-", if (opus) ".ogg" else ".m4a", context.noBackupFilesDir)
         val target = try {
             RandomAccessFile(file, "rw")
         } finally {
@@ -131,11 +160,18 @@ class VoiceRecorder(private val context: Context) {
             created = newRecorder()
             created.apply {
                 setAudioSource(MediaRecorder.AudioSource.MIC)
-                setOutputFormat(MediaRecorder.OutputFormat.MPEG_4)
-                setAudioEncoder(MediaRecorder.AudioEncoder.AAC)
-                setAudioSamplingRate(44_100)
+                if (opus) {
+                    setOutputFormat(MediaRecorder.OutputFormat.OGG)
+                    setAudioEncoder(MediaRecorder.AudioEncoder.OPUS)
+                    setAudioSamplingRate(48_000)
+                    setAudioEncodingBitRate(32_000)
+                } else {
+                    setOutputFormat(MediaRecorder.OutputFormat.MPEG_4)
+                    setAudioEncoder(MediaRecorder.AudioEncoder.AAC)
+                    setAudioSamplingRate(44_100)
+                    setAudioEncodingBitRate(64_000)
+                }
                 setAudioChannels(1)
-                setAudioEncodingBitRate(64_000)
                 setOutputFile(target.fd)
                 prepare()
                 start()
@@ -174,8 +210,8 @@ class VoiceRecorder(private val context: Context) {
             target.readFully(data)
             OutgoingMedia(
                 kind = ContentKind.VOICE,
-                mimeType = "audio/mp4",
-                fileName = "voice.m4a",
+                mimeType = if (opus) "audio/ogg" else "audio/mp4",
+                fileName = if (opus) "voice.ogg" else "voice.m4a",
                 data = data,
                 width = null,
                 height = null,

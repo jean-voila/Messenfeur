@@ -119,7 +119,7 @@ internal fun VoiceHoldButton(
         true
     }
     Box(
-        modifier = Modifier.size(44.dp)
+        modifier = Modifier.size(52.dp)
             .semantics {
                 role = Role.Button
                 contentDescription = label
@@ -269,7 +269,7 @@ internal fun VoicePreviewBar(media: OutgoingMedia, onDiscard: () -> Unit, onSend
         Surface(
             shape = CircleShape,
             color = MaterialTheme.colorScheme.surfaceContainerHigh,
-            modifier = Modifier.weight(1f).heightIn(min = 44.dp),
+            modifier = Modifier.weight(1f).heightIn(min = 52.dp),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(horizontal = 2.dp)) {
                 FilledTonalIconButton(onClick = ::togglePlayback, enabled = !preparing) {
@@ -297,12 +297,12 @@ internal fun VoicePreviewBar(media: OutgoingMedia, onDiscard: () -> Unit, onSend
                     }
                 }
                 Text(formatDuration(media.durationMs?.toLong() ?: 0L), style = MaterialTheme.typography.labelLarge)
-                IconButton(onClick = onDiscard) {
+                fr.messenfeur.app.ui.common.CircleIconButton(onClick = onDiscard) {
                     Icon(Icons.Rounded.Close, stringResource(R.string.conversation_recording_cancel))
                 }
             }
         }
-        FilledIconButton(onClick = onSend, modifier = Modifier.size(48.dp)) {
+        FilledIconButton(onClick = onSend, modifier = Modifier.size(52.dp)) {
             Icon(Icons.AutoMirrored.Rounded.Send, stringResource(R.string.conversation_send))
         }
     }

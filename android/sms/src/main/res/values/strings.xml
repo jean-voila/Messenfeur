@@ -3,8 +3,10 @@
     <string name="sms_account_name">SMS</string>
     <string name="sms_not_default">Messenfeur is not the default SMS app</string>
     <string name="sms_send_needs_default">Make Messenfeur the default SMS app to send SMS</string>
-    <string name="sms_send_group_unsupported">Group messages need MMS, which Messenfeur cannot send yet</string>
-    <string name="sms_send_mms_unsupported">Messenfeur cannot send MMS yet</string>
+    <string name="sms_send_mms_unsupported">This content cannot be sent by MMS</string>
+    <string name="sms_send_too_large">Too large for MMS</string>
+    <string name="sms_error_mms_data">MMS needs mobile data</string>
+    <string name="sms_error_mms_code">The MMS could not be sent (error %1$d)</string>
     <string name="sms_send_refused">The SMS could not be stored</string>
     <string name="sms_send_failed">The SMS could not be sent</string>
     <string name="sms_error_no_service">No mobile network</string>

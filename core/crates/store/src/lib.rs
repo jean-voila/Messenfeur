@@ -7,8 +7,8 @@
 mod rows;
 
 use messenfeur_model::{
-    Account, AccountId, ContentKind, Conversation, ConversationKey, InboxFilter, Message, MessageBody, MessageId, MessageState,
-    Sender,
+    Account, AccountId, ContentKind, Conversation, ConversationKey, ConversationLook, InboxFilter, Message, MessageBody, MessageId,
+    MessageState, Sender, Space,
 };
 use rusqlite::{Connection, OptionalExtension, params};
 use std::path::Path;
@@ -16,7 +16,16 @@ use zeroize::Zeroizing;
 
 pub use rows::{ConversationSummary, LastMessage};
 
-const SCHEMA_VERSION: i64 = 11;
+/// Where a media reference is stored, from [`Store::attachment_owner`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AttachmentOwner {
+    pub conversation_remote_id: String,
+    pub message_remote_id: Option<String>,
+    pub position: usize,
+    pub preview: bool,
+}
+
+const SCHEMA_VERSION: i64 = 16;
 
 #[derive(Debug, thiserror::Error)]
 pub enum StoreError {
@@ -83,7 +92,7 @@ impl Store {
         if version > SCHEMA_VERSION {
             return Err(StoreError::NewerSchema(version));
         }
-        let migrations: [(i64, &str); 11] = [
+        let migrations: [(i64, &str); 16] = [
             (1, include_str!("schema.sql")),
             (2, include_str!("schema_v2.sql")),
             (3, include_str!("schema_v3.sql")),
@@ -95,6 +104,11 @@ impl Store {
             (9, include_str!("schema_v9.sql")),
             (10, include_str!("schema_v10.sql")),
             (11, include_str!("schema_v11.sql")),
+            (12, include_str!("schema_v12.sql")),
+            (13, include_str!("schema_v13.sql")),
+            (14, include_str!("schema_v14.sql")),
+            (15, include_str!("schema_v15.sql")),
+            (16, include_str!("schema_v16.sql")),
         ];
         for (target, sql) in migrations {
             if version < target {
@@ -276,12 +290,17 @@ impl Store {
     /// participant names and handles, case-insensitively.
     /// The inbox, or the archive with `archived`. Message requests are listed apart.
     pub fn inbox(&self, filter: InboxFilter, query: Option<&str>, archived: bool) -> Result<Vec<ConversationSummary>> {
-        self.list(filter, query, archived, false)
+        self.list(filter, query, archived, false, None)
+    }
+
+    /// The inbox of one space.
+    pub fn space_inbox(&self, filter: InboxFilter, query: Option<&str>, archived: bool, space: &str) -> Result<Vec<ConversationSummary>> {
+        self.list(filter, query, archived, false, Some(space))
     }
 
     /// Message requests, newest first.
     pub fn message_requests(&self, filter: InboxFilter) -> Result<Vec<ConversationSummary>> {
-        self.list(filter, None, false, true)
+        self.list(filter, None, false, true, None)
     }
 
     /// Moves a message request to the inbox once the account accepted it.
@@ -305,7 +324,14 @@ impl Store {
         )? > 0)
     }
 
-    fn list(&self, filter: InboxFilter, query: Option<&str>, archived: bool, requests: bool) -> Result<Vec<ConversationSummary>> {
+    fn list(
+        &self,
+        filter: InboxFilter,
+        query: Option<&str>,
+        archived: bool,
+        requests: bool,
+        space: Option<&str>,
+    ) -> Result<Vec<ConversationSummary>> {
         let service = match filter {
             InboxFilter::All => None,
             InboxFilter::Only(service) => Some(service.code()),
@@ -317,7 +343,8 @@ impl Store {
         let mut statement = self.connection.prepare_cached(
             "SELECT c.account_id, c.remote_id, c.kind, c.title, c.last_activity_ms, c.unread_count,
                     c.muted, c.pinned, c.archived,
-                    m.preview, m.sender_remote_id, m.state, m.state_reason, m.sent_at_ms, m.preview_kind, c.request AS request
+                    m.preview, m.sender_remote_id, m.state, m.state_reason, m.sent_at_ms, m.preview_kind, c.request AS request,
+                    c.space_id
              FROM conversations c
              JOIN accounts a ON a.id = c.account_id
              LEFT JOIN messages m ON m.id = (
@@ -326,6 +353,7 @@ impl Store {
                  ORDER BY sent_at_ms DESC, id DESC LIMIT 1)
              WHERE c.archived = ?1 AND c.request = ?4
                AND (?2 IS NULL OR a.service = ?2)
+               AND (?5 IS NULL OR c.space_id = ?5)
                AND (?3 IS NULL
                     OR c.title LIKE ?3 ESCAPE '\\'
                     OR EXISTS (SELECT 1 FROM participants p
@@ -335,7 +363,7 @@ impl Store {
              ORDER BY c.pinned DESC, c.last_activity_ms DESC",
         )?;
         let summaries = statement
-            .query_map(params![archived, service, pattern, requests], rows::summary_from_row)?
+            .query_map(params![archived, service, pattern, requests, space], rows::summary_from_row)?
             .collect::<rusqlite::Result<Vec<_>>>()?;
         summaries
             .into_iter()
@@ -369,6 +397,198 @@ impl Store {
             params![key.account.to_string(), key.remote_id, pinned, muted, archived],
         )?;
         Ok(())
+    }
+
+    // Spaces
+
+    /// Spaces in the person's order.
+    pub fn spaces(&self) -> Result<Vec<Space>> {
+        let mut statement = self.connection.prepare_cached("SELECT id, name, symbol, color FROM spaces ORDER BY position, rowid")?;
+        let rows = statement.query_map([], |row| {
+            Ok(Space { id: row.get(0)?, name: row.get(1)?, symbol: row.get(2)?, color: row.get::<_, i64>(3)? as u32 })
+        })?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// Adds a space at the end, or updates one with the same id.
+    pub fn upsert_space(&self, space: &Space) -> Result<()> {
+        if space.name.trim().is_empty() {
+            return Err(StoreError::Invalid("a space needs a name"));
+        }
+        self.connection.execute(
+            "INSERT INTO spaces (id, name, symbol, color, position)
+             VALUES (?1, ?2, ?3, ?4, (SELECT coalesce(max(position), -1) + 1 FROM spaces))
+             ON CONFLICT (id) DO UPDATE SET name = excluded.name, symbol = excluded.symbol, color = excluded.color",
+            params![space.id, space.name.trim(), space.symbol, i64::from(space.color)],
+        )?;
+        Ok(())
+    }
+
+    /// Deletes a space; its conversations go back to the inbox only.
+    pub fn delete_space(&self, id: &str) -> Result<()> {
+        self.connection.execute("UPDATE conversations SET space_id = NULL WHERE space_id = ?1", [id])?;
+        self.connection.execute("DELETE FROM spaces WHERE id = ?1", [id])?;
+        Ok(())
+    }
+
+    /// Puts the spaces in this order; ids not listed keep their place after them.
+    pub fn order_spaces(&self, ids: &[String]) -> Result<()> {
+        for (position, id) in ids.iter().enumerate() {
+            self.connection.execute("UPDATE spaces SET position = ?2 WHERE id = ?1", params![id, position as i64])?;
+        }
+        Ok(())
+    }
+
+    /// Moves a conversation into a space, or out of every space with `None`.
+    pub fn set_conversation_space(&self, key: &ConversationKey, space: Option<&str>) -> Result<()> {
+        let changed = self.connection.execute(
+            "UPDATE conversations SET space_id = ?3 WHERE account_id = ?1 AND remote_id = ?2",
+            params![key.account.to_string(), key.remote_id, space],
+        )?;
+        if changed == 0 {
+            return Err(StoreError::NotFound(format!("conversation {}", key.remote_id)));
+        }
+        Ok(())
+    }
+
+    /// The space a conversation is in.
+    pub fn conversation_space(&self, key: &ConversationKey) -> Result<Option<String>> {
+        Ok(self
+            .connection
+            .query_row(
+                "SELECT space_id FROM conversations WHERE account_id = ?1 AND remote_id = ?2",
+                params![key.account.to_string(), key.remote_id],
+                |row| row.get(0),
+            )
+            .optional()?
+            .flatten())
+    }
+
+    /// Unread conversations of each space, by space id.
+    pub fn space_unread(&self) -> Result<std::collections::HashMap<String, u32>> {
+        let mut statement = self.connection.prepare_cached(
+            "SELECT space_id, count(*) FROM conversations
+             WHERE space_id IS NOT NULL AND unread_count > 0 AND archived = 0 AND request = 0 GROUP BY space_id",
+        )?;
+        let rows = statement.query_map([], |row| Ok((row.get::<_, String>(0)?, row.get::<_, i64>(1)? as u32)))?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    // Looks
+
+    pub fn look(&self, key: &ConversationKey) -> Result<ConversationLook> {
+        Ok(self
+            .connection
+            .query_row(
+                "SELECT theme, palette, wallpaper, service_theme, service_checked_ms, dim FROM conversation_looks
+                 WHERE account_id = ?1 AND conversation_remote_id = ?2",
+                params![key.account.to_string(), key.remote_id],
+                |row| {
+                    Ok(ConversationLook {
+                        theme: row.get(0)?,
+                        palette: row.get(1)?,
+                        wallpaper: row.get(2)?,
+                        service_theme: row.get(3)?,
+                        service_checked_ms: row.get(4)?,
+                        dim: row.get(5)?,
+                    })
+                },
+            )
+            .optional()?
+            .unwrap_or_default())
+    }
+
+    /// Stores this device's choices for a conversation. Photos no conversation uses any more
+    /// are deleted.
+    pub fn set_local_look(&self, key: &ConversationKey, theme: Option<&str>, palette: Option<&str>, wallpaper: Option<&str>) -> Result<()> {
+        self.connection.execute(
+            "INSERT INTO conversation_looks (account_id, conversation_remote_id, theme, palette, wallpaper)
+             SELECT ?1, ?2, ?3, ?4, ?5 WHERE EXISTS (SELECT 1 FROM conversations WHERE account_id = ?1 AND remote_id = ?2)
+             ON CONFLICT (account_id, conversation_remote_id) DO UPDATE SET
+                theme = excluded.theme, palette = excluded.palette, wallpaper = excluded.wallpaper",
+            params![key.account.to_string(), key.remote_id, theme, palette, wallpaper],
+        )?;
+        self.connection.execute(
+            "DELETE FROM wallpaper_images WHERE id LIKE 'photo:%'
+               AND id NOT IN (SELECT wallpaper FROM conversation_looks WHERE wallpaper IS NOT NULL)",
+            [],
+        )?;
+        Ok(())
+    }
+
+    /// Dims the conversation's wallpaper behind the messages, or not.
+    pub fn set_look_dim(&self, key: &ConversationKey, dim: bool) -> Result<()> {
+        self.connection.execute(
+            "INSERT INTO conversation_looks (account_id, conversation_remote_id, dim)
+             SELECT ?1, ?2, ?3 WHERE EXISTS (SELECT 1 FROM conversations WHERE account_id = ?1 AND remote_id = ?2)
+             ON CONFLICT (account_id, conversation_remote_id) DO UPDATE SET dim = excluded.dim",
+            params![key.account.to_string(), key.remote_id, dim],
+        )?;
+        Ok(())
+    }
+
+    /// Stores the theme the service shows in a conversation (`None` for its default), and
+    /// when it was read.
+    pub fn set_service_theme(&self, key: &ConversationKey, theme: Option<&str>, checked_ms: i64) -> Result<bool> {
+        let before = self.look(key)?.service_theme;
+        self.connection.execute(
+            "INSERT INTO conversation_looks (account_id, conversation_remote_id, service_theme, service_checked_ms)
+             SELECT ?1, ?2, ?3, ?4 WHERE EXISTS (SELECT 1 FROM conversations WHERE account_id = ?1 AND remote_id = ?2)
+             ON CONFLICT (account_id, conversation_remote_id) DO UPDATE SET
+                service_theme = excluded.service_theme, service_checked_ms = excluded.service_checked_ms",
+            params![key.account.to_string(), key.remote_id, theme, checked_ms],
+        )?;
+        Ok(before.as_deref() != theme)
+    }
+
+    /// Notes that the service's theme is being read, so it is not asked again soon.
+    pub fn mark_service_theme_checked(&self, key: &ConversationKey, checked_ms: i64) -> Result<()> {
+        self.connection.execute(
+            "INSERT INTO conversation_looks (account_id, conversation_remote_id, service_checked_ms)
+             SELECT ?1, ?2, ?3 WHERE EXISTS (SELECT 1 FROM conversations WHERE account_id = ?1 AND remote_id = ?2)
+             ON CONFLICT (account_id, conversation_remote_id) DO UPDATE SET service_checked_ms = excluded.service_checked_ms",
+            params![key.account.to_string(), key.remote_id, checked_ms],
+        )?;
+        Ok(())
+    }
+
+    /// A service's theme catalog (JSON) and when it was loaded.
+    pub fn service_catalog(&self, service: &str) -> Result<Option<(String, i64)>> {
+        Ok(self
+            .connection
+            .query_row("SELECT catalog, updated_ms FROM service_themes WHERE service = ?1", [service], |row| {
+                Ok((row.get(0)?, row.get(1)?))
+            })
+            .optional()?)
+    }
+
+    pub fn set_service_catalog(&self, service: &str, catalog: &str, updated_ms: i64) -> Result<()> {
+        self.connection.execute(
+            "INSERT INTO service_themes (service, catalog, updated_ms) VALUES (?1, ?2, ?3)
+             ON CONFLICT (service) DO UPDATE SET catalog = excluded.catalog, updated_ms = excluded.updated_ms",
+            params![service, catalog, updated_ms],
+        )?;
+        Ok(())
+    }
+
+    /// Keeps a wallpaper picture (a photo of the person, or a theme background).
+    pub fn put_wallpaper_image(&self, id: &str, mime: &str, data: &[u8], now_ms: i64) -> Result<()> {
+        self.connection.execute(
+            "INSERT OR REPLACE INTO wallpaper_images (id, mime, data, created_ms) VALUES (?1, ?2, ?3, ?4)",
+            params![id, mime, data, now_ms],
+        )?;
+        Ok(())
+    }
+
+    pub fn wallpaper_image(&self, id: &str) -> Result<Option<Vec<u8>>> {
+        Ok(self
+            .connection
+            .query_row("SELECT data FROM wallpaper_images WHERE id = ?1", [id], |row| row.get(0))
+            .optional()?)
+    }
+
+    pub fn has_wallpaper_image(&self, id: &str) -> Result<bool> {
+        Ok(self.connection.query_row("SELECT EXISTS (SELECT 1 FROM wallpaper_images WHERE id = ?1)", [id], |row| row.get(0))?)
     }
 
     // Messages
@@ -545,6 +765,41 @@ impl Store {
         }
     }
 
+    /// Where a media reference of this account is stored: the message's conversation and service
+    /// id, the attachment's position, and whether it is the attachment's preview.
+    pub fn attachment_owner(&self, account: &AccountId, reference: &str) -> Result<Option<AttachmentOwner>> {
+        Ok(self
+            .connection
+            .query_row(
+                "SELECT m.conversation_remote_id, m.remote_id, a.position, a.preview_ref = ?2
+                 FROM attachments a JOIN messages m ON m.id = a.message_id
+                 WHERE m.account_id = ?1 AND (a.remote_ref = ?2 OR a.preview_ref = ?2)
+                 LIMIT 1",
+                params![account.to_string(), reference],
+                |row| {
+                    Ok(AttachmentOwner {
+                        conversation_remote_id: row.get(0)?,
+                        message_remote_id: row.get(1)?,
+                        position: row.get::<_, i64>(2)? as usize,
+                        preview: row.get(3)?,
+                    })
+                },
+            )
+            .optional()?)
+    }
+
+    /// Replaces a media reference the service no longer knows by the one it gives now.
+    pub fn replace_attachment_reference(&self, old: &str, new: &str) -> Result<()> {
+        self.connection.execute(
+            "UPDATE attachments SET
+                 remote_ref = CASE WHEN remote_ref = ?1 THEN ?2 ELSE remote_ref END,
+                 preview_ref = CASE WHEN preview_ref = ?1 THEN ?2 ELSE preview_ref END
+             WHERE remote_ref = ?1 OR preview_ref = ?1",
+            params![old, new],
+        )?;
+        Ok(())
+    }
+
     pub fn message_by_remote_id(&self, account: &AccountId, remote_id: &str) -> Result<Option<Message>> {
         let id: Option<String> = self
             .connection
@@ -581,6 +836,26 @@ impl Store {
             .query_map(rusqlite::params_from_iter(values.iter().map(|value| value.as_ref())), rows::message_from_row)?
             .collect::<rusqlite::Result<Vec<_>>>()?;
         messages.into_iter().map(|message| self.with_attachments(message?)).collect()
+    }
+
+    /// The latest distinct attachments of this kind in all of an account's conversations,
+    /// newest first: the stickers it recently sent or received.
+    pub fn recent_attachments(&self, account: &AccountId, kind: ContentKind, limit: u32) -> Result<Vec<messenfeur_model::Attachment>> {
+        let mut statement = self.connection.prepare(
+            "SELECT a.mime_type, a.file_name, a.size_bytes, a.width, a.height, a.duration_ms, a.local_uri, a.remote_ref, a.preview_ref, a.kind
+             FROM attachments a JOIN messages m ON m.id = a.message_id
+             WHERE m.account_id = ?1 AND a.kind = ?2 AND a.remote_ref IS NOT NULL
+             ORDER BY m.sent_at_ms DESC LIMIT ?3",
+        )?;
+        let rows = statement
+            .query_map(rusqlite::params![account.to_string(), kind.code(), limit * 4], rows::attachment_from_row)?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        let mut seen = std::collections::HashSet::new();
+        Ok(rows
+            .into_iter()
+            .filter(|attachment| seen.insert(attachment.preview_ref.clone().or(attachment.remote_ref.clone())))
+            .take(limit as usize)
+            .collect())
     }
 
     /// A page of the conversation, newest first. Pass the oldest message of the previous page

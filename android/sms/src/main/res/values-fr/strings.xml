@@ -3,8 +3,10 @@
     <string name="sms_account_name">SMS</string>
     <string name="sms_not_default">Messenfeur n’est pas l’app SMS par défaut</string>
     <string name="sms_send_needs_default">Faites de Messenfeur l’app SMS par défaut pour envoyer des SMS</string>
-    <string name="sms_send_group_unsupported">Les messages de groupe passent par MMS, que Messenfeur ne sait pas encore envoyer</string>
-    <string name="sms_send_mms_unsupported">Messenfeur ne sait pas encore envoyer de MMS</string>
+    <string name="sms_send_mms_unsupported">Ce contenu ne peut pas être envoyé par MMS</string>
+    <string name="sms_send_too_large">Trop lourd pour un MMS</string>
+    <string name="sms_error_mms_data">Les MMS ont besoin des données mobiles</string>
+    <string name="sms_error_mms_code">Le MMS n’a pas pu être envoyé (erreur %1$d)</string>
     <string name="sms_send_refused">Le SMS n’a pas pu être enregistré</string>
     <string name="sms_send_failed">Le SMS n’a pas pu être envoyé</string>
     <string name="sms_error_no_service">Pas de réseau mobile</string>

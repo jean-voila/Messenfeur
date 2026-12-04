@@ -17,6 +17,7 @@ fun telegramSetting(property: String, variable: String): String =
 val telegramApiId = telegramSetting("telegram.apiId", "TELEGRAM_API_ID").toIntOrNull() ?: 0
 val telegramApiHash = telegramSetting("telegram.apiHash", "TELEGRAM_API_HASH")
 
+
 android {
     namespace = "fr.messenfeur.app"
     compileSdk { version = release(37) { minorApiLevel = 2 } }
@@ -65,6 +66,9 @@ android {
     androidResources {
         localeFilters += listOf("en", "fr")
     }
+
+    // Wallpapers shared with the iOS app (design/wallpapers/CREDITS.md).
+    sourceSets.getByName("main").assets.srcDir(rootProject.file("../design/wallpapers/assets"))
 }
 
 dependencies {
@@ -85,6 +89,7 @@ dependencies {
     implementation(libs.coil.gif)
     implementation(libs.media3.exoplayer)
     implementation(libs.media3.ui.compose)
+    implementation(libs.lottie.compose)
     implementation(libs.photopicker.compose)
     implementation(libs.zxing.core)
     implementation(libs.ringrtc)

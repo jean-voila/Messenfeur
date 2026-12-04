@@ -133,7 +133,9 @@ func (c *client) normalizeThread(info *slidetypes.ThreadInfo) thread {
 			// events carry it. Without it a message cannot be matched later, so it waits
 			// for those.
 			normalized := c.normalizeMessage(edge.Node)
-			if !normalized.FromMe && normalized.TimestampMS > ownRead {
+			// "X reacted to a message" is not a message (the reaction shows on the message it
+			// is about) and leaves nothing to read: it does not count as unread.
+			if !normalized.FromMe && normalized.Kind != "reaction_log" && normalized.TimestampMS > ownRead {
 				result.UnreadCount++
 			}
 			if edge.Node.MessageID != "" {
@@ -199,11 +201,7 @@ func (c *client) normalizeMessage(source *slidetypes.Message) message {
 			// "X reacted to a message": the reaction itself is shown on the message.
 			result.Kind = "reaction_log"
 		}
-		var parts []string
-		for _, fragment := range content.TextFragments {
-			parts = append(parts, fragment.Plaintext)
-		}
-		result.Text = strings.Join(parts, "")
+		result.Text = adminText(content.TextFragments)
 	case *slidetypes.MessageContentImage:
 		result.Kind = "image"
 		media("image", "image/jpeg", content.Attachments)
@@ -379,4 +377,31 @@ func (c *client) logMessageFields(source *slidetypes.Message) {
 	}
 	sort.Strings(names)
 	c.log.Info().Str("type", source.Content.TypeName).Strs("fields", names).Msg("Message fields not read yet")
+}
+
+// adminText puts an admin message's fragments together, without the in-app action Instagram
+// links at its end ("Customize chat" after a theme change): Messenfeur opens nothing there.
+func adminText(fragments []slidetypes.TextFragment) string {
+	var parts []string
+	for index, fragment := range fragments {
+		if index == len(fragments)-1 && index > 0 && isActionLink(fragment.LinkFragment) {
+			continue
+		}
+		parts = append(parts, fragment.Plaintext)
+	}
+	return strings.TrimSpace(strings.Join(parts, ""))
+}
+
+// isActionLink tells a link to an app screen from a link to someone's profile.
+func isActionLink(link *slidetypes.LinkFragment) bool {
+	if link == nil {
+		return false
+	}
+	uri := strings.ToLower(link.URI)
+	for _, profile := range []string{"user", "profile", "/_u/"} {
+		if strings.Contains(uri, profile) {
+			return false
+		}
+	}
+	return true
 }

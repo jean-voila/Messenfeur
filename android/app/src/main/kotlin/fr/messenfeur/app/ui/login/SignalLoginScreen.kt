@@ -158,7 +158,7 @@ fun SignalLoginScreen(app: MessenfeurApp, onDone: () -> Unit) {
 }
 
 @Composable
-private fun StepCard(content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit) {
+internal fun StepCard(content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit) {
     Surface(color = MaterialTheme.colorScheme.surfaceContainerLow, shape = MaterialTheme.shapes.extraLarge, modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(16.dp), content = content)
     }
@@ -309,9 +309,9 @@ private fun CaptchaPage(modifier: Modifier, onToken: (String) -> Unit) {
  * Shares the code as a picture, to show it on another screen when Signal is on this phone.
  * It only holds a one-time public key: nothing secret.
  */
-private fun shareCode(context: android.content.Context, code: Bitmap) {
+internal fun shareCode(context: android.content.Context, code: Bitmap, name: String = "signal-link.png") {
     val folder = java.io.File(context.cacheDir, "shared").apply { mkdirs() }
-    val file = java.io.File(folder, "signal-link.png")
+    val file = java.io.File(folder, name)
     file.outputStream().use { code.compress(Bitmap.CompressFormat.PNG, 100, it) }
     val uri = androidx.core.content.FileProvider.getUriForFile(context, context.packageName + ".files", file)
     val send = Intent(Intent.ACTION_SEND).setType("image/png").putExtra(Intent.EXTRA_STREAM, uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
@@ -319,7 +319,7 @@ private fun shareCode(context: android.content.Context, code: Bitmap) {
 }
 
 /** A black-on-white QR code with a quiet zone, `size` pixels wide. */
-private fun qrCode(text: String, size: Int): Bitmap {
+internal fun qrCode(text: String, size: Int): Bitmap {
     val hints = mapOf(EncodeHintType.ERROR_CORRECTION to ErrorCorrectionLevel.M, EncodeHintType.MARGIN to 1)
     val matrix = QRCodeWriter().encode(text, BarcodeFormat.QR_CODE, size, size, hints)
     val pixels = IntArray(matrix.width * matrix.height) { index ->

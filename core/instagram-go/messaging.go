@@ -137,7 +137,7 @@ func (c *client) publishThreads(pinnedThreads []slidetypes.WrappedThreadInfo, ed
 		})
 		seen[info.ID] = true
 		c.threadsMu.Lock()
-		c.threads[info.ID] = &threadRef{ID: info.ID, ThreadID: info.ThreadID}
+		c.threads[info.ID] = &threadRef{ID: info.ID, ThreadID: info.ThreadID, Key: info.ThreadKey}
 		c.threadsMu.Unlock()
 		normalized := c.normalizeThread(info)
 		normalized.Pinned = normalized.Pinned || pinned
@@ -203,6 +203,9 @@ func (c *client) handleDelta(delta *slidetypes.Delta) {
 		if event.Message != nil {
 			emit(map[string]any{"type": "messages", "messages": []message{c.normalizeMessage(event.Message)}})
 		}
+		// Admin messages announce changes to the thread, its theme among them, which the
+		// web stream does not carry: read it again.
+		c.refreshThemeLater(threadID)
 	case *slidetypes.EditMessageEvent:
 		emit(map[string]any{"type": "message_edited", "message_id": event.MessageID, "text": event.TextBody})
 	case *slidetypes.DeleteMessageEvent:
@@ -264,7 +267,7 @@ func (c *client) refreshThread(threadID string) {
 	}
 	info := response.ThreadInfo.AsIGDirectThread
 	c.threadsMu.Lock()
-	c.threads[info.ID] = &threadRef{ID: info.ID, ThreadID: info.ThreadID}
+	c.threads[info.ID] = &threadRef{ID: info.ID, ThreadID: info.ThreadID, Key: info.ThreadKey}
 	c.threadsMu.Unlock()
 	normalized := c.normalizeThread(info)
 	c.emitter.emit(map[string]any{"type": "threads", "threads": []thread{normalized}})
@@ -397,4 +400,60 @@ func (c *client) logRawShape(kind string, raw []byte) {
 	if json.Unmarshal(raw, &decoded) == nil {
 		c.log.Info().Str("kind", kind).Interface("shape", shapeOf(decoded, 0)).Msg("Event shape")
 	}
+}
+
+// setTyping tells the thread the account is typing, or stopped. It is a signal that is
+// worthless late, so it is sent only when the limiter has a slot free at once, and a stop is
+// sent only after a start that went out.
+func (c *client) setTyping(ctx context.Context, threadID string, typing bool) (any, error) {
+	messaging, err := c.readyClient()
+	if err != nil {
+		return false, err
+	}
+	c.typingMu.Lock()
+	started := c.typingIn[threadID]
+	c.typingMu.Unlock()
+	if !typing && !started {
+		return false, nil
+	}
+	if !c.limiter.try(interactive, 1) {
+		return false, nil
+	}
+	// Instagram names the thread here by the id Messenfeur sends with.
+	err = messaging.SetTyping(ctx, threadID, typing)
+	c.limiter.observe(err)
+	if err != nil {
+		return false, err
+	}
+	c.typingMu.Lock()
+	if typing {
+		c.typingIn[threadID] = true
+	} else {
+		delete(c.typingIn, threadID)
+	}
+	c.typingMu.Unlock()
+	return true, nil
+}
+
+// typingTarget turns a typing notification's ids (Instagram's thread id and the person's
+// Instagram id) into the ones Messenfeur keys conversations and people by.
+func (c *client) typingTarget(igThreadID, senderIGID string) (thread, sender string, ok bool) {
+	c.threadsMu.Lock()
+	for id, ref := range c.threads {
+		if ref.ThreadID == igThreadID || id == igThreadID {
+			thread = id
+			break
+		}
+	}
+	for fbid, igid := range c.igids {
+		if igid == senderIGID {
+			sender = fbid
+			break
+		}
+	}
+	c.threadsMu.Unlock()
+	if sender == "" {
+		sender = senderIGID
+	}
+	return thread, sender, thread != ""
 }

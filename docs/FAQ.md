@@ -21,7 +21,21 @@ adds your recent conversations. Photos and files load when you open them.
 **Can Instagram restrict my account?**
 Using a third-party app is against Meta's terms. Instagram may ask you to confirm it's you, or
 restrict the account. Messenfeur signs in the way Instagram's Android app does, shows
-Instagram's own checks as they are, and keeps its traffic close to the official app's.
+Instagram's own checks as they are, and keeps its traffic close to the official app's. The same
+goes for Messenger and WhatsApp, which are Meta's too.
+
+**How do I connect WhatsApp?**
+As with WhatsApp Web: Messenfeur shows a code, and you scan it with WhatsApp on your phone
+(**Settings → Linked devices → Link a device**), or you type the pairing code Messenfeur shows.
+WhatsApp keeps working on your phone, which stays the primary device.
+
+**How do I connect Telegram?**
+Type your phone number, then the code Telegram sends to your other devices or by SMS, and your
+password if the account has one. Telegram keeps working everywhere else.
+
+**How do I connect Messenger?**
+Sign in with the Facebook account, on Meta's own sign-in screens. Encrypted chats come through a
+device Messenfeur adds to the account.
 
 **Do I need an account with Messenfeur?**
 No. There is no Messenfeur account and no Messenfeur server.
@@ -29,18 +43,22 @@ No. There is no Messenfeur account and no Messenfeur server.
 ## Messages
 
 **Which features work on which service?**
-The composer and the message menu only offer what the service allows. Signal and Instagram
-have replies, reactions, editing, deleting for everyone, media and voice messages; Signal adds
-end-to-end encryption, disappearing messages and read receipts both ways. SMS has text and MMS
-media.
+The composer and the message menu only offer what the service allows. Every service but SMS
+has replies, reactions, media and voice messages; editing and deleting for everyone follow each
+service's rules. Signal and WhatsApp are end-to-end encrypted, as are Messenger's encrypted
+chats. SMS has text and MMS media.
+
+**What is left out?**
+Stories, on every service, feeds and reels, Telegram channels and secret chats, WhatsApp
+statuses, channels and broadcast lists.
 
 **Can I call?**
 On Signal, yes: one-to-one voice and video calls, with Signal's own calling engine. Group calls
-are not there yet. Instagram and SMS calls are not offered.
+are not there yet. Calls on the other services are not offered.
 
 **Why does Android show a notification while Messenfeur runs in the background?**
-Signal and Instagram keep their push channels for their own apps, and Messenfeur has no server
-to wake it up. A foreground service keeps the connections open so messages arrive in time;
+The services keep their push channels for their own apps, and Messenfeur has no server to wake
+it up. A foreground service keeps the connections open so messages arrive in time;
 Android requires a visible notification for it. You can lower it in the system's notification
 settings.
 

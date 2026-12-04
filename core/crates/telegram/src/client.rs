@@ -409,6 +409,35 @@ impl TelegramClient {
         bytes
     }
 
+    /// The account's contacts, as private chats (created locally, without telling anyone).
+    pub fn contacts(&self, limit: usize) -> Result<Vec<i64>, TelegramError> {
+        let contacts = self.call(json!({ "@type": "getContacts" }))?;
+        let mut found = Vec::new();
+        for user in contacts["user_ids"].as_array().into_iter().flatten().filter_map(Value::as_i64).take(limit) {
+            if let Ok(chat) = self.call(json!({ "@type": "createPrivateChat", "user_id": user, "force": false })) {
+                if let Some(id) = chat["id"].as_i64() {
+                    found.push(id);
+                }
+            }
+        }
+        Ok(found)
+    }
+
+    /// Creates a basic group with these people. Returns the new chat's id.
+    pub fn create_group(&self, title: &str, user_ids: &[i64]) -> Result<i64, TelegramError> {
+        let created = self.call(json!({
+            "@type": "createNewBasicGroupChat",
+            "user_ids": user_ids,
+            "title": title,
+            "message_auto_delete_time": 0,
+        }))?;
+        // TDLib answers with `createdBasicGroupChat` (newer) or the `chat` itself (older).
+        created["chat_id"]
+            .as_i64()
+            .or_else(|| created["id"].as_i64())
+            .ok_or_else(|| TelegramError::Service { code: 0, message: "Telegram did not return the new group".into() })
+    }
+
     /// Finds a person by username, phone number of a contact, or name among the chats.
     pub fn search(&self, query: &str) -> Result<Vec<i64>, TelegramError> {
         let mut found = Vec::new();

@@ -12,6 +12,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 
 enum class TypefaceChoice {
+    /** The default. */
+    MessenfeurUI,
     GoogleSansFlex,
     BricolageGrotesque,
     Outfit,
@@ -50,8 +52,16 @@ fun messenfeurTypography(choice: TypefaceChoice, weight: Int): Typography {
  * Google Sans Flex takes a roundness (its ROND axis, 0 to 100); [opticalSize] sets the optical
  * size of the typefaces that have one, for text drawn at a known size.
  */
-private fun variableFamily(choice: TypefaceChoice, offset: Int, roundness: Float = 0f, opticalSize: Float? = null): FontFamily = FontFamily(
-    roleWeights.map { weight ->
+private fun variableFamily(choice: TypefaceChoice, offset: Int, roundness: Float = 0f, opticalSize: Float? = null): FontFamily {
+    if (choice == TypefaceChoice.MessenfeurUI) {
+        // One static weight: bolder roles are synthesized from it.
+        return FontFamily(Font(R.font.messenfeur_ui, FontWeight.Normal))
+    }
+    return variableFamily(choice, offset, roundness, opticalSize, roleWeights)
+}
+
+private fun variableFamily(choice: TypefaceChoice, offset: Int, roundness: Float, opticalSize: Float?, weights: List<Int>): FontFamily = FontFamily(
+    weights.map { weight ->
         val maxWeight = if (choice == TypefaceChoice.BricolageGrotesque) 800 else 900
         val axes = buildList {
             add(FontVariation.weight((weight + offset).coerceIn(200, maxWeight)))
@@ -62,7 +72,7 @@ private fun variableFamily(choice: TypefaceChoice, offset: Int, roundness: Float
             resId = when (choice) {
                 TypefaceChoice.GoogleSansFlex -> R.font.google_sans_flex
                 TypefaceChoice.BricolageGrotesque -> R.font.bricolage_grotesque
-                TypefaceChoice.Outfit -> R.font.outfit
+                else -> R.font.outfit
             },
             weight = FontWeight(weight),
             variationSettings = FontVariation.Settings(*axes.toTypedArray()),
@@ -93,7 +103,7 @@ private const val BUBBLE_SIZE = 17f
 /** How much bolder bubble text is than body text. */
 private const val BUBBLE_EXTRA_WEIGHT = 120
 
-val LocalBubbleTextStyle = staticCompositionLocalOf { bubbleTextStyle(TypefaceChoice.GoogleSansFlex, 400) }
+val LocalBubbleTextStyle = staticCompositionLocalOf { bubbleTextStyle(TypefaceChoice.MessenfeurUI, 400) }
 
 val BubbleTextStyle: TextStyle
     @Composable @ReadOnlyComposable get() = LocalBubbleTextStyle.current

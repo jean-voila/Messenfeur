@@ -18,6 +18,8 @@ extension ContentKind {
         case .poll: String(localized: "Poll")
         case .call: String(localized: "Call")
         case .payment: String(localized: "Payment")
+        case .event: String(localized: "Event")
+        case .notice: String(localized: "Event")
         }
     }
 
@@ -33,6 +35,7 @@ extension ContentKind {
         case .poll: "chart.bar.xaxis"
         case .call: "phone"
         case .payment: "creditcard"
+        case .event, .notice: "info.circle"
         case .text, .other, .file: "paperclip"
         }
     }

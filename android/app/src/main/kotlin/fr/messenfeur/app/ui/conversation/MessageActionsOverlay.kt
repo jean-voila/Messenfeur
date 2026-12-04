@@ -1,5 +1,16 @@
 package fr.messenfeur.app.ui.conversation
 
+import android.os.Build
+import android.window.BackEvent
+import android.window.OnBackAnimationCallback
+import android.window.OnBackInvokedCallback
+import android.window.OnBackInvokedDispatcher
+import androidx.annotation.RequiresApi
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.platform.LocalView
+import kotlinx.coroutines.launch
 import android.animation.ValueAnimator
 import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.animation.core.Animatable
@@ -41,6 +52,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.RoundRect
+import androidx.compose.ui.graphics.addOutline
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathOperation
@@ -58,10 +70,14 @@ import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.PopupProperties
 import fr.messenfeur.app.R
 import kotlinx.coroutines.CancellationException
 
 internal data class MessageAction(val icon: ImageVector, val label: String, val destructive: Boolean = false, val onClick: () -> Unit)
+
+/** A visible part of a pressed message (quote, media, bubble): where it is and its shape. */
+internal data class LitPart(val bounds: Rect, val shape: androidx.compose.ui.graphics.Shape)
 
 /** The overlay and the selected bubble share the same root coordinates. */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
@@ -75,6 +91,12 @@ internal fun MessageActionsOverlay(
     visible: Boolean,
     onDismiss: () -> Unit,
     onDismissed: () -> Unit,
+    /** A copy of the pressed item, drawn lifted above the scrim (the inbox's conversations). */
+    lifted: (@Composable () -> Unit)? = null,
+    liftedCorner: androidx.compose.ui.unit.Dp = 19.dp,
+    menuWidth: androidx.compose.ui.unit.Dp = 252.dp,
+    /** The pressed item's visible parts, lit through the scrim; the whole anchor when empty. */
+    parts: List<LitPart> = emptyList(),
 ) {
     val motion = MaterialTheme.motionScheme
     val visibility = remember { MutableTransitionState(false) }.apply { targetState = visible }
@@ -123,8 +145,18 @@ internal fun MessageActionsOverlay(
                     onClick = onDismiss,
                 ),
         ) {
-            val hole = Path().apply {
-                addRoundRect(RoundRect(anchor.inflate(3.dp.toPx()), CornerRadius(19.dp.toPx())))
+            val hole = Path()
+            // A lifted copy stands on the scrim by itself: the item under it is hidden, not lit.
+            if (lifted != null) {
+                // No hole.
+            } else if (parts.isEmpty()) {
+                hole.addRoundRect(RoundRect(anchor.inflate(3.dp.toPx()), CornerRadius((liftedCorner + 3.dp).toPx())))
+            } else {
+                // Each part with its own shape, exactly: nothing around the message is lit.
+                for (part in parts) {
+                    val outline = part.shape.createOutline(part.bounds.size, layoutDirection, this)
+                    hole.addPath(Path().apply { addOutline(outline) }, part.bounds.topLeft)
+                }
             }
             val all = Path().apply { addRect(Rect(0f, 0f, size.width, size.height)) }
             drawPath(Path.combine(PathOperation.Difference, all, hole), scrim)
@@ -148,7 +180,17 @@ internal fun MessageActionsOverlay(
                     translationY = -12.dp.toPx() * (1f - progress)
                     transformOrigin = TransformOrigin(if (alignEnd) 0.85f else 0.15f, 0f)
                     alpha = (opacity * (1f - back.value)).coerceIn(0f, 1f)
-                }) { ActionMenu(actions, visible) }
+                }) { ActionMenu(actions, visible, menuWidth) }
+                if (lifted != null) {
+                    Box(Modifier.graphicsLayer {
+                        val progress = position * (1f - back.value)
+                        scaleX = 1f + 0.025f * progress
+                        scaleY = scaleX
+                        shadowElevation = 10.dp.toPx() * progress
+                        shape = androidx.compose.foundation.shape.RoundedCornerShape(liftedCorner)
+                        clip = true
+                    }) { lifted() }
+                }
             },
             modifier = Modifier.fillMaxSize(),
         ) { measurables, constraints ->
@@ -173,7 +215,11 @@ internal fun MessageActionsOverlay(
                     pairTop to (pairTop + bar.height + spacing)
                 }
             }
+            val copy = measurables.getOrNull(2)?.measure(
+                androidx.compose.ui.unit.Constraints.fixed(anchor.width.toInt().coerceAtLeast(0), anchor.height.toInt().coerceAtLeast(0)),
+            )
             layout(constraints.maxWidth, constraints.maxHeight) {
+                copy?.place(anchor.left.toInt(), anchor.top.toInt())
                 fun x(width: Int): Int {
                     val alignRight = alignEnd == (layoutDirection == LayoutDirection.Ltr)
                     val wanted = if (alignRight) anchor.right.toInt() - width else anchor.left.toInt()
@@ -213,13 +259,13 @@ private fun ReactionBar(current: String?, onReact: (String) -> Unit) {
 }
 
 @Composable
-private fun ActionMenu(actions: List<MessageAction>, visible: Boolean) {
+private fun ActionMenu(actions: List<MessageAction>, visible: Boolean, width: androidx.compose.ui.unit.Dp = 252.dp) {
     Surface(
         shape = MaterialTheme.shapes.large,
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
         shadowElevation = 8.dp,
     ) {
-        Column(Modifier.widthIn(max = 252.dp).fillMaxWidth().verticalScroll(rememberScrollState()).padding(vertical = 6.dp)) {
+        Column(Modifier.widthIn(max = width).fillMaxWidth().verticalScroll(rememberScrollState()).padding(vertical = 6.dp)) {
             actions.forEach { action -> ContextActionRow(action) { if (visible) action.onClick() } }
         }
     }
@@ -227,20 +273,68 @@ private fun ActionMenu(actions: List<MessageAction>, visible: Boolean) {
 
 @Composable
 internal fun ContextActionsMenu(expanded: Boolean, onDismiss: () -> Unit, actions: List<MessageAction>) {
+    val motion = MaterialTheme.motionScheme
+    val back = remember { Animatable(0f) }
+    val gestureMotion = ValueAnimator.areAnimatorsEnabled()
+    LaunchedEffect(expanded) { if (expanded) back.snapTo(0f) }
+    val scope = rememberCoroutineScope()
+    // The menu lives in its own focused window, so back goes to that window. Compose's popup
+    // removed itself as soon as a back gesture started, while the system still sent that
+    // gesture's progress to it, and the app crashed ("This input is not added to any
+    // dispatcher"). The menu registers its own callback on its window instead: it follows the
+    // gesture and closes only once the gesture is committed, as Android's predictive back does.
     DropdownMenu(
         expanded = expanded,
         onDismissRequest = onDismiss,
+        properties = PopupProperties(focusable = true, dismissOnBackPress = Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU),
         shape = MaterialTheme.shapes.large,
         containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
         shadowElevation = 8.dp,
-        modifier = Modifier.widthIn(min = 176.dp, max = 252.dp),
+        modifier = Modifier.widthIn(min = 176.dp, max = 252.dp).graphicsLayer {
+            val shrink = back.value
+            scaleX = 1f - 0.1f * shrink
+            scaleY = 1f - 0.1f * shrink
+            alpha = 1f - 0.5f * shrink
+            transformOrigin = TransformOrigin(1f, 0f)
+        },
     ) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            MenuWindowBack(
+                onProgress = { progress -> if (gestureMotion) scope.launch { back.snapTo(progress) } },
+                onCancel = { scope.launch { back.animateTo(0f, motion.fastSpatialSpec()) } },
+                onBack = onDismiss,
+            )
+        }
         actions.forEach { action ->
             ContextActionRow(action) {
                 onDismiss()
                 action.onClick()
             }
         }
+    }
+}
+
+/** Back for a popup's own window: the gesture's progress, its cancellation, and its commit. */
+@RequiresApi(Build.VERSION_CODES.TIRAMISU)
+@Composable
+private fun MenuWindowBack(onProgress: (Float) -> Unit, onCancel: () -> Unit, onBack: () -> Unit) {
+    val view = LocalView.current
+    val progress by rememberUpdatedState(onProgress)
+    val cancel by rememberUpdatedState(onCancel)
+    val back by rememberUpdatedState(onBack)
+    DisposableEffect(view) {
+        val dispatcher = view.findOnBackInvokedDispatcher()
+        val callback: OnBackInvokedCallback = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            object : OnBackAnimationCallback {
+                override fun onBackProgressed(event: BackEvent) = progress(event.progress)
+                override fun onBackCancelled() = cancel()
+                override fun onBackInvoked() = back()
+            }
+        } else {
+            OnBackInvokedCallback { back() }
+        }
+        dispatcher?.registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_OVERLAY, callback)
+        onDispose { dispatcher?.unregisterOnBackInvokedCallback(callback) }
     }
 }
 

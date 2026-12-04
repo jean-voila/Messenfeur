@@ -3,8 +3,8 @@
 use crate::{file_reference, message_remote_id};
 use base64::Engine;
 use messenfeur_model::{
-    AccountId, Attachment, CallOutcome, ContentKind, ConversationKey, EphemeralView, Message, MessageBody, MessageId,
-    MessageState, Participant, Reaction, Sender,
+    AccountId, Attachment, CallOutcome, ContentKind, ConversationKey, EphemeralView, EventKind, Message, MessageBody,
+    MessageId, MessageState, Participant, PaymentKind, Reaction, Sender,
 };
 use serde_json::Value;
 
@@ -131,7 +131,8 @@ pub fn is_pending(message: &Value) -> bool {
 pub fn message(account: &AccountId, message: &Value, last_read_outbox: i64) -> Option<Message> {
     let chat_id = message["chat_id"].as_i64()?;
     let id = message["id"].as_i64()?;
-    let body = body(&message["content"], account.local())?;
+    let sender_id = int(&message["sender_id"]["user_id"]).or_else(|| int(&message["sender_id"]["chat_id"]));
+    let body = body_from(&message["content"], account.local(), sender_id)?;
     let sender = sender(message);
     let state = match (&sender, message["sending_state"]["@type"].as_str()) {
         (Sender::Me, Some("messageSendingStateFailed")) => MessageState::Failed {
@@ -222,6 +223,11 @@ fn media(attachment: Option<Attachment>, caption: &Value) -> Option<MessageBody>
 
 /// A message's content. `None` for what Messenfeur leaves out (stories).
 pub fn body(content: &Value, account_local: &str) -> Option<MessageBody> {
+    body_from(content, account_local, None)
+}
+
+/// A message's content, knowing who sent it (service messages depend on it).
+pub fn body_from(content: &Value, account_local: &str, sender_id: Option<i64>) -> Option<MessageBody> {
     let kind = content["@type"].as_str().unwrap_or_default();
     let caption = &content["caption"];
     let body = match kind {
@@ -251,7 +257,11 @@ pub fn body(content: &Value, account_local: &str) -> Option<MessageBody> {
         "messageAnimation" => {
             let animation = &content["animation"];
             let attachment = file(account_local, ContentKind::Gif, &animation["animation"], animation["mime_type"].as_str(), "video/mp4")
-                .map(|attachment| sized(attachment, &animation["width"], &animation["height"], &animation["duration"]));
+                .map(|attachment| sized(attachment, &animation["width"], &animation["height"], &animation["duration"]))
+                .map(|mut attachment| {
+                    attachment.preview_ref = animation["thumbnail"]["file"]["id"].as_i64().map(|id| file_reference(account_local, id));
+                    attachment
+                });
             media(attachment, caption)?
         }
         "messageVoiceNote" => {
@@ -293,7 +303,13 @@ pub fn body(content: &Value, account_local: &str) -> Option<MessageBody> {
                 _ => "image/webp",
             };
             let attachment = file(account_local, ContentKind::Sticker, &sticker["sticker"], Some(mime), mime)
-                .map(|attachment| sized(attachment, &sticker["width"], &sticker["height"], &Value::Null));
+                .map(|attachment| sized(attachment, &sticker["width"], &sticker["height"], &Value::Null))
+                .map(|mut attachment| {
+                    // Animated stickers (Lottie, WebM) have a still picture the apps can show.
+                    attachment.preview_ref = sticker["thumbnail"]["file"]["id"].as_i64().map(|id| file_reference(account_local, id));
+                    attachment.file_name = sticker["emoji"].as_str().filter(|emoji| !emoji.is_empty()).map(str::to_owned);
+                    attachment
+                });
             media(attachment, &Value::Null)?
         }
         "messagePoll" => {
@@ -322,19 +338,125 @@ pub fn body(content: &Value, account_local: &str) -> Option<MessageBody> {
         "messageStory" => return None,
         "messageContact" => {
             let contact = &content["contact"];
-            let name = [contact["first_name"].as_str(), contact["last_name"].as_str()].into_iter().flatten().collect::<Vec<_>>().join(" ");
-            MessageBody::Unsupported { description: format!("{} {}", name.trim(), contact["phone_number"].as_str().unwrap_or_default()).trim().to_owned() }
+            let name = [contact["first_name"].as_str(), contact["last_name"].as_str()]
+                .into_iter()
+                .flatten()
+                .filter(|part| !part.is_empty())
+                .collect::<Vec<_>>()
+                .join(" ");
+            let phone = contact["phone_number"].as_str().unwrap_or_default();
+            MessageBody::Text { text: [name.as_str(), phone].into_iter().filter(|part| !part.is_empty()).collect::<Vec<_>>().join("\n") }
         }
         "messageLocation" | "messageVenue" => {
             let location = if kind == "messageVenue" { &content["venue"]["location"] } else { &content["location"] };
+            let title = content["venue"]["title"].as_str().filter(|title| !title.is_empty());
             match (location["latitude"].as_f64(), location["longitude"].as_f64()) {
-                (Some(latitude), Some(longitude)) => MessageBody::Text { text: format!("https://maps.google.com/?q={latitude},{longitude}") },
+                (Some(latitude), Some(longitude)) => {
+                    let link = format!("https://maps.google.com/?q={latitude},{longitude}");
+                    MessageBody::Text { text: title.map(|title| format!("{title}\n{link}")).unwrap_or(link) }
+                }
                 _ => MessageBody::Unsupported { description: String::new() },
             }
         }
-        _ => MessageBody::Unsupported { description: String::new() },
+        // A single emoji Telegram animates, and its dice: the emoji itself.
+        "messageAnimatedEmoji" | "messageDice" => {
+            let emoji = content["emoji"].as_str().unwrap_or_default();
+            if emoji.is_empty() { MessageBody::Unsupported { description: String::new() } } else { MessageBody::Text { text: emoji.to_owned() } }
+        }
+        "messageGame" => MessageBody::Text {
+            text: content["game"]["title"].as_str().or_else(|| content["game"]["short_name"].as_str()).unwrap_or("🎮").to_owned(),
+        },
+        "messageChecklist" => {
+            let list = &content["list"];
+            let mut lines = vec![list["title"]["text"].as_str().unwrap_or_default().to_owned()];
+            for task in list["tasks"].as_array().into_iter().flatten() {
+                let done = task["completed_by"].is_object() || task["completion_date"].as_i64().unwrap_or_default() > 0;
+                lines.push(format!("{} {}", if done { "☑" } else { "☐" }, task["text"]["text"].as_str().unwrap_or_default()));
+            }
+            MessageBody::Text { text: lines.join("\n").trim().to_owned() }
+        }
+        // Photos and videos opened once and gone.
+        "messageExpiredPhoto" => MessageBody::Ephemeral { video: false, view: EphemeralView::Once, media: None, views: 1 },
+        "messageExpiredVideo" | "messageExpiredVideoNote" | "messageExpiredVoiceNote" => {
+            MessageBody::Ephemeral { video: true, view: EphemeralView::Once, media: None, views: 1 }
+        }
+        "messagePaymentSuccessful" | "messagePaymentRefunded" => MessageBody::Payment { kind: PaymentKind::Payment, note: None },
+        "messageUnsupported" => MessageBody::Unsupported { description: String::new() },
+        _ => return event(kind, content, sender_id),
     };
     Some(body)
+}
+
+/// A service message as an event. `people` holds user ids, which the core turns into names.
+fn event(kind: &str, content: &Value, sender_id: Option<i64>) -> Option<MessageBody> {
+    let ids = |value: &Value| -> Vec<String> {
+        value.as_array().into_iter().flatten().filter_map(int).map(|id| id.to_string()).collect()
+    };
+    let text = |value: &Value| value.as_str().filter(|text| !text.is_empty()).map(str::to_owned);
+    let (event, people, value) = match kind {
+        "messageContactRegistered" => (EventKind::JoinedService, vec![], None),
+        "messageBasicGroupChatCreate" | "messageSupergroupChatCreate" => (EventKind::GroupCreated, vec![], text(&content["title"])),
+        "messageChatChangeTitle" => (EventKind::TitleChanged, vec![], text(&content["title"])),
+        "messageChatChangePhoto" => (EventKind::PhotoChanged, vec![], None),
+        "messageChatDeletePhoto" => (EventKind::PhotoRemoved, vec![], None),
+        "messageChatAddMembers" => {
+            let members = ids(&content["member_user_ids"]);
+            match sender_id {
+                Some(sender) if members == [sender.to_string()] => (EventKind::MemberJoined, vec![], None),
+                _ => (EventKind::MembersAdded, members, None),
+            }
+        }
+        "messageChatJoinByLink" | "messageChatJoinByRequest" => (EventKind::MemberJoined, vec![], None),
+        "messageChatDeleteMember" => {
+            let member = int(&content["user_id"]);
+            match (member, sender_id) {
+                (Some(member), Some(sender)) if member == sender => (EventKind::MemberLeft, vec![], None),
+                (Some(member), _) => (EventKind::MemberRemoved, vec![member.to_string()], None),
+                (None, _) => (EventKind::MemberLeft, vec![], None),
+            }
+        }
+        "messageChatUpgradeTo" | "messageChatUpgradeFrom" => (EventKind::GroupUpgraded, vec![], None),
+        "messagePinMessage" => (EventKind::MessagePinned, vec![], None),
+        "messageScreenshotTaken" => (EventKind::ScreenshotTaken, vec![], None),
+        "messageChatSetMessageAutoDeleteTime" => {
+            (EventKind::TimerChanged, vec![], Some(content["message_auto_delete_time"].as_i64().unwrap_or_default().to_string()))
+        }
+        "messageVideoChatStarted" | "messageVideoChatScheduled" => (EventKind::GroupCallStarted, vec![], None),
+        "messageVideoChatEnded" => (EventKind::GroupCallEnded, vec![], content["duration"].as_i64().map(|seconds| seconds.to_string())),
+        "messageInviteVideoChatParticipants" => (EventKind::GroupCallStarted, ids(&content["user_ids"]), None),
+        "messageGiftedPremium" | "messagePremiumGiftCode" | "messageGiftedStars" | "messageGiftedTon" | "messageGift"
+        | "messageUpgradedGift" | "messageRefundedUpgradedGift" | "messageGiveawayPrizeStars" => (EventKind::Gift, vec![], None),
+        "messageCustomServiceAction" => (EventKind::Other, vec![], text(&content["text"])),
+        // Stories and what only concerns bots stay out of conversations.
+        "messageStory" | "messageBotWriteAccessAllowed" | "messageWebAppDataSent" | "messageWebAppDataReceived" => return None,
+        _ if kind.starts_with("message") && !kind.is_empty() && content.is_object() && is_service(kind) => (EventKind::Other, vec![], None),
+        _ => return Some(MessageBody::Unsupported { description: String::new() }),
+    };
+    Some(MessageBody::Event { kind: event, actor: None, people, value })
+}
+
+/// TDLib's service messages that change nothing Messenfeur shows: themes, backgrounds,
+/// topics, boosts, giveaways, suggestions. They read as an update of the conversation.
+fn is_service(kind: &str) -> bool {
+    [
+        "messageChatSetTheme",
+        "messageChatSetBackground",
+        "messageForumTopic",
+        "messageChatBoost",
+        "messageGiveaway",
+        "messageSuggestProfilePhoto",
+        "messageUsersShared",
+        "messageChatShared",
+        "messageProximityAlertTriggered",
+        "messagePassportData",
+        "messageGameScore",
+        "messagePaidMessage",
+        "messageDirectMessagePrice",
+        "messageChecklistTasks",
+        "messageSuggestedPost",
+    ]
+    .iter()
+    .any(|prefix| kind.starts_with(prefix))
 }
 
 /// Waveform of a voice message, as Telegram packs it (5-bit values), in levels 0–255.
@@ -477,7 +599,44 @@ mod tests {
         let call = json!({ "@type": "messageCall", "is_video": true, "duration": 0, "discard_reason": { "@type": "callDiscardReasonMissed" } });
         assert_eq!(body(&call, "1001"), Some(MessageBody::Call { video: true, outcome: CallOutcome::Missed }));
         assert_eq!(body(&json!({ "@type": "messageStory", "story_id": 1 }), "1001"), None);
-        assert_eq!(body(&json!({ "@type": "messageChatAddMembers" }), "1001"), Some(MessageBody::Unsupported { description: String::new() }));
+        assert_eq!(body(&json!({ "@type": "messageSomethingNew" }), "1001"), Some(MessageBody::Unsupported { description: String::new() }));
+    }
+
+    #[test]
+    fn maps_service_messages_to_events() {
+        let event = |content: Value, sender: i64| body_from(&content, "1001", Some(sender)).unwrap();
+        assert_eq!(
+            event(json!({ "@type": "messageContactRegistered" }), 42),
+            MessageBody::Event { kind: EventKind::JoinedService, actor: None, people: vec![], value: None }
+        );
+        assert_eq!(
+            event(json!({ "@type": "messageChatAddMembers", "member_user_ids": [43, 44] }), 42),
+            MessageBody::Event { kind: EventKind::MembersAdded, actor: None, people: vec!["43".into(), "44".into()], value: None }
+        );
+        let MessageBody::Event { kind, .. } = event(json!({ "@type": "messageChatAddMembers", "member_user_ids": [42] }), 42) else { panic!() };
+        assert_eq!(kind, EventKind::MemberJoined);
+        let MessageBody::Event { kind, .. } = event(json!({ "@type": "messageChatDeleteMember", "user_id": 42 }), 42) else { panic!() };
+        assert_eq!(kind, EventKind::MemberLeft);
+        let MessageBody::Event { kind, people, .. } = event(json!({ "@type": "messageChatDeleteMember", "user_id": 43 }), 42) else { panic!() };
+        assert_eq!((kind, people), (EventKind::MemberRemoved, vec!["43".to_owned()]));
+        assert_eq!(
+            event(json!({ "@type": "messageChatChangeTitle", "title": "TG-GROUP" }), 42),
+            MessageBody::Event { kind: EventKind::TitleChanged, actor: None, people: vec![], value: Some("TG-GROUP".into()) }
+        );
+        let MessageBody::Event { kind, value, .. } = event(json!({ "@type": "messageChatSetMessageAutoDeleteTime", "message_auto_delete_time": 86400 }), 42) else { panic!() };
+        assert_eq!((kind, value.as_deref()), (EventKind::TimerChanged, Some("86400")));
+        let MessageBody::Event { kind, .. } = event(json!({ "@type": "messageChatSetTheme", "theme": null }), 42) else { panic!() };
+        assert_eq!(kind, EventKind::Other);
+        assert_eq!(event(json!({ "@type": "messageAnimatedEmoji", "emoji": "🎉" }), 42), MessageBody::Text { text: "🎉".into() });
+        assert_eq!(
+            event(json!({ "@type": "messageExpiredPhoto" }), 42),
+            MessageBody::Ephemeral { video: false, view: EphemeralView::Once, media: None, views: 1 }
+        );
+        assert_eq!(
+            event(json!({ "@type": "messageContact", "contact": { "first_name": "Ada", "last_name": "", "phone_number": "+33600000000" } }), 42),
+            MessageBody::Text { text: "Ada\n+33600000000".into() }
+        );
+        assert_eq!(body_from(&json!({ "@type": "messageBotWriteAccessAllowed" }), "1001", Some(42)), None);
     }
 
     #[test]

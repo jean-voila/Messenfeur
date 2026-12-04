@@ -59,9 +59,9 @@ class ConversationViewModel(
     private var serviceExhausted = false
 
     init {
-        // Services that keep the history (Instagram) give the latest page when the
+        // Services that keep the history (Instagram, Messenger) give the latest page when the
         // conversation opens; older pages come while scrolling up.
-        if (service == ServiceKind.INSTAGRAM) fetchOlder()
+        if (service == ServiceKind.INSTAGRAM || service == ServiceKind.MESSENGER) fetchOlder()
     }
 
     fun loadMore() {
@@ -69,7 +69,7 @@ class ConversationViewModel(
     }
 
     private fun fetchOlder() {
-        if (service != ServiceKind.INSTAGRAM || serviceExhausted || fetching.value) return
+        if ((service != ServiceKind.INSTAGRAM && service != ServiceKind.MESSENGER) || serviceExhausted || fetching.value) return
         fetching.value = true
         viewModelScope.launch {
             val added = runCatching { messenfeur.loadOlderMessages(reference) }.getOrNull()
@@ -120,6 +120,21 @@ class ConversationViewModel(
         viewModelScope.launch { messenfeur.sendText(reference, trimmed, answered) }
     }
 
+    /** Sends the composer's photos and videos, then its text, in that order. */
+    fun sendDraft(media: List<OutgoingMedia>, text: String) {
+        val trimmed = text.trim()
+        var answered = replyingTo.value?.id
+        replyingTo.value = null
+        typingSentAt = 0L
+        attempt {
+            for (item in media) {
+                messenfeur.sendMedia(reference, item, answered)
+                answered = null
+            }
+            if (trimmed.isNotEmpty()) messenfeur.sendText(reference, trimmed, answered)
+        }
+    }
+
     fun sendMedia(media: OutgoingMedia) {
         val answered = replyingTo.value?.id
         replyingTo.value = null
@@ -134,7 +149,7 @@ class ConversationViewModel(
         if (stickerPacks.value != null) return
         stickersFailed.value = false
         viewModelScope.launch {
-            runCatching { messenfeur.instagramStickerTray(reference.accountId) }
+            runCatching { messenfeur.stickerTray(reference) }
                 .onSuccess { stickerPacks.value = it }
                 .onFailure { stickersFailed.value = true }
         }
@@ -143,7 +158,7 @@ class ConversationViewModel(
     fun sendSticker(sticker: StickerRecord) {
         val answered = replyingTo.value?.id
         replyingTo.value = null
-        attempt { messenfeur.sendInstagramSticker(reference, sticker, answered) }
+        attempt { messenfeur.sendSticker(reference, sticker, answered) }
     }
 
     /** Opens an ephemeral photo or video once, handing its media to [onOpened]. */

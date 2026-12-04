@@ -31,13 +31,27 @@ enum class ColorSource {
     Wallpaper,
 }
 
+/** Light or dark interface. */
+enum class ThemeMode {
+    /** Follows Android's dark theme setting. */
+    System,
+    Light,
+    Dark,
+}
+
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun MessenfeurTheme(
-    darkTheme: Boolean = isSystemInDarkTheme(),
+    themeMode: ThemeMode = ThemeMode.System,
+    darkTheme: Boolean = when (themeMode) {
+        ThemeMode.System -> isSystemInDarkTheme()
+        ThemeMode.Light -> false
+        ThemeMode.Dark -> true
+    },
     colorSource: ColorSource = ColorSource.Brand,
-    typeface: TypefaceChoice = TypefaceChoice.GoogleSansFlex,
+    typeface: TypefaceChoice = TypefaceChoice.MessenfeurUI,
     fontWeight: Int = 400,
+    showProfilePhotos: Boolean = true,
     content: @Composable () -> Unit,
 ) {
     val context = LocalContext.current
@@ -50,6 +64,7 @@ fun MessenfeurTheme(
     CompositionLocalProvider(
         LocalServiceColors provides serviceColors(darkTheme),
         LocalBubbleTextStyle provides remember(typeface, fontWeight) { bubbleTextStyle(typeface, fontWeight) },
+        LocalShowProfilePhotos provides showProfilePhotos,
     ) {
         MaterialExpressiveTheme(
             colorScheme = colorScheme,

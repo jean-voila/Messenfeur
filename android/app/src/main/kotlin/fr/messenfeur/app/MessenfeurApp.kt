@@ -74,6 +74,8 @@ class MessenfeurApp : Application(), SmsHost, SingletonImageLoader.Factory {
         ImageLoader.Builder(context)
             .components {
                 add(CoreMediaFetcher.Factory { readyMessenfeur() })
+                add(fr.messenfeur.app.media.ContactPhotoFetcher.Factory(this@MessenfeurApp))
+                add(fr.messenfeur.app.media.VideoFrameFetcher.Factory(this@MessenfeurApp) { readyMessenfeur() })
                 add(OkHttpNetworkFetcherFactory())
                 add(AnimatedImageDecoder.Factory())
             }
@@ -85,6 +87,7 @@ class MessenfeurApp : Application(), SmsHost, SingletonImageLoader.Factory {
         // Debug builds show presage's and libsignal-service's own logs (identifiers and errors).
         if (BuildConfig.DEBUG) fr.messenfeur.core.ffi.enableLibraryLog()
         preferences = AppPreferences(this)
+        fr.messenfeur.app.media.OpenedFiles.clean(this)
         notifications = MessageNotifications(this)
         openCore()
     }
@@ -95,7 +98,7 @@ class MessenfeurApp : Application(), SmsHost, SingletonImageLoader.Factory {
             val sms = SmsService(this, messenfeur, scope)
             if (BuildConfig.DEMO) {
                 // Fictional conversations only: no service, no SMS provider, no notifications.
-                scope.launch { DemoContent.seed(messenfeur) }
+                scope.launch { DemoContent.seed(this@MessenfeurApp, messenfeur) }
                 CoreState.Ready(messenfeur, sms)
             } else {
                 watchIncoming(messenfeur)
@@ -103,6 +106,7 @@ class MessenfeurApp : Application(), SmsHost, SingletonImageLoader.Factory {
                 scope.launch { runCatching { messenfeur.connectSignal() } }
                 messenfeur.telegramConfigure(BuildConfig.TELEGRAM_API_ID, BuildConfig.TELEGRAM_API_HASH)
                 scope.launch { runCatching { messenfeur.connectTelegram() } }
+                scope.launch { runCatching { messenfeur.connectWhatsApp() } }
                 CoreState.Ready(messenfeur, sms).also { sms.start() }
             }
         } catch (_: DatabaseUnreadableException) {
@@ -136,7 +140,7 @@ class MessenfeurApp : Application(), SmsHost, SingletonImageLoader.Factory {
             // The connection service runs while an account needs a permanent connection, and
             // while a Signal link waits for the phone.
             combine(messenfeur.accounts, signalLinking) { accounts, linking ->
-                linking || accounts.any { it.service == ServiceKind.INSTAGRAM || it.service == ServiceKind.SIGNAL || it.service == ServiceKind.TELEGRAM }
+                linking || accounts.any { it.service == ServiceKind.INSTAGRAM || it.service == ServiceKind.MESSENGER || it.service == ServiceKind.SIGNAL || it.service == ServiceKind.TELEGRAM }
             }
                 .distinctUntilChanged()
                 .collect { needed -> ConnectionService.update(this@MessenfeurApp, needed) }

@@ -380,6 +380,15 @@ impl MessenfeurCore {
         if reference.starts_with(messenfeur_telegram::FILE_PREFIX) {
             return self.telegram_load_media(&reference);
         }
+        if reference.starts_with(messenfeur_whatsapp::MEDIA_PREFIX) || reference.starts_with(messenfeur_whatsapp::THUMBNAIL_PREFIX) {
+            return self.whatsapp_load_media(&reference);
+        }
+        if reference.starts_with(crate::appearance::WALLPAPER_IMAGE_PREFIX) {
+            return self.load_wallpaper_image(&reference);
+        }
+        if reference.starts_with(crate::instagram::MESSENGER_MEDIA_PREFIX) {
+            return self.messenger_load_media(&reference);
+        }
         let clients = self.signal.all_clients();
         if clients.is_empty() {
             return Err(CoreError::Network { detail: "Signal is not connected".into() });
@@ -408,6 +417,12 @@ impl MessenfeurCore {
         if key.service() == Service::Telegram {
             self.telegram_typing(&key, typing);
         }
+        if key.service() == Service::WhatsApp {
+            self.whatsapp_typing(&key, typing);
+        }
+        if key.service().is_meta() {
+            self.instagram_typing(&key, typing);
+        }
         Ok(())
     }
 
@@ -421,6 +436,12 @@ impl MessenfeurCore {
     /// Blocks on the network.
     pub fn set_disappearing_timer(&self, reference: ConversationRef, seconds: u32) -> CoreResult<()> {
         let key = crate::conversation_key(&reference)?;
+        if key.service() == Service::WhatsApp {
+            self.whatsapp_call(&reference.account_id, "disappearing", serde_json::json!({ "chat": key.remote_id, "seconds": seconds }))?;
+            self.store().set_disappearing(&key, seconds)?;
+            self.notify(&[CoreChange::Conversation { reference }]);
+            return Ok(());
+        }
         if key.service() != Service::Signal {
             return Err(CoreError::InvalidArgument { detail: "this service does not allow it".into() });
         }

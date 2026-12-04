@@ -3,25 +3,29 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Messenfeur: Signal, Instagram and SMS in one open-source app for Android and iOS</title>
-    <meta name="description" content="Messenfeur is a free, open-source messaging app for Android and iOS. Signal, Instagram direct messages and SMS in one inbox, with each service's own protocol, no server and no tracking.">
-    <meta name="keywords" content="Signal client, Molly, Instagram direct messages, SMS app, unified inbox, Android, iOS, open source, Material 3 Expressive, Liquid Glass, privacy">
+    <title>Messenfeur: Signal, WhatsApp, Telegram, Messenger, Instagram and SMS in one open-source app</title>
+    <meta name="description" content="Messenfeur is a free, open-source messaging app for Android and iOS. Signal, WhatsApp, Telegram, Messenger, Instagram direct messages and SMS in one inbox, with each service's own protocol, no server and no tracking.">
+    <meta name="keywords" content="Signal client, Molly, WhatsApp client, Telegram client, Messenger client, Instagram direct messages, SMS app, unified inbox, all-in-one messenger, Android, iOS, open source, Material 3 Expressive, Liquid Glass, privacy">
     <meta name="robots" content="index, follow, max-image-preview:large">
     <meta name="theme-color" content="#05061C">
     <link rel="canonical" href="https://jean-voila.github.io/Messenfeur/">
     <link rel="icon" type="image/png" href="assets/img/icon.png">
     <link rel="icon" type="image/svg+xml" href="assets/img/logo.svg">
+    <link rel="apple-touch-icon" href="assets/img/icon.png">
 
     <meta property="og:type" content="website">
     <meta property="og:site_name" content="Messenfeur">
     <meta property="og:url" content="https://jean-voila.github.io/Messenfeur/">
-    <meta property="og:title" content="Messenfeur: Signal, Instagram and SMS in one open-source app">
-    <meta property="og:description" content="One inbox for Signal, Instagram and SMS, on Android and iOS. Each service's own protocol, no server, no tracking.">
+    <meta property="og:title" content="Messenfeur: every messaging service in one open-source app">
+    <meta property="og:description" content="One inbox for Signal, WhatsApp, Telegram, Messenger, Instagram and SMS, on Android and iOS. Each service's own protocol, no server, no tracking.">
     <meta property="og:image" content="https://jean-voila.github.io/Messenfeur/assets/img/banner.png">
+    <meta property="og:image:width" content="1280">
+    <meta property="og:image:height" content="640">
+    <meta property="og:image:alt" content="Messenfeur logo, name and inbox">
     <meta property="og:locale" content="en_US">
     <meta name="twitter:card" content="summary_large_image">
-    <meta name="twitter:title" content="Messenfeur: Signal, Instagram and SMS in one open-source app">
-    <meta name="twitter:description" content="One inbox for Signal, Instagram and SMS, on Android and iOS. No server, no tracking.">
+    <meta name="twitter:title" content="Messenfeur: every messaging service in one open-source app">
+    <meta name="twitter:description" content="One inbox for Signal, WhatsApp, Telegram, Messenger, Instagram and SMS, on Android and iOS. No server, no tracking.">
     <meta name="twitter:image" content="https://jean-voila.github.io/Messenfeur/assets/img/banner.png">
 
     <script type="application/ld+json">
@@ -31,7 +35,7 @@
         "name": "Messenfeur",
         "operatingSystem": "Android 10 or later, iOS 26 or later",
         "applicationCategory": "CommunicationApplication",
-        "description": "Free, open-source messaging app for Android and iOS: Signal, Instagram direct messages and SMS in one inbox, with each service's own protocol, no server and no tracking.",
+        "description": "Free, open-source messaging app for Android and iOS: Signal, WhatsApp, Telegram, Messenger, Instagram direct messages and SMS in one inbox, with each service's own protocol, no server and no tracking.",
         "license": "https://www.gnu.org/licenses/agpl-3.0.html",
         "isAccessibleForFree": true,
         "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" },
@@ -44,8 +48,8 @@
         "@type": "FAQPage",
         "mainEntity": [
             { "@type": "Question", "name": "Does Messenfeur replace the Signal app?", "acceptedAnswer": { "@type": "Answer", "text": "No, unless you want it to. By default it links to your account as a new device, like Signal Desktop: Signal keeps working on your phone." } },
-            { "@type": "Question", "name": "Is there a Messenfeur server?", "acceptedAnswer": { "@type": "Answer", "text": "No. The app talks to Signal and Instagram directly, and messages stay encrypted on your phone." } },
-            { "@type": "Question", "name": "Can Instagram restrict my account?", "acceptedAnswer": { "@type": "Answer", "text": "Using a third-party app is against Meta's terms. Instagram may ask you to confirm it's you, or restrict the account." } },
+            { "@type": "Question", "name": "Is there a Messenfeur server?", "acceptedAnswer": { "@type": "Answer", "text": "No. The app talks to each service directly, and messages stay encrypted on your phone." } },
+            { "@type": "Question", "name": "Can Meta restrict my Instagram, Messenger or WhatsApp account?", "acceptedAnswer": { "@type": "Answer", "text": "Using a third-party app is against Meta's terms. The service may ask you to confirm it's you, or restrict the account." } },
             { "@type": "Question", "name": "Which phones are supported?", "acceptedAnswer": { "@type": "Answer", "text": "Android 10 or later. iOS 26 or later through AltStore, once released." } }
         ]
     }]
@@ -62,12 +66,12 @@
     <header class="hero">
         <img class="logo" src="assets/img/logo.svg" width="112" height="112" alt="">
         <h1>Messenfeur</h1>
-        <p class="lead">Signal, Instagram and SMS in one open-source messaging app for Android and iOS.</p>
-        <p class="services"><span class="badge signal">Signal</span><span class="badge instagram">Instagram</span><span class="badge sms">SMS</span></p>
+        <p class="lead">Signal, WhatsApp, Telegram, Messenger, Instagram and SMS in one open-source messaging app for Android and iOS.</p>
+        <p class="services"><span class="badge signal">Signal</span><span class="badge whatsapp">WhatsApp</span><span class="badge telegram">Telegram</span><span class="badge messenger">Messenger</span><span class="badge instagram">Instagram</span><span class="badge sms">SMS</span></p>
         <div class="actions">
             <a class="button primary" href="https://github.com/jean-voila/Messenfeur"><span class="icon" aria-hidden="true">code</span>Source code</a>
             <a class="button" href="https://github.com/jean-voila/Messenfeur#install"><span class="icon" aria-hidden="true">download</span>Install</a>
-            <a class="button" href="FAQ.md"><span class="icon" aria-hidden="true">help</span>FAQ</a>
+            <a class="button" href="https://github.com/jean-voila/Messenfeur/blob/main/docs/FAQ.md"><span class="icon" aria-hidden="true">help</span>FAQ</a>
         </div>
         <p class="note">Early development: no release yet.</p>
     </header>
@@ -84,13 +88,15 @@
         <p class="caption">Screenshots of the demo build: people, messages and pictures are fictional.</p>
 
         <section id="why">
-            <h2>One inbox, three services</h2>
+            <h2>One inbox, six services</h2>
             <div class="pair">
                 <div class="card list">
                     <h3><span class="icon ok" aria-hidden="true">check_circle</span>In Messenfeur</h3>
                     <ul>
                         <li>Signal, end-to-end encrypted, with Signal's protocol</li>
-                        <li>Instagram direct messages and groups</li>
+                        <li>WhatsApp, linked like WhatsApp Web</li>
+                        <li>Telegram, through Telegram's own library</li>
+                        <li>Messenger and Instagram direct messages and groups</li>
                         <li>SMS and MMS on Android</li>
                         <li>The service always visible on each conversation</li>
                     </ul>
@@ -98,7 +104,7 @@
                 <div class="card list">
                     <h3><span class="icon no" aria-hidden="true">block</span>Left out</h3>
                     <ul>
-                        <li>Stories, the Instagram feed and reels</li>
+                        <li>Stories, feeds, reels and channels</li>
                         <li>Ads and suggestions</li>
                         <li>Any Messenfeur server</li>
                         <li>Analytics and tracking</li>
@@ -136,14 +142,14 @@
         <section id="faq">
             <h2>FAQ</h2>
             <details><summary>Does Messenfeur replace the Signal app?</summary><p>Not by default. It links to your account as a new device, like Signal Desktop, and Signal keeps working on your phone. You can also register a number with Messenfeur as its only Signal app.</p></details>
-            <details><summary>Is there a Messenfeur server?</summary><p>No. The app talks to Signal and Instagram directly, and on Android a foreground service keeps those connections open so messages arrive in time.</p></details>
-            <details><summary>Can Instagram restrict my account?</summary><p>Using a third-party app is against Meta's terms. Instagram may ask you to confirm it's you, or restrict the account. Messenfeur keeps its traffic close to the official app's.</p></details>
-            <details><summary>What is not there yet?</summary><p>Group calls, sending payments, invitation links, and the Signal interface on iOS. See the <a href="https://github.com/jean-voila/Messenfeur#status">status</a>.</p></details>
-            <p><a href="FAQ.md">All questions</a> · <a href="PRIVACY.md">Privacy</a></p>
+            <details><summary>Is there a Messenfeur server?</summary><p>No. The app talks to each service directly, and on Android a foreground service keeps those connections open so messages arrive in time.</p></details>
+            <details><summary>Can Meta restrict my Instagram, Messenger or WhatsApp account?</summary><p>Using a third-party app is against Meta's terms. The service may ask you to confirm it's you, or restrict the account. Messenfeur keeps its traffic close to the official apps'.</p></details>
+            <details><summary>What is not there yet?</summary><p>Group calls, calls outside Signal, sending payments, invitation links, and the Signal interface on iOS. See the <a href="https://github.com/jean-voila/Messenfeur#status">status</a>.</p></details>
+            <p><a href="https://github.com/jean-voila/Messenfeur/blob/main/docs/FAQ.md">All questions</a> · <a href="https://github.com/jean-voila/Messenfeur/blob/main/docs/PRIVACY.md">Privacy</a></p>
         </section>
     </main>
     <footer>
-        <p>Messenfeur is free software under the <a href="https://www.gnu.org/licenses/agpl-3.0.html">AGPL-3.0</a>. It is not made by Signal, Meta or Instagram.</p>
+        <p>Messenfeur is free software under the <a href="https://www.gnu.org/licenses/agpl-3.0.html">AGPL-3.0</a>. It is not made by, nor affiliated with, Signal, Meta, WhatsApp, Instagram, Telegram or Google.</p>
     </footer>
 </body>
 </html>

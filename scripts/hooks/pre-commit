@@ -1,0 +1,13 @@
+#!/bin/sh
+# Refuses a commit whose added lines contain a private term (see scripts/hooks/private-terms.sh).
+terms=$(sh "$(git rev-parse --show-toplevel)/scripts/hooks/private-terms.sh" | sed 's/^@//' | awk 'length($0) >= 3')
+[ -z "$terms" ] && exit 0
+added=$(git diff --cached --no-color -U0 --diff-filter=ACMR | grep '^+' | grep -v '^+++')
+found=$(printf '%s\n' "$terms" | while IFS= read -r term; do
+    printf '%s\n' "$added" | grep -qiF -- "$term" && echo "$term"
+done)
+if [ -n "$found" ]; then
+    echo "Commit refused: the staged changes contain a private term (account handle or name)." >&2
+    echo "Refer to accounts by role, and keep their data in the keychain only." >&2
+    exit 1
+fi

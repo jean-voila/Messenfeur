@@ -136,6 +136,23 @@ func (l *limiter) wait(ctx context.Context, p priority, cost int) error {
 	}
 }
 
+// try takes a slot only if one is free now: for signals that are worthless late (typing).
+func (l *limiter) try(p priority, cost int) bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	now := l.now()
+	if now.Before(l.pausedUntil) || l.delayLocked(p, cost, now) > 0 {
+		return false
+	}
+	for i := 0; i < cost; i++ {
+		l.requests = append(l.requests, now)
+	}
+	if p == background {
+		l.lastBackground = now
+	}
+	return true
+}
+
 // record counts requests made without waiting (signing in, signing out).
 func (l *limiter) record(cost int) {
 	l.mu.Lock()
