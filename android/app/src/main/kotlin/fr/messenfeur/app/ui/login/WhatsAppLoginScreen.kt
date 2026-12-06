@@ -138,7 +138,9 @@ class WhatsAppLoginViewModel(private val messenfeur: Messenfeur, private val mes
                             return@launch
                         }
                         is WhatsAppLinkStep.Failed -> {
-                            mutableState.update { it.copy(step = WhatsAppStep.Choose, busy = false, error = current.detail.ifBlank { messages.service }) }
+                            // WhatsApp ends an unused code or QR code after about two minutes.
+                            val reason = if (current.detail == "timeout") messages.linkExpired else current.detail.ifBlank { messages.service }
+                            mutableState.update { it.copy(step = WhatsAppStep.Choose, busy = false, error = reason) }
                             return@launch
                         }
                     }
@@ -172,7 +174,7 @@ class WhatsAppLoginViewModel(private val messenfeur: Messenfeur, private val mes
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun WhatsAppLoginScreen(app: MessenfeurApp, onDone: () -> Unit) {
-    val messages = LoginMessages(stringResource(R.string.whatsapp_error_network), stringResource(R.string.whatsapp_error_service))
+    val messages = LoginMessages(stringResource(R.string.whatsapp_error_network), stringResource(R.string.whatsapp_error_service), stringResource(R.string.whatsapp_error_expired))
     val viewModel = viewModel { WhatsAppLoginViewModel(app.messenfeur, messages) }
     val state by viewModel.state.collectAsStateWithLifecycle()
 
@@ -323,7 +325,8 @@ private fun PairingCode(code: String) {
                 }
             }
         }
-        FilledTonalButton(onClick = { clipboard.setText(AnnotatedString(characters.chunked(4).joinToString("-"))) }, modifier = Modifier.fillMaxWidth().height(56.dp)) {
+        // Copied without the dash: WhatsApp takes the eight characters, and refuses a pasted dash.
+        FilledTonalButton(onClick = { clipboard.setText(AnnotatedString(characters)) }, modifier = Modifier.fillMaxWidth().height(56.dp)) {
             Icon(Icons.Rounded.ContentCopy, contentDescription = null)
             Text(stringResource(R.string.whatsapp_copy_code), modifier = Modifier.padding(start = 8.dp))
         }

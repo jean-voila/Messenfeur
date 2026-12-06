@@ -14,9 +14,15 @@ Messenfeur has no server, no analytics and no tracking.
   signed in.
 - **The phone's SMS and MMS provider**, on Android, when Messenfeur is the default SMS app.
 - **Signal's captcha page**, only while registering a number, when Signal asks for it.
-- **GitHub**, once a day when the app opens, to read the list of Messenfeur's releases
+- **GitHub**, on Android, once a day when the app opens, to read the list of Messenfeur's releases
   (`api.github.com`). Nothing about you or your accounts is sent; when a newer version is out,
   a notification links to its page.
+
+## Installing the iOS preview
+
+The installation guide and catalog are hosted on GitHub Pages and the IPA is hosted on GitHub
+Releases. The Apple Account used to sign the IPA is entered in the installer. The Messenfeur
+site and app do not collect it. See [AltStore’s privacy policy](https://altstore.io/privacy).
 
 ## What stays on the phone
 

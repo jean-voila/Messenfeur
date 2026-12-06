@@ -43,6 +43,9 @@ import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Code
 import androidx.compose.material.icons.rounded.DeleteForever
 import androidx.compose.material.icons.rounded.Shield
+import androidx.compose.material.icons.rounded.Star
+import androidx.compose.material.icons.rounded.LocalCafe
+import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
@@ -242,9 +245,20 @@ fun SettingsScreen(
                 ClickRow(Icons.Rounded.DeleteForever, stringResource(R.string.settings_reset), stringResource(R.string.settings_reset_body)) { confirmReset = true }
             }
 
+            SectionLabel(stringResource(R.string.settings_support))
+            Group {
+                ClickRow(Icons.Rounded.Star, stringResource(R.string.settings_star), stringResource(R.string.settings_star_body)) {
+                    context.startActivity(Intent(Intent.ACTION_VIEW, SOURCE_URL.toUri()))
+                }
+                ClickRow(Icons.Rounded.LocalCafe, stringResource(R.string.settings_coffee), COFFEE_URL.removePrefix("https://")) {
+                    context.startActivity(Intent(Intent.ACTION_VIEW, COFFEE_URL.toUri()))
+                }
+            }
+
             SectionLabel(stringResource(R.string.settings_about))
             Group {
                 InfoRow(null, stringResource(R.string.settings_version, BuildConfig.VERSION_NAME) + "\n" + stringResource(R.string.settings_license))
+                if (fr.messenfeur.app.update.Updater.enabled) UpdateRow()
                 ClickRow(Icons.Rounded.Code, stringResource(R.string.settings_source), SOURCE_URL) {
                     context.startActivity(Intent(Intent.ACTION_VIEW, SOURCE_URL.toUri()))
                 }
@@ -462,6 +476,28 @@ private fun PreviewBubble(text: String, mine: Boolean, shape: Shape) {
 }
 
 private const val SOURCE_URL = "https://github.com/jean-voila/Messenfeur"
+private const val COFFEE_URL = "https://buymeacoffee.com/jean_voila"
+
+/** The update found on GitHub, its download, or a button to look now. */
+@Composable
+private fun UpdateRow() {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val state by fr.messenfeur.app.update.Updater.state.collectAsStateWithLifecycle()
+    val (body, action) = when (val current = state) {
+        is fr.messenfeur.app.update.Updater.State.Available ->
+            stringResource(R.string.update_version, current.release.version) to { fr.messenfeur.app.update.Updater.download(context, current.release) }
+        is fr.messenfeur.app.update.Updater.State.Downloading ->
+            (current.progress?.let { stringResource(R.string.update_downloading_progress, (it * 100).roundToInt()) } ?: stringResource(R.string.update_downloading)) to null
+        is fr.messenfeur.app.update.Updater.State.Installing -> stringResource(R.string.update_installing) to null
+        is fr.messenfeur.app.update.Updater.State.Confirm -> stringResource(R.string.update_ready) to null
+        fr.messenfeur.app.update.Updater.State.Checking -> stringResource(R.string.update_checking) to null
+        fr.messenfeur.app.update.Updater.State.UpToDate -> stringResource(R.string.update_up_to_date) to { scope.launch { fr.messenfeur.app.update.Updater.check(context, manual = true) }; Unit }
+        is fr.messenfeur.app.update.Updater.State.Failed -> stringResource(R.string.update_failed) to { scope.launch { fr.messenfeur.app.update.Updater.check(context, manual = true) }; Unit }
+        fr.messenfeur.app.update.Updater.State.Idle -> stringResource(R.string.update_check) to { scope.launch { fr.messenfeur.app.update.Updater.check(context, manual = true) }; Unit }
+    }
+    ClickRow(Icons.Rounded.SystemUpdate, stringResource(R.string.update_channel), body) { action?.invoke() }
+}
 
 @Composable
 private fun Group(content: @Composable () -> Unit) {

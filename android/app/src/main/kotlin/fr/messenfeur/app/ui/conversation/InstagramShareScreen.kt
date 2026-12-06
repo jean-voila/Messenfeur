@@ -78,6 +78,7 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.material.icons.rounded.Download
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.remember
@@ -281,6 +282,8 @@ private fun ViewerHeader(
     author: String,
     onClose: () -> Unit,
     position: String? = null,
+    onSave: (() -> Unit)? = null,
+    saving: Boolean = false,
 ) {
     Row(
         Modifier.fillMaxWidth().padding(horizontal = 16.dp),
@@ -301,6 +304,15 @@ private fun ViewerHeader(
         if (position != null) {
             Surface(color = ViewerPanel, contentColor = ViewerSecondary, shape = CircleShape) {
                 Text(position, style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp))
+            }
+        }
+        if (onSave != null) {
+            if (saving) {
+                Box(Modifier.size(44.dp), contentAlignment = Alignment.Center) {
+                    CircularProgressIndicator(color = ViewerAccent, strokeWidth = 2.dp, modifier = Modifier.size(22.dp))
+                }
+            } else {
+                ViewerButton(Icons.Rounded.Download, R.string.conversation_save, onSave)
             }
         }
     }
@@ -350,6 +362,9 @@ private fun SharedMediaPages(media: InstagramSharedMedia, onClose: () -> Unit, o
     val pager = rememberPagerState(initialPage = media.initialIndex.toInt().coerceIn(media.items.indices)) { media.items.size }
     val active = media.items[pager.settledPage]
     var captionOpen by remember { mutableStateOf(false) }
+    var saving by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    val context = LocalContext.current
     val photoAspects = remember(media) { mutableStateMapOf<String, Float>() }
     // Only the settled page owns a player. Images on either side can still follow the swipe.
     val playback = if (active.video) {
@@ -380,11 +395,13 @@ private fun SharedMediaPages(media: InstagramSharedMedia, onClose: () -> Unit, o
                     val item = media.items[page]
                     val video = playback?.takeIf { page == pager.settledPage && item.video }
                     val onZoomed = { enlarged: Boolean -> if (page == pager.settledPage) zoomed = enlarged }
-                    Box(Modifier.fillMaxSize().placedIn(frame)) {
+                    // The zoomable stages place themselves in the frame and read gestures on the
+                    // whole page; only the fixed panels are placed here.
+                    Box(Modifier.fillMaxSize()) {
                         when {
-                            video?.failed == true -> FittedStage(fallback) { ShareLoadError(R.string.conversation_media_failed, onRetry) }
+                            video?.failed == true -> FittedStage(fallback, Modifier.placedIn(frame)) { ShareLoadError(R.string.conversation_media_failed, onRetry) }
                             video != null -> ShareVideoStage(video, fallback, frame, onZoomed)
-                            item.video -> FittedStage(fallback) { CircularProgressIndicator(color = ViewerAccent, modifier = Modifier.size(28.dp)) }
+                            item.video -> FittedStage(fallback, Modifier.placedIn(frame)) { CircularProgressIndicator(color = ViewerAccent, modifier = Modifier.size(28.dp)) }
                             else -> SharePhotoStage(item.url, photoAspects[item.url] ?: fallback, stringResource(media.kind.labelRes), frame, onZoomed, onRetry) {
                                 photoAspects[item.url] = it
                             }
@@ -397,6 +414,17 @@ private fun SharedMediaPages(media: InstagramSharedMedia, onClose: () -> Unit, o
                     ViewerHeader(
                         media.kind, media.author, onClose,
                         position = if (media.items.size > 1) stringResource(R.string.instagram_share_position, pager.currentPage + 1, media.items.size) else null,
+                        onSave = {
+                            if (!saving) {
+                                saving = true
+                                scope.launch {
+                                    val item = media.items[pager.settledPage]
+                                    saveAttachments(context, listOf(item.asAttachment()))
+                                    saving = false
+                                }
+                            }
+                        },
+                        saving = saving,
                     )
                 }
             },
@@ -440,6 +468,21 @@ private fun SharedMediaPages(media: InstagramSharedMedia, onClose: () -> Unit, o
         CaptionSheet(media.author, media.caption) { captionOpen = false }
     }
 }
+
+/** The shared photo or video as an attachment, to save it. */
+private fun fr.messenfeur.core.ffi.InstagramSharedMediaItem.asAttachment() = AttachmentRecord(
+    kind = if (video) fr.messenfeur.core.ffi.ContentKind.VIDEO else fr.messenfeur.core.ffi.ContentKind.PHOTO,
+    mimeType = "",
+    fileName = null,
+    sizeBytes = null,
+    width = null,
+    height = null,
+    durationMs = null,
+    localUri = null,
+    remoteRef = url,
+    previewRef = null,
+    waveform = null,
+)
 
 /** Places the content in the media's resting place inside a full-screen page. */
 private fun Modifier.placedIn(frame: StageFrame) = layout { measurable, constraints ->
@@ -668,7 +711,7 @@ private fun SharePhotoStage(
     var ready by remember(url) { mutableStateOf(false) }
     var failed by remember(url) { mutableStateOf(false) }
     if (failed) {
-        FittedStage(aspect) { ShareLoadError(R.string.conversation_media_failed, onRetry) }
+        FittedStage(aspect, Modifier.placedIn(frame)) { ShareLoadError(R.string.conversation_media_failed, onRetry) }
         return
     }
     ZoomableStage(aspect, enabled = ready, frame = frame, onZoomed = onZoomed) {

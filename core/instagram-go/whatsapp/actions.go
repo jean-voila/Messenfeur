@@ -58,6 +58,8 @@ type sendParams struct {
 
 type sendResult struct {
 	TimestampMs int64 `json:"timestamp_ms"`
+	// Where sent media was uploaded, so that it can be played or saved again from here.
+	Ref *MediaRef `json:"ref,omitempty"`
 }
 
 func (c *Client) contextInfo(chat types.JID, params sendParams) *waE2E.ContextInfo {
@@ -96,6 +98,7 @@ func (c *Client) send(params sendParams, data []byte) (any, error) {
 	}
 	contextInfo := c.contextInfo(chat, params)
 	var message *waE2E.Message
+	var uploaded *MediaRef
 	switch {
 	case params.Poll != nil:
 		selectable := 1
@@ -110,7 +113,7 @@ func (c *Client) send(params sendParams, data []byte) (any, error) {
 			message = &waE2E.Message{ExtendedTextMessage: &waE2E.ExtendedTextMessage{Text: proto.String(params.Text), ContextInfo: contextInfo}}
 		}
 	default:
-		message, err = c.mediaMessage(ctx, client, params, data, contextInfo)
+		message, uploaded, err = c.mediaMessage(ctx, client, params, data, contextInfo)
 		if err != nil {
 			return nil, err
 		}
@@ -120,10 +123,10 @@ func (c *Client) send(params sendParams, data []byte) (any, error) {
 		return nil, fail(KindNetwork, "%v", err)
 	}
 	c.rememberSender(params.ID, own(client))
-	return sendResult{TimestampMs: response.Timestamp.UnixMilli()}, nil
+	return sendResult{TimestampMs: response.Timestamp.UnixMilli(), Ref: uploaded}, nil
 }
 
-func (c *Client) mediaMessage(ctx context.Context, client *whatsmeow.Client, params sendParams, data []byte, info *waE2E.ContextInfo) (*waE2E.Message, error) {
+func (c *Client) mediaMessage(ctx context.Context, client *whatsmeow.Client, params sendParams, data []byte, info *waE2E.ContextInfo) (*waE2E.Message, *MediaRef, error) {
 	kind := whatsmeow.MediaDocument
 	switch params.Kind {
 	case "photo", "sticker":
@@ -135,8 +138,9 @@ func (c *Client) mediaMessage(ctx context.Context, client *whatsmeow.Client, par
 	}
 	upload, err := client.Upload(ctx, data, kind)
 	if err != nil {
-		return nil, fail(KindNetwork, "upload: %v", err)
+		return nil, nil, fail(KindNetwork, "upload: %v", err)
 	}
+	ref := mediaRef(kind, upload.DirectPath, upload.MediaKey, upload.FileEncSHA256, upload.FileSHA256, upload.FileLength)
 	seconds := uint32(params.DurationMs / 1000)
 	caption := proto.String(params.Text)
 	if params.Text == "" {
@@ -149,14 +153,14 @@ func (c *Client) mediaMessage(ctx context.Context, client *whatsmeow.Client, par
 			FileEncSHA256: upload.FileEncSHA256, FileSHA256: upload.FileSHA256, FileLength: proto.Uint64(upload.FileLength),
 			Mimetype: proto.String(orDefault(params.Mime, "image/jpeg")), Caption: caption, Width: proto.Uint32(params.Width),
 			Height: proto.Uint32(params.Height), ViewOnce: proto.Bool(params.ViewOnce), ContextInfo: info,
-		}}, nil
+		}}, ref, nil
 	case "sticker":
 		return &waE2E.Message{StickerMessage: &waE2E.StickerMessage{
 			URL: proto.String(upload.URL), DirectPath: proto.String(upload.DirectPath), MediaKey: upload.MediaKey,
 			FileEncSHA256: upload.FileEncSHA256, FileSHA256: upload.FileSHA256, FileLength: proto.Uint64(upload.FileLength),
 			Mimetype: proto.String("image/webp"), Width: proto.Uint32(params.Width), Height: proto.Uint32(params.Height),
 			IsAnimated: proto.Bool(strings.Contains(params.Mime, "animated")), ContextInfo: info,
-		}}, nil
+		}}, ref, nil
 	case "video", "gif":
 		return &waE2E.Message{VideoMessage: &waE2E.VideoMessage{
 			URL: proto.String(upload.URL), DirectPath: proto.String(upload.DirectPath), MediaKey: upload.MediaKey,
@@ -164,7 +168,7 @@ func (c *Client) mediaMessage(ctx context.Context, client *whatsmeow.Client, par
 			Mimetype: proto.String(orDefault(params.Mime, "video/mp4")), Caption: caption, Seconds: proto.Uint32(seconds),
 			Width: proto.Uint32(params.Width), Height: proto.Uint32(params.Height), GifPlayback: proto.Bool(params.Kind == "gif"),
 			ViewOnce: proto.Bool(params.ViewOnce), ContextInfo: info,
-		}}, nil
+		}}, ref, nil
 	case "voice", "audio":
 		mime := orDefault(params.Mime, "audio/ogg; codecs=opus")
 		if params.Kind == "voice" && strings.HasPrefix(mime, "audio/ogg") {
@@ -175,14 +179,14 @@ func (c *Client) mediaMessage(ctx context.Context, client *whatsmeow.Client, par
 			FileEncSHA256: upload.FileEncSHA256, FileSHA256: upload.FileSHA256, FileLength: proto.Uint64(upload.FileLength),
 			Mimetype: proto.String(mime), Seconds: proto.Uint32(seconds), PTT: proto.Bool(params.Kind == "voice"),
 			Waveform: params.Waveform, ContextInfo: info,
-		}}, nil
+		}}, ref, nil
 	}
 	return &waE2E.Message{DocumentMessage: &waE2E.DocumentMessage{
 		URL: proto.String(upload.URL), DirectPath: proto.String(upload.DirectPath), MediaKey: upload.MediaKey,
 		FileEncSHA256: upload.FileEncSHA256, FileSHA256: upload.FileSHA256, FileLength: proto.Uint64(upload.FileLength),
 		Mimetype: proto.String(orDefault(params.Mime, "application/octet-stream")), FileName: proto.String(params.FileName),
 		Title: proto.String(params.FileName), Caption: caption, ContextInfo: info,
-	}}, nil
+	}}, ref, nil
 }
 
 type reactParams struct {

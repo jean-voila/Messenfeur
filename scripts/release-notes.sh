@@ -37,10 +37,10 @@ cat <<NOTES
 
 1. On an Android 10 or later phone, download **$name** below.
 2. Open it and allow the installation when Android asks.
-3. Later versions install over it, keeping your accounts. Messenfeur checks for them once a day
-   and shows a notification that opens the new release.
+3. Later versions install over it, keeping your accounts. Messenfeur checks for them once a day,
+   offers them in the app, downloads them in the background and opens Android's installer.
 
-The iOS app is coming soon.
+For iPhone and iPad, see the [iOS interface preview](https://jean-voila.github.io/Messenfeur/ios/).
 
 ## Verify
 

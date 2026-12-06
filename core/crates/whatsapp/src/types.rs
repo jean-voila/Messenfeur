@@ -2,6 +2,12 @@
 
 use serde::{Deserialize, Serialize};
 
+/// Go writes an empty list as `null` when it was never made; the core reads it as empty. Without
+/// this, a group's messages (sent without participants) were dropped whole.
+fn null_as_empty<'de, D: serde::Deserializer<'de>, T: Deserialize<'de>>(deserializer: D) -> Result<Vec<T>, D::Error> {
+    Ok(Option::<Vec<T>>::deserialize(deserializer)?.unwrap_or_default())
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Person {
     pub id: String,
@@ -26,7 +32,7 @@ pub struct Chat {
     pub title: String,
     #[serde(default)]
     pub description: String,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "null_as_empty")]
     pub participants: Vec<Person>,
     pub unread: Option<u32>,
     pub archived: Option<bool>,
@@ -107,7 +113,7 @@ pub struct Attachment {
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
 pub struct Event {
     pub kind: String,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "null_as_empty")]
     pub people: Vec<String>,
     #[serde(default)]
     pub value: String,
@@ -135,7 +141,7 @@ pub struct WaMessage {
     pub kind: String,
     #[serde(default)]
     pub text: String,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "null_as_empty")]
     pub attachments: Vec<Attachment>,
     #[serde(default)]
     pub reply_to: String,
@@ -146,7 +152,7 @@ pub struct WaMessage {
     #[serde(default)]
     pub view_once: bool,
     pub poll: Option<Poll>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "null_as_empty")]
     pub votes: Vec<String>,
     pub event: Option<Event>,
     #[serde(default)]
@@ -171,6 +177,7 @@ pub struct GroupDetails {
     pub title: String,
     #[serde(default)]
     pub description: String,
+    #[serde(default, deserialize_with = "null_as_empty")]
     pub people: Vec<Person>,
     #[serde(default)]
     pub own_admin: bool,
@@ -192,6 +199,9 @@ pub struct LinkResult {
 pub struct SendResult {
     #[serde(default)]
     pub timestamp_ms: i64,
+    /// Where sent media was uploaded.
+    #[serde(default)]
+    pub r#ref: Option<MediaRef>,
 }
 
 /// Something the Go client tells the core.
@@ -201,10 +211,12 @@ pub enum WaEvent {
     Pair { qr: String },
     Paired { account: AccountInfo },
     PairFailed { message: String },
+    /// A new pairing code, when WhatsApp asked for one on the same connection.
+    PairCode { code: String },
     State { state: String, #[serde(default)] detail: String },
     Message { message: WaMessage, chat: Chat, #[serde(default)] history: bool },
-    History { chat: Chat, #[serde(default)] messages: Vec<WaMessage> },
-    Receipt { chat: String, ids: Vec<String>, kind: String, #[serde(default)] from_me: bool, #[serde(default)] timestamp_ms: i64 },
+    History { chat: Chat, #[serde(default, deserialize_with = "null_as_empty")] messages: Vec<WaMessage> },
+    Receipt { chat: String, #[serde(default, deserialize_with = "null_as_empty")] ids: Vec<String>, kind: String, #[serde(default)] from_me: bool, #[serde(default)] timestamp_ms: i64 },
     Typing { chat: String, sender: String, typing: bool },
     Chat { chat: Chat },
     Person { person: Person },
@@ -216,3 +228,52 @@ pub enum WaEvent {
     #[serde(other)]
     Unknown,
 }
+
+impl WaEvent {
+    /// The event's name, for diagnostics that must not carry its content.
+    pub fn kind(&self) -> &'static str {
+        match self {
+            WaEvent::Pair { .. } => "Pair",
+            WaEvent::Paired { .. } => "Paired",
+            WaEvent::PairFailed { .. } => "PairFailed",
+            WaEvent::PairCode { .. } => "PairCode",
+            WaEvent::State { .. } => "State",
+            WaEvent::Message { .. } => "Message",
+            WaEvent::History { .. } => "History",
+            WaEvent::Receipt { .. } => "Receipt",
+            WaEvent::Typing { .. } => "Typing",
+            WaEvent::Chat { .. } => "Chat",
+            WaEvent::Person { .. } => "Person",
+            WaEvent::Flags { .. } => "Flags",
+            WaEvent::DeleteChat { .. } => "DeleteChat",
+            WaEvent::Delete { .. } => "Delete",
+            WaEvent::Picture { .. } => "Picture",
+            WaEvent::Identity { .. } => "Identity",
+            WaEvent::Unknown => "Unknown",
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn group_message_without_participants_is_read() {
+        // What the Go library sent for every group message and history page before it omitted
+        // empty lists: participants and messages as null.
+        let message = r#"{"type":"message","history":false,
+            "chat":{"id":"120363000000000001@g.us","group":true,"participants":null},
+            "message":{"id":"MF-1","chat":"120363000000000001@g.us","sender":"100000000000001@lid",
+                "from_me":false,"timestamp_ms":1000,"kind":"text","text":"MF-TEST","attachments":null,"votes":null}}"#;
+        let event: WaEvent = serde_json::from_str(message).expect("group message");
+        let WaEvent::Message { chat, message, .. } = event else { panic!("not a message") };
+        assert!(chat.group && chat.participants.is_empty());
+        assert_eq!(message.text, "MF-TEST");
+
+        let history = r#"{"type":"history","chat":{"id":"120363000000000001@g.us","group":true,"title":"Club","participants":null},"messages":null}"#;
+        let event: WaEvent = serde_json::from_str(history).expect("group history");
+        assert!(matches!(event, WaEvent::History { ref messages, .. } if messages.is_empty()));
+    }
+}
+

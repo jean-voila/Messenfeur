@@ -31,12 +31,9 @@ public final class Messenfeur: Sendable {
 
     /// Deletes the database and its key. Messages kept by the services stay there.
     public static func resetLocalData() throws {
-        DatabaseKey.destroy()
         let directory = try databaseDirectory()
-        let files = try FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)
-        for file in files where file.lastPathComponent.hasPrefix(databaseName) {
-            try FileManager.default.removeItem(at: file)
-        }
+        try FileManager.default.removeItem(at: directory)
+        DatabaseKey.destroy()
     }
 
     private static let databaseName = "messenfeur.db"

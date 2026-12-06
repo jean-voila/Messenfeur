@@ -97,6 +97,7 @@ type folderCursor struct {
 type threadRef struct {
 	ID       string // used to send
 	ThreadID string // used to mark read
+	FBID     string // the thread's messaging id, which some real-time events carry
 	Key      int64  // the thread's key, for the web upload
 }
 

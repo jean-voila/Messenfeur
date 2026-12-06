@@ -1,0 +1,125 @@
+<!doctype html>
+<html lang="fr">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#05061c">
+    <meta name="description" content="Installez la préversion iOS de Messenfeur sur iPhone ou iPad avec AltStore Classic et un compte Apple gratuit.">
+    <title>Installer Messenfeur pour iOS</title>
+    <link rel="canonical" href="https://jean-voila.github.io/Messenfeur/ios/fr/">
+    <link rel="alternate" hreflang="en" href="https://jean-voila.github.io/Messenfeur/ios/">
+    <link rel="icon" href="../../assets/img/icon.png" type="image/png">
+    <link rel="stylesheet" href="../../assets/site.css">
+    <link rel="stylesheet" href="../../assets/ios.css">
+    <script defer src="../../assets/ios.js" data-source="../altstore.json"></script>
+</head>
+<body class="ios-guide">
+    <header class="guide-nav guide-width">
+        <a class="guide-home" href="../../"><img src="../../assets/img/logo.svg" width="32" height="32" alt="">Messenfeur</a>
+        <a class="guide-language" href="../" lang="en" hreflang="en">English</a>
+    </header>
+
+    <main class="guide-width">
+        <header class="guide-hero">
+            <div>
+                <p class="guide-platform">Préversion iPhone et iPad</p>
+                <h1>Messenfeur<br>pour iOS</h1>
+                <p class="guide-lead">Découvrez l’interface native, les espaces locaux et la connexion expérimentale à Signal, Instagram, Messenger et WhatsApp.</p>
+                <div class="guide-actions">
+                    <a class="button primary" href="#install">Installer avec AltStore</a>
+                    <a class="guide-link" data-ipa data-label="Télécharger l’IPA" href="https://github.com/jean-voila/Messenfeur/releases">Versions sur GitHub</a>
+                </div>
+            </div>
+            <figure class="guide-qr">
+                <img src="../../assets/img/ios-qr-fr.png" width="132" height="132" alt="Code QR vers ce guide d’installation">
+                <figcaption>Ouvrez ce guide sur votre iPhone ou iPad</figcaption>
+            </figure>
+        </header>
+
+        <dl class="guide-facts">
+            <div><dt>Appareil</dt><dd>iOS / iPadOS 26+</dd></div>
+            <div><dt>Signature</dt><dd>Compte Apple gratuit</dd></div>
+            <div><dt>Renouvellement</dt><dd>Tous les 7 jours</dd></div>
+            <div data-version-row hidden><dt>Version</dt><dd data-version></dd></div>
+        </dl>
+
+        <section class="guide-section" id="install" aria-labelledby="install-title">
+            <h2 id="install-title">Installation en trois étapes</h2>
+            <ol class="guide-steps">
+                <li>
+                    <h3>Configurer AltStore Classic</h3>
+                    <p>Déjà installé ? <a href="#add-source">Passez à l’étape 2.</a> Sinon, installez AltServer sur un Mac ou un PC Windows et branchez votre iPhone ou iPad en USB. Suivez le guide AltStore pour installer <strong>Classic</strong> et vous connecter avec votre compte Apple.</p>
+                    <div class="guide-actions guide-platforms">
+                        <a class="button" href="https://faq.altstore.io/altstore-classic/how-to-install-altstore-macos" aria-label="Guide AltStore pour macOS">macOS <span aria-hidden="true">↗</span></a>
+                        <a class="button" href="https://faq.altstore.io/altstore-classic/how-to-install-altstore-windows" aria-label="Guide AltStore pour Windows">Windows <span aria-hidden="true">↗</span></a>
+                    </div>
+                    <details>
+                        <summary>Approuver le compte et activer le mode développeur</summary>
+                        <p>Si iOS vous le demande, ouvrez <strong>Réglages → Général → VPN et gestion de l’appareil</strong> et approuvez le profil développeur de votre compte Apple. Dans <strong>Réglages → Confidentialité et sécurité → Mode développeur</strong>, activez le mode, redémarrez et confirmez.</p>
+                    </details>
+                </li>
+                <li id="add-source">
+                    <h3>Ajouter la source Messenfeur</h3>
+                    <p>Sur votre iPhone ou iPad, ouvrez la source dans AltStore Classic, puis confirmez avec <strong>Add Source</strong>.</p>
+                    <a class="button primary" href="altstore-classic://source?url=https%3A%2F%2Fjean-voila.github.io%2FMessenfeur%2Fios%2Faltstore.json">Ouvrir dans AltStore Classic <span aria-hidden="true">↗</span></a>
+                    <details>
+                        <summary>Saisir l’adresse de la source à la main</summary>
+                        <p>Dans AltStore Classic, ouvrez <strong>Browse → Sources → +</strong> et collez cette adresse.</p>
+                        <div class="guide-source">
+                            <input type="url" aria-label="Adresse de la source Messenfeur" readonly value="https://jean-voila.github.io/Messenfeur/ios/altstore.json">
+                            <button type="button" class="button" data-copy data-done="Copié" hidden>Copier l’adresse</button>
+                        </div>
+                        <p role="status" class="guide-copy-status"></p>
+                    </details>
+                </li>
+                <li>
+                    <h3>Installer Messenfeur</h3>
+                    <p>Dans <strong>Browse</strong>, sélectionnez Messenfeur puis touchez <strong>FREE</strong>. Laissez AltServer ouvert sur le même réseau Wi-Fi ou gardez l’appareil branché en USB. Ouvrez ensuite Messenfeur sur votre écran d’accueil.</p>
+                </li>
+            </ol>
+        </section>
+
+        <section class="guide-section guide-keep" aria-labelledby="keep-title">
+            <h2 id="keep-title">Garder l’app à jour</h2>
+            <div class="guide-upkeep">
+                <div><h3>Renouveler la signature</h3><p>Dans AltStore, ouvrez <strong>My Apps → Refresh All</strong> avant la fin des sept jours. AltStore tente aussi le renouvellement automatique quand il peut joindre AltServer.</p></div>
+                <div><h3>Installer une nouvelle version</h3><p>Touchez <strong>Update</strong> dans AltStore dès que le bouton apparaît. Gardez le même compte Apple et le même outil d’installation, puis installez la mise à jour par-dessus l’app pour conserver les données locales.</p></div>
+            </div>
+            <details>
+                <summary>Renouveler sans ordinateur à proximité</summary>
+                <p>Avec AltStore Classic 2.3 ou ultérieur, ouvrez <strong>Settings → Set up Remote AltServer</strong>. Après le premier jumelage avec un ordinateur, connectez-vous au Wi-Fi et activez LocalDevVPN pour installer ou renouveler depuis l’appareil.</p>
+                <p><a href="https://github.com/altstoreio/FAQ/blob/main/altstore-classic/remote-altservers.md">Configurer Remote AltServer</a></p>
+            </details>
+        </section>
+
+        <section class="guide-section" aria-labelledby="help-title">
+            <h2 id="help-title">Dépannage</h2>
+            <details>
+                <summary>AltStore ne trouve pas AltServer</summary>
+                <p>Lancez AltServer et branchez l’appareil déverrouillé en USB. Pour passer par le Wi-Fi, activez la synchronisation dans le Finder sur Mac ou iTunes sous Windows et utilisez le même réseau local.</p>
+                <p><a href="https://faq.altstore.io/altstore-classic/troubleshooting-guide">Dépannage AltStore</a></p>
+            </details>
+            <details>
+                <summary>L’app a expiré ou ne s’ouvre plus</summary>
+                <p>Reconnectez-vous à AltServer et touchez <strong>Refresh All</strong>. Si AltStore lui-même a expiré, réinstallez-le depuis AltServer avec le même compte, par-dessus la copie existante. Renouvelez ensuite Messenfeur.</p>
+                <p>Un compte gratuit autorise jusqu’à trois apps installées de cette façon et actives, AltStore compris. Si la limite est atteinte, désactivez une app que vous pouvez mettre de côté.</p>
+            </details>
+            <details>
+                <summary>Installer l’IPA manuellement ou utiliser SideStore</summary>
+                <p><a data-ipa data-label="Téléchargez l’IPA" href="https://github.com/jean-voila/Messenfeur/releases">Retrouvez l’IPA iOS sur GitHub</a> et enregistrez-le dans Fichiers. Dans AltStore Classic ou SideStore, choisissez <strong>My Apps → +</strong> puis sélectionnez l’IPA. GitHub indique le SHA-256 du fichier.</p>
+                <p>SideStore se configure aussi depuis Linux et permet le renouvellement sur l’appareil après le premier jumelage. <a href="https://docs.sidestore.io/docs/installation/prerequisites.html">Configurer SideStore</a></p>
+            </details>
+            <details>
+                <summary>J’ai AltStore PAL</summary>
+                <p>Cette source utilise votre compte Apple pour signer un IPA via <strong>AltStore Classic</strong>. Configurez Classic et ouvrez-y la source.</p>
+            </details>
+        </section>
+    </main>
+
+    <footer class="guide-footer guide-width">
+        <a href="https://github.com/jean-voila/Messenfeur">Code source</a>
+        <a href="https://github.com/jean-voila/Messenfeur/blob/main/docs/PRIVACY.md">Confidentialité</a>
+        <a href="https://github.com/jean-voila/Messenfeur/issues">Signaler un problème</a>
+    </footer>
+</body>
+</html>

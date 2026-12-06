@@ -1,0 +1,1 @@
+Save photos, videos and files to your gallery from the viewer or a long press. Updates now download and install from the app. Fixed: shared reels and posts sitting under their caption, ephemeral Instagram photos opening an empty conversation, WhatsApp voice messages that would not play and group messages, SMS on dual-SIM phones, a crash when moving a wallpaper photo.

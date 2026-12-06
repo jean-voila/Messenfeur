@@ -9,6 +9,12 @@ struct InboxView: View {
     var isSearch = false
 
     @State private var conversations: [ConversationSummaryRecord] = []
+    @State private var accounts: [AccountRecord] = []
+    @State private var openedConversation: ConversationRef?
+    @State private var composing = false
+    @State private var showingArchive = false
+    @State private var showingRequests = false
+    @State private var requestCount = 0
     @State private var services: [ServiceKind] = []
     @State private var filter: ServiceKind?
     @State private var spaces: [SpaceRecord] = []
@@ -18,9 +24,12 @@ struct InboxView: View {
     @State private var loaded = false
 
     var body: some View {
-        content
+        list
             .navigationTitle(isSearch ? "Search" : "Chats")
             .navigationDestination(for: ConversationRef.self) { reference in
+                ConversationView(messenfeur: messenfeur, reference: reference)
+            }
+            .navigationDestination(item: $openedConversation) { reference in
                 ConversationView(messenfeur: messenfeur, reference: reference)
             }
             .toolbar {
@@ -28,8 +37,24 @@ struct InboxView: View {
                     ToolbarItem(placement: .topBarLeading) { filterMenu }
                 }
                 if !isSearch {
-                    ToolbarItem(placement: .topBarTrailing) { spacesMenu }
+                    ToolbarItem(placement: .topBarLeading) { foldersMenu }
+                    ToolbarItemGroup(placement: .topBarTrailing) {
+                        spacesMenu
+                        if !accounts.isEmpty {
+                            Button { composing = true } label: { Image(systemName: "square.and.pencil") }
+                                .accessibilityLabel(Text("New message"))
+                        }
+                    }
                 }
+            }
+            .sheet(isPresented: $composing) {
+                NewConversationView(core: messenfeur.core, accounts: accounts) { openedConversation = $0 }
+            }
+            .sheet(isPresented: $showingArchive) {
+                InboxFolderView(messenfeur: messenfeur, requests: false)
+            }
+            .sheet(isPresented: $showingRequests) {
+                InboxFolderView(messenfeur: messenfeur, requests: true)
             }
             .sheet(isPresented: $managingSpaces) { SpacesView(messenfeur: messenfeur) }
             .sheet(item: $creatingSpaceFor) { target in
@@ -39,22 +64,14 @@ struct InboxView: View {
     }
 
     @ViewBuilder
-    private var content: some View {
-        if isSearch {
-            list
-        } else {
-            NavigationStack { list }
-        }
-    }
-
-    @ViewBuilder
     private var list: some View {
         if loaded && conversations.isEmpty {
             if query.isEmpty {
                 ContentUnavailableView {
                     Label("No conversations yet", systemImage: "bubble.left.and.bubble.right")
                 } description: {
-                    Text("Signal and Instagram are coming next. SMS stays with Messages on iPhone.")
+                    Text("Connect an account in Settings to see your conversations.")
+                        .foregroundStyle(Color.primary.opacity(0.76))
                 }
             } else {
                 ContentUnavailableView.search(text: query)
@@ -116,6 +133,18 @@ struct InboxView: View {
         .accessibilityLabel(Text("Filter"))
     }
 
+    private var foldersMenu: some View {
+        Menu {
+            Button("Archived chats", systemImage: "archivebox") { showingArchive = true }
+            if requestCount > 0 {
+                Button("Message requests", systemImage: "person.crop.circle.badge.questionmark") { showingRequests = true }
+            }
+        } label: {
+            Image(systemName: requestCount > 0 ? "tray.full.fill" : "tray")
+        }
+        .accessibilityLabel(Text("Chat folders"))
+    }
+
     /// Picks the space the inbox shows; spaces are managed from here too.
     private var spacesMenu: some View {
         Menu {
@@ -157,11 +186,14 @@ struct InboxView: View {
         spaces = loadedSpaces
         let shown: String? = isSearch || !loadedSpaces.contains(where: { $0.id == space }) ? nil : space
         let result = try? await coreCall {
-            (try core.spaceInbox(filter: filterRecord, query: search.isEmpty ? nil : search, archived: false, space: shown), try core.accounts())
+            (try core.spaceInbox(filter: filterRecord, query: search.isEmpty ? nil : search, archived: false, space: shown), try core.accounts(), try core.messageRequests().count)
         }
-        if let (inbox, accounts) = result {
+        guard !Task.isCancelled else { return }
+        if let (inbox, accounts, requests) = result {
             conversations = inbox
-            let order: [ServiceKind] = [.instagram, .signal, .sms]
+            requestCount = requests
+            self.accounts = accounts.filter { $0.status == .active && $0.service != .sms }
+            let order: [ServiceKind] = [.signal, .instagram, .messenger, .whatsApp, .telegram, .sms]
             services = order.filter { service in accounts.contains { $0.service == service } }
         }
         loaded = true
@@ -173,6 +205,48 @@ struct InboxView: View {
         let next = (pinned ?? conversation.pinned, muted ?? conversation.muted, archived ?? conversation.archived)
         _ = try? await coreCall {
             try core.setConversationFlags(reference: reference, pinned: next.0, muted: next.1, archived: next.2)
+        }
+    }
+}
+
+private struct InboxFolderView: View {
+    let messenfeur: Messenfeur
+    let requests: Bool
+    @Environment(AppModel.self) private var model
+    @Environment(\.dismiss) private var dismiss
+    @State private var conversations: [ConversationSummaryRecord] = []
+
+    var body: some View {
+        NavigationStack {
+            List(conversations, id: \.reference) { conversation in
+                NavigationLink(value: conversation.reference) {
+                    ConversationRow(conversation: conversation, showService: true)
+                }
+                .swipeActions {
+                    if !requests {
+                        Button("Unarchive", systemImage: "archivebox") {
+                            let core = messenfeur.core
+                            Task { _ = try? await coreCall { try core.setConversationFlags(reference: conversation.reference, pinned: conversation.pinned, muted: conversation.muted, archived: false) } }
+                        }
+                        .tint(.indigo)
+                    }
+                }
+            }
+            .overlay {
+                if conversations.isEmpty {
+                    ContentUnavailableView(requests ? "No message requests" : "No archived chats", systemImage: requests ? "tray" : "archivebox")
+                }
+            }
+            .navigationTitle(requests ? "Message requests" : "Archived chats")
+            .navigationBarTitleDisplayMode(.inline)
+            .navigationDestination(for: ConversationRef.self) { ConversationView(messenfeur: messenfeur, reference: $0) }
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
+            .task(id: model.inboxRevision) {
+                let core = messenfeur.core
+                if let rows = try? await coreCall({ try requests ? core.messageRequests() : core.inbox(filter: .all, query: nil, archived: true) }), !Task.isCancelled {
+                    conversations = rows
+                }
+            }
         }
     }
 }
@@ -201,7 +275,7 @@ private struct ConversationRow: View {
                     Spacer(minLength: 8)
                     Text(Timestamps.short(conversation.lastActivityMs))
                         .font(.subheadline)
-                        .foregroundStyle(unread ? Color.accentColor : .secondary)
+                        .foregroundStyle(unread ? Color.accentColor : Color.primary.opacity(0.72))
                 }
                 HStack(alignment: .firstTextBaseline) {
                     if case .failed = conversation.lastMessageState {
@@ -209,7 +283,7 @@ private struct ConversationRow: View {
                     }
                     Text(preview)
                         .font(.subheadline)
-                        .foregroundStyle(unread ? .primary : .secondary)
+                        .foregroundStyle(Color.primary.opacity(unread ? 1 : 0.72))
                         .lineLimit(2)
                     Spacer(minLength: 8)
                     if unread {

@@ -1,113 +1,81 @@
 package fr.messenfeur.app.update
 
-import android.Manifest
-import android.app.NotificationChannel
-import android.app.NotificationManager
-import android.app.PendingIntent
-import android.content.Context
-import android.content.Intent
-import android.content.pm.PackageManager
-import android.net.Uri
-import androidx.core.app.NotificationCompat
-import androidx.core.app.NotificationManagerCompat
-import androidx.core.content.edit
-import fr.messenfeur.app.BuildConfig
-import fr.messenfeur.app.R
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import java.net.HttpURLConnection
 import java.net.URL
 
 /**
- * Once a day, when the app opens, asks GitHub for Messenfeur's releases and, when one is newer
- * than the installed version, posts a notification that opens its page. Nothing is downloaded or
- * installed: the person updates from the release page. Release builds only.
+ * Reads Messenfeur's releases on GitHub and finds the newest one above the installed version,
+ * with its APK and checksum. [Updater] decides when to ask and installs it.
  */
-class UpdateCheck(private val context: Context) {
+object UpdateCheck {
+    private const val RELEASES_URL = "https://api.github.com/repos/jean-voila/Messenfeur/releases?per_page=20"
+    private const val TIMEOUT_MS = 15_000
 
-    private val store = context.getSharedPreferences("updates", Context.MODE_PRIVATE)
-
-    suspend fun runIfDue(now: Long = System.currentTimeMillis()) {
-        if (BuildConfig.DEBUG || BuildConfig.DEMO) return
-        if (now - store.getLong(KEY_LAST_CHECK, 0L) < INTERVAL_MS) return
-        val releases = withContext(Dispatchers.IO) { runCatching { fetchReleases() }.getOrNull() } ?: return
-        store.edit { putLong(KEY_LAST_CHECK, now) }
-        val newest = newestUpdate(BuildConfig.VERSION_NAME, releases) ?: return
-        if (store.getString(KEY_NOTIFIED, null) == newest.tag) return
-        if (notify(newest)) store.edit { putString(KEY_NOTIFIED, newest.tag) }
-    }
-
-    private fun fetchReleases(): List<Release> {
+    /** The releases, newest first as GitHub lists them; null when GitHub could not be reached. */
+    fun fetchReleases(): List<Release>? {
         val connection = URL(RELEASES_URL).openConnection() as HttpURLConnection
         try {
             connection.connectTimeout = TIMEOUT_MS
             connection.readTimeout = TIMEOUT_MS
             connection.setRequestProperty("Accept", "application/vnd.github+json")
             connection.setRequestProperty("User-Agent", "Messenfeur")
-            if (connection.responseCode != HttpURLConnection.HTTP_OK) return emptyList()
+            if (connection.responseCode != HttpURLConnection.HTTP_OK) return null
             val body = connection.inputStream.bufferedReader().use { it.readText() }
-            val array = JSONArray(body)
-            return (0 until array.length()).map { index ->
-                val release = array.getJSONObject(index)
-                Release(
-                    tag = release.getString("tag_name"),
-                    url = release.getString("html_url"),
-                    draft = release.optBoolean("draft"),
-                    prerelease = release.optBoolean("prerelease"),
-                )
-            }
+            return parseReleases(body)
         } finally {
             connection.disconnect()
         }
     }
 
-    private fun notify(release: Release): Boolean {
-        if (context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return false
-        val manager = context.getSystemService(NotificationManager::class.java)
-        manager.createNotificationChannel(
-            NotificationChannel(CHANNEL, context.getString(R.string.update_channel), NotificationManager.IMPORTANCE_DEFAULT),
-        )
-        val open = PendingIntent.getActivity(
-            context, NOTIFICATION_ID,
-            Intent(Intent.ACTION_VIEW, Uri.parse(release.url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
-            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
-        )
-        val notification = NotificationCompat.Builder(context, CHANNEL)
-            .setSmallIcon(R.drawable.ic_notification)
-            .setContentTitle(context.getString(R.string.update_available))
-            .setContentText(context.getString(R.string.update_version, versionOf(release.tag)))
-            .setContentIntent(open)
-            .setAutoCancel(true)
-            .build()
-        NotificationManagerCompat.from(context).notify(NOTIFICATION_ID, notification)
-        return true
-    }
-
-    data class Release(val tag: String, val url: String, val draft: Boolean, val prerelease: Boolean)
-
-    companion object {
-        private const val RELEASES_URL = "https://api.github.com/repos/jean-voila/Messenfeur/releases?per_page=20"
-        private const val INTERVAL_MS = 24L * 60 * 60 * 1000
-        private const val TIMEOUT_MS = 15_000
-        private const val CHANNEL = "updates"
-        private const val NOTIFICATION_ID = 0x0FEED
-        private const val KEY_LAST_CHECK = "last_check"
-        private const val KEY_NOTIFIED = "notified_tag"
-
-        /** The newest published release above [installed]; pre-releases count only while a pre-release is installed. */
-        fun newestUpdate(installed: String, releases: List<Release>): Release? {
-            val current = Version.parse(installed) ?: return null
-            return releases
-                .filter { !it.draft && (current.isPrerelease || !it.prerelease) }
-                .mapNotNull { release -> Version.parse(versionOf(release.tag))?.let { release to it } }
-                .filter { (_, version) -> version > current }
-                .maxByOrNull { (_, version) -> version }
-                ?.first
+    /** GitHub's release list, with the Android APK and its checksum among each release's files. */
+    fun parseReleases(json: String): List<Release> {
+        val array = JSONArray(json)
+        return (0 until array.length()).map { index ->
+            val release = array.getJSONObject(index)
+            val assets = release.optJSONArray("assets")
+            val files = (0 until (assets?.length() ?: 0)).associate { asset ->
+                val item = assets!!.getJSONObject(asset)
+                item.getString("name") to item.getString("browser_download_url")
+            }
+            val apk = files.keys.firstOrNull { it.startsWith("Messenfeur-") && it.endsWith(".apk") }
+            Release(
+                tag = release.getString("tag_name"),
+                url = release.getString("html_url"),
+                draft = release.optBoolean("draft"),
+                prerelease = release.optBoolean("prerelease"),
+                apkUrl = apk?.let(files::get),
+                checksumUrl = apk?.let { files["$it.sha256"] },
+            )
         }
-
-        fun versionOf(tag: String): String = tag.removePrefix("v")
     }
+
+    data class Release(
+        val tag: String,
+        val url: String,
+        val draft: Boolean,
+        val prerelease: Boolean,
+        val apkUrl: String? = null,
+        val checksumUrl: String? = null,
+    ) {
+        val version: String get() = versionOf(tag)
+    }
+
+    /**
+     * The newest published Android release above [installed] that has an APK; pre-releases
+     * count only while a pre-release is installed. Tags of other apps (ios-v…) never match.
+     */
+    fun newestUpdate(installed: String, releases: List<Release>): Release? {
+        val current = Version.parse(installed) ?: return null
+        return releases
+            .filter { !it.draft && it.tag.startsWith("v") && (current.isPrerelease || !it.prerelease) }
+            .mapNotNull { release -> Version.parse(versionOf(release.tag))?.let { release to it } }
+            .filter { (_, version) -> version > current }
+            .maxByOrNull { (_, version) -> version }
+            ?.first
+    }
+
+    fun versionOf(tag: String): String = tag.removePrefix("v")
 }
 
 /** A semantic version (major.minor.patch, with an optional dotted pre-release such as beta.2). */

@@ -24,6 +24,12 @@ val telegramApiHash = telegramSetting("telegram.apiHash", "TELEGRAM_API_HASH")
 fun releaseSetting(property: String, variable: String): String? =
     localProperties.getProperty(property) ?: System.getenv(variable)?.takeIf(String::isNotEmpty)
 val releaseStoreFile = releaseSetting("release.storeFile", "MESSENFEUR_KEYSTORE")?.let(::file)
+
+// Whether the app updates itself from GitHub releases (update/Updater.kt). On for the APK
+// published on GitHub; a store that updates apps itself (F-Droid) builds with
+// -Pmessenfeur.selfUpdate=false, which also leaves out the install permission.
+val selfUpdate = (findProperty("messenfeur.selfUpdate") as String? ?: System.getenv("MESSENFEUR_SELF_UPDATE"))
+    ?.toBooleanStrictOrNull() ?: true
 val releaseStorePassword = releaseSetting("release.storePassword", "MESSENFEUR_KEYSTORE_PASSWORD")
 
 
@@ -37,9 +43,10 @@ android {
         applicationId = "fr.messenfeur"
         minSdk = 29
         targetSdk = 36
-        versionCode = 1
-        versionName = "1.0.0-beta.1"
+        versionCode = 2
+        versionName = "1.0.0-beta.2"
         buildConfigField("boolean", "DEMO", "false")
+        buildConfigField("boolean", "SELF_UPDATE", selfUpdate.toString())
         buildConfigField("int", "TELEGRAM_API_ID", telegramApiId.toString())
         buildConfigField("String", "TELEGRAM_API_HASH", "\"$telegramApiHash\"")
     }
@@ -93,6 +100,9 @@ android {
         localeFilters += listOf("en", "fr")
     }
 
+    // The install permission, only in release builds that update themselves.
+    if (selfUpdate) sourceSets.getByName("release").manifest.srcFile("src/selfUpdate/AndroidManifest.xml")
+
     // Wallpapers shared with the iOS app (design/wallpapers/CREDITS.md).
     sourceSets.getByName("main").assets.srcDir(rootProject.file("../design/wallpapers/assets"))
 }
@@ -122,4 +132,5 @@ dependencies {
     coreLibraryDesugaring(libs.desugar.jdk.libs)
     debugImplementation(libs.compose.ui.tooling)
     testImplementation(libs.junit)
+    testImplementation(libs.org.json)
 }

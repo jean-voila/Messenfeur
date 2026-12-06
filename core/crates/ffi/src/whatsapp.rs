@@ -184,14 +184,43 @@ pub(crate) fn start_worker(core: Weak<MessenfeurCore>) {
                 let Some(core) = core.upgrade() else { return };
                 let session = lock(&core.whatsapp.sessions).get(&id).cloned();
                 let Some(session) = session else { continue };
-                let Ok(event) = serde_json::from_str::<WaEvent>(&text) else { continue };
+                // The event's type and the error only: the rest is messages and numbers.
+                let event = match serde_json::from_str::<WaEvent>(&text) {
+                    Ok(event) => event,
+                    Err(error) => {
+                        let kind = serde_json::from_str::<serde_json::Value>(&text)
+                            .ok()
+                            .and_then(|value| value.get("type").and_then(|kind| kind.as_str()).map(str::to_owned))
+                            .unwrap_or_default();
+                        crate::diagnostics::report(&format!("WhatsApp event {kind:?} not read: line {}, column {}, {:?}", error.line(), error.column(), error.classify()));
+                        continue;
+                    }
+                };
+                let kind = event.kind();
                 match core.apply_whatsapp_event(&session, event) {
                     Ok(changes) => core.notify(&changes),
-                    Err(error) => eprintln!("WhatsApp event not applied: {error}"),
+                    Err(error) => crate::diagnostics::report(&format!("WhatsApp {kind} event not applied: {}", mask_numbers(&error.to_string()))),
                 }
             }
         })
         .expect("start the WhatsApp event worker");
+}
+
+/// Masks runs of six digits or more (phone numbers, ids) in a diagnostic.
+fn mask_numbers(text: &str) -> String {
+    let mut masked = String::with_capacity(text.len());
+    let mut digits = String::new();
+    for character in text.chars().chain(std::iter::once(' ')) {
+        if character.is_ascii_digit() {
+            digits.push(character);
+            continue;
+        }
+        masked.push_str(if digits.len() >= 6 { "#" } else { &digits });
+        digits.clear();
+        masked.push(character);
+    }
+    masked.pop();
+    masked
 }
 
 /// Where linking WhatsApp stands.
@@ -262,7 +291,7 @@ impl MessenfeurCore {
     pub fn connect_whatsapp(&self) -> CoreResult<()> {
         let accounts: Vec<Account> = self.store().accounts()?.into_iter().filter(|account| account.id.service() == Service::WhatsApp).collect();
         for account in accounts {
-            if matches!(account.state, AccountState::SignedOut) || self.whatsapp.session(&account.id).is_some() {
+            if account.state != AccountState::Active || self.whatsapp.session(&account.id).is_some() {
                 continue;
             }
             let Some(bytes) = self.store().secret(&account.id)? else { continue };
@@ -468,6 +497,12 @@ impl MessenfeurCore {
                 return Ok(Vec::new());
             }
             WaEvent::Paired { account } => return self.complete_whatsapp_link(session, &account),
+            WaEvent::PairCode { code } => {
+                if session.account().is_none() {
+                    self.whatsapp.set_link(Link::Code(code));
+                }
+                return Ok(Vec::new());
+            }
             WaEvent::PairFailed { message } => {
                 if session.account().is_none() {
                     self.whatsapp.set_link(Link::Failed(message));
@@ -513,8 +548,11 @@ impl MessenfeurCore {
                 if let Some(timer) = chat.timer {
                     self.store().set_disappearing(&key(&chat.id), timer)?;
                 }
+                // One message that cannot be stored does not cost the rest of the conversation.
                 for message in &messages {
-                    self.apply_whatsapp_message(session, &account, message, true)?;
+                    if let Err(error) = self.apply_whatsapp_message(session, &account, message, true) {
+                        crate::diagnostics::report(&format!("WhatsApp history message not stored: {}", mask_numbers(&error.to_string())));
+                    }
                 }
                 if let Some(unread) = chat.unread {
                     self.store().set_unread_count(&key(&chat.id), unread)?;
@@ -831,6 +869,11 @@ impl MessenfeurCore {
         };
         if result.timestamp_ms > 0 {
             self.store().set_sent_at(&message.id, result.timestamp_ms)?;
+        }
+        // The uploaded copy: what the sender plays, opens or saves from here afterwards.
+        if let Some(uploaded) = &result.r#ref {
+            let reference = mapping::media_reference(message.conversation.account.local(), uploaded);
+            self.store().set_uploaded_attachments(&message.id, &[reference])?;
         }
         if timer > 0 {
             self.store().set_expiration(&message.id, timer, Some(now_ms()))?;

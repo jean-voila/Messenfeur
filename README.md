@@ -2,21 +2,26 @@
 
 <p align="center"><img src="docs/assets/img/banner.png" alt="Messenfeur — open-source messaging app for Android and iOS, with Signal, WhatsApp, Telegram, Messenger, Instagram and SMS in one inbox" width="1200"></p>
 
-[Download](https://github.com/jean-voila/Messenfeur/releases/latest) · [Website](https://jean-voila.github.io/Messenfeur/) · [FAQ](docs/FAQ.md) · [Privacy](docs/PRIVACY.md) · [Build from source](#build-and-contribute) · [Architecture](docs/architecture.md) · [Design](design/)
+[Download for Android](https://github.com/jean-voila/Messenfeur/releases/latest) · [Install the iOS preview](https://jean-voila.github.io/Messenfeur/ios/) · [Website](https://jean-voila.github.io/Messenfeur/) · [FAQ](docs/FAQ.md) · [Privacy](docs/PRIVACY.md) · [Build from source](#build-and-contribute) · [Architecture](docs/architecture.md) · [Design](design/)
 
 [![License: AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0-3437e0)](LICENSE)
 [![Latest release](https://img.shields.io/github/v/release/jean-voila/Messenfeur?label=release&color=3437e0)](https://github.com/jean-voila/Messenfeur/releases/latest)
 [![Android 10+](https://img.shields.io/badge/Android-10%2B-3437e0)](#install)
-[![iOS: coming soon](https://img.shields.io/badge/iOS-coming%20soon-8a8fb0)](#ios)
+[![iOS 26+ preview](https://img.shields.io/badge/iOS%2026%2B-preview-8a8fb0)](#ios)
 [![Status: beta](https://img.shields.io/badge/status-beta-d6ff3d?labelColor=05061c)](#status)
 [![Build](https://github.com/jean-voila/Messenfeur/actions/workflows/build.yml/badge.svg)](https://github.com/jean-voila/Messenfeur/actions/workflows/build.yml)
+
+<p align="center">
+  <a href="https://github.com/jean-voila/Messenfeur"><img alt="Star Messenfeur on GitHub" src="https://img.shields.io/github/stars/jean-voila/Messenfeur?style=for-the-badge&logo=github&label=Star&color=3437e0"></a>
+  <a href="https://buymeacoffee.com/jean_voila"><img alt="Buy Me A Coffee" src="https://img.shields.io/badge/Buy%20Me%20A%20Coffee-Support%20the%20project-FFDD00?style=for-the-badge&logo=buymeacoffee&logoColor=black"></a>
+</p>
 
 Messenfeur is an open-source **messaging app for Android and iOS** that brings your
 conversations from **Instagram**, **Signal**, **WhatsApp**, **Telegram**, **Messenger** and, on
 Android, **SMS/MMS** into one inbox. It speaks each service's own protocol from your phone: there
 is no Messenfeur server, no account to create and no tracking. The interface follows each
 platform: Material 3 Expressive on Android, Liquid Glass with SwiftUI on iOS, in English and
-French. The Android app is in beta; the iOS app is coming soon ([see below](#ios)).
+French. The listed messaging features are available on Android. The [iOS preview](#ios) shows the native interface and local spaces.
 
 ## What it looks like
 
@@ -49,7 +54,8 @@ The phone frames are illustrations. Editable artwork is in [`design/`](design/).
   source of truth.
 - **Everything a conversation needs.** Replies, reactions, editing and deleting for everyone,
   photos, videos, GIFs, voice messages with their waveform and playback speed, typing
-  indicators, read receipts and disappearing messages, wherever the service offers them.
+  indicators, read receipts and disappearing messages, wherever the service offers them. Photos,
+  videos and files save to the phone's gallery or downloads in one tap.
 - **Signal calls, polls and groups.** One-to-one voice and video calls with Signal's own
   calling engine, polls, groups you create and manage, and message requests.
 - **Private by design.** Messages and keys stay on the phone, in an encrypted database whose key
@@ -118,9 +124,11 @@ Messenfeur is in beta. On an Android 10 or later phone:
 2. Open it and allow the installation when Android asks.
 3. Open Messenfeur and add your accounts in **Settings → Accounts**.
 
-Updates install over the app and keep your accounts. Messenfeur checks GitHub for a new release
-once a day and shows a notification that opens it. Each release lists the SHA-256 of its APK and
-of the signing certificate:
+Updates install over the app and keep your accounts. Once a day, Messenfeur checks GitHub for a
+new release and offers it in a dialog (**Settings → About → Updates** checks at any time). The
+APK downloads in the background with a progress notification; Messenfeur checks its SHA-256 and
+signing key, then Android's installer opens. Each release lists the SHA-256 of its APK and of the
+signing certificate:
 `98088bcb27743f417ffd34cfbb203b26d129a5d7093bed675716395cb3b98cbe`.
 
 To connect Signal, open **Settings → Accounts → Link Signal** and scan the code with Signal on
@@ -130,9 +138,13 @@ transfer your message history.
 
 ### iOS
 
-The iOS app is coming soon. Its code is in [`ios/`](ios/) and builds on the same core, but it has
-not been tested on a device yet. Pull requests and testers are welcome: open an
-[issue](https://github.com/jean-voila/Messenfeur/issues) to help.
+Install the iOS interface preview on an iPhone or iPad running iOS or iPadOS 26 or later using
+AltStore Classic and a free Apple Account. The signature needs to be refreshed every seven days.
+[Installation guide](https://jean-voila.github.io/Messenfeur/ios/) · [Guide en français](https://jean-voila.github.io/Messenfeur/ios/fr/)
+
+This build includes local spaces and experimental account setup for Signal, Instagram, Messenger,
+and WhatsApp. Telegram requires a configured build. See [iOS service parity](docs/ios-services.md)
+for physical-device checks and platform limitations. [Report an issue](https://github.com/jean-voila/Messenfeur/issues)
 
 ## Status
 
@@ -141,19 +153,19 @@ Messenfeur is in beta: it is used every day, and some parts are still young.
 | Service | Status | Evidence |
 | --- | --- | --- |
 | Signal | Tested | In daily use with a real account, linked as a device: messages both ways. Registration as a primary device is untested. |
-| WhatsApp | Tested | In daily use with a real account, linked as a companion device: messages both ways. |
+| WhatsApp | Tested | Linked as a companion device with a pairing code: messages both ways, group history, a group created and a message sent in it, voice messages checked after a round trip through WhatsApp's servers. |
 | Telegram | Tested | In daily use with a real account: messages both ways. |
 | Instagram | Tested | Real exchanges: text both ways, groups, replies, reactions, edits, unsend, photos, notifications. |
-| SMS and MMS | Tested | In daily use as the default SMS app. |
+| SMS and MMS | Tested | In daily use as the default SMS app; on a dual-SIM phone, texts both ways between the two SIMs, each sent from the SIM of its conversation. |
 | Messenger | Experimental | Offline tests of the Go library and of the core's handling; no real messages exchanged yet. |
-| iOS app | Coming soon | Builds; not tested on a device yet. |
+| iOS app | Interface preview | Built and run on an iPhone 18 Pro simulator. AltStore signing and installation on a physical device are pending. |
 
 The shared core and the Go library have unit tests for storage, delivery states, every
 service's mappings, disappearing messages, polls, calls and requests; the CI runs them on every
 change ([docs/testing.md](docs/testing.md)).
 
 Not supported yet: group calls and call links, calls outside Signal, sending payments
-(Messenfeur has no wallet), editing who may change a group, invitation links, and the iOS app (coming soon).
+(Messenfeur has no wallet), editing who may change a group, invitation links, and full Android feature coverage on iOS.
 Left out on purpose: stories on every service, Telegram channels and secret
 chats, WhatsApp statuses, channels and broadcast lists.
 
@@ -218,6 +230,13 @@ protoc, XcodeGen, Xcode) and the working rules are listed in [AGENTS.md](AGENTS.
 [CONTRIBUTING.md](CONTRIBUTING.md); how a version is published is in
 [docs/releasing.md](docs/releasing.md). The repository is written in English; the apps ship
 English and French.
+
+## Support
+
+Messenfeur is free and has no ads, no tracking and no paid tier. If it is useful to you,
+[star the repository](https://github.com/jean-voila/Messenfeur) or
+[buy me a coffee](https://buymeacoffee.com/jean_voila). Both are also in the app, under
+**Settings → Support**.
 
 ## License
 

@@ -3,6 +3,7 @@ package fr.messenfeur.app.ui.conversation
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.material.icons.rounded.EmojiEmotions
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Download
 import kotlinx.coroutines.launch
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.material3.LoadingIndicator
@@ -849,7 +850,7 @@ internal fun EphemeralAttachment(content: MessageContent.Ephemeral, mine: Boolea
  * one is [secure]: screenshots and recordings show nothing, and it is not kept in memory.
  */
 @Composable
-fun MediaViewer(attachment: AttachmentRecord, onDismiss: () -> Unit, secure: Boolean = false) {
+fun MediaViewer(attachment: AttachmentRecord, onDismiss: () -> Unit, secure: Boolean = false, saveable: Boolean = !secure) {
     Dialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(
@@ -869,9 +870,52 @@ fun MediaViewer(attachment: AttachmentRecord, onDismiss: () -> Unit, secure: Boo
                 fr.messenfeur.app.ui.common.CircleIconButton(onClick = onDismiss, container = androidx.compose.ui.graphics.Color.White.copy(alpha = 0.16f), contentColor = androidx.compose.ui.graphics.Color.White, modifier = Modifier.align(Alignment.TopStart).safeDrawingPadding().padding(8.dp)) {
                     Icon(Icons.Rounded.Close, contentDescription = stringResource(R.string.conversation_media_close))
                 }
+                if (saveable && !secure && fr.messenfeur.app.media.SavedMedia.canSave(attachment)) {
+                    SaveMediaButton(listOf(attachment), Modifier.align(Alignment.TopEnd).safeDrawingPadding().padding(8.dp))
+                }
             }
         }
     }
+}
+
+/** Saves [attachments] to the phone's gallery or downloads; spins while it copies. */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun SaveMediaButton(attachments: List<AttachmentRecord>, modifier: Modifier = Modifier) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var saving by remember { mutableStateOf(false) }
+    fr.messenfeur.app.ui.common.CircleIconButton(
+        onClick = {
+            if (saving) return@CircleIconButton
+            saving = true
+            scope.launch {
+                saveAttachments(context, attachments)
+                saving = false
+            }
+        },
+        container = Color.White.copy(alpha = 0.16f),
+        contentColor = Color.White,
+        modifier = modifier,
+    ) {
+        if (saving) {
+            LoadingIndicator(Modifier.size(24.dp), color = Color.White)
+        } else {
+            Icon(Icons.Rounded.Download, contentDescription = stringResource(R.string.conversation_save))
+        }
+    }
+}
+
+/** Saves every attachment and says how it went. */
+internal suspend fun saveAttachments(context: Context, attachments: List<AttachmentRecord>) {
+    val app = context.applicationContext as fr.messenfeur.app.MessenfeurApp
+    val saved = attachments.count { fr.messenfeur.app.media.SavedMedia.save(context, app.readyMessenfeur(), it) }
+    val message = when {
+        saved == 0 -> R.string.conversation_save_failed
+        attachments.all { it.kind == ContentKind.PHOTO || it.kind == ContentKind.VIDEO || it.kind == ContentKind.GIF } -> R.string.conversation_saved_gallery
+        else -> R.string.conversation_saved
+    }
+    android.widget.Toast.makeText(context, message, android.widget.Toast.LENGTH_SHORT).show()
 }
 
 @Composable

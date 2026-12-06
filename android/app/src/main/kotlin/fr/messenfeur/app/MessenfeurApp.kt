@@ -140,7 +140,7 @@ class MessenfeurApp : Application(), SmsHost, SingletonImageLoader.Factory {
             // The connection service runs while an account needs a permanent connection, and
             // while a Signal link waits for the phone.
             combine(messenfeur.accounts, signalLinking) { accounts, linking ->
-                linking || accounts.any { it.service == ServiceKind.INSTAGRAM || it.service == ServiceKind.MESSENGER || it.service == ServiceKind.SIGNAL || it.service == ServiceKind.TELEGRAM }
+                linking || accounts.any { it.service == ServiceKind.INSTAGRAM || it.service == ServiceKind.MESSENGER || it.service == ServiceKind.SIGNAL || it.service == ServiceKind.TELEGRAM || it.service == ServiceKind.WHATS_APP }
             }
                 .distinctUntilChanged()
                 .collect { needed -> ConnectionService.update(this@MessenfeurApp, needed) }

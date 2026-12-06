@@ -59,6 +59,19 @@
             android:name=".notifications.NotificationActionReceiver"
             android:exported="false" />
 
+        <!-- Updates from GitHub (update/Updater.kt): the system's download manager reports the
+             end of a download, Android's installer the result of an install. -->
+        <receiver
+            android:name=".update.UpdateDownloadReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.DOWNLOAD_COMPLETE" />
+            </intent-filter>
+        </receiver>
+        <receiver
+            android:name=".update.UpdateInstallReceiver"
+            android:exported="false" />
+
         <!-- A Signal call: shown over the lock screen while it rings. -->
         <activity
             android:name=".calls.CallActivity"

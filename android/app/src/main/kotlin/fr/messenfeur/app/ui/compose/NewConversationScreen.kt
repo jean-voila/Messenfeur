@@ -351,7 +351,11 @@ fun NewConversationScreen(app: MessenfeurApp, onBack: () -> Unit, onOpen: (Conve
             if (groupMode) {
                 if (members.isEmpty()) {
                     Text(
-                        stringResource(R.string.compose_group_hint),
+                        // Signal, WhatsApp and Telegram groups may start with one other person.
+                        stringResource(
+                            if (selected == ServiceKind.SIGNAL || selected == ServiceKind.WHATS_APP || selected == ServiceKind.TELEGRAM) R.string.compose_group_hint_one
+                            else R.string.compose_group_hint,
+                        ),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp),

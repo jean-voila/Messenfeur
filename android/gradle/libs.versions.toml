@@ -16,6 +16,7 @@ media3 = "1.11.1"
 lottie = "6.7.1"
 photopicker = "1.0.0-alpha02"
 junit = "4.13.2"
+orgJson = "20240303"
 zxing = "3.5.3"
 ringrtc = "2.76.0"
 desugar = "2.1.5"
@@ -46,6 +47,8 @@ media3-ui-compose = { module = "androidx.media3:media3-ui-compose", version.ref 
 lottie-compose = { module = "com.airbnb.android:lottie-compose", version.ref = "lottie" }
 photopicker-compose = { module = "androidx.photopicker:photopicker-compose", version.ref = "photopicker" }
 junit = { module = "junit:junit", version.ref = "junit" }
+# The JVM version of Android's org.json, for unit tests that parse JSON.
+org-json = { module = "org.json:json", version.ref = "orgJson" }
 zxing-core = { module = "com.google.zxing:core", version.ref = "zxing" }
 ringrtc = { module = "org.signal:ringrtc-android", version.ref = "ringrtc" }
 desugar-jdk-libs = { module = "com.android.tools:desugar_jdk_libs", version.ref = "desugar" }

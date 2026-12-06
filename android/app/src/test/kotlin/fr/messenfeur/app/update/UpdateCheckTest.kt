@@ -34,4 +34,27 @@ class UpdateCheckTest {
         assertNull(UpdateCheck.newestUpdate("1.0.0", releases))
         assertEquals("v1.0.2", UpdateCheck.newestUpdate("1.0.0", releases + release("v1.0.2"))?.tag)
     }
+
+    @Test
+    fun readsTheApkAndItsChecksumFromTheReleaseFiles() {
+        val json = """
+            [
+              {"tag_name": "ios-v0.2.0", "html_url": "https://example.invalid/ios", "draft": false, "prerelease": true,
+               "assets": [{"name": "Messenfeur-iOS-0.2.0.ipa", "browser_download_url": "https://example.invalid/ios.ipa"}]},
+              {"tag_name": "v1.0.0-beta.2", "html_url": "https://example.invalid/b2", "draft": false, "prerelease": false,
+               "assets": [
+                 {"name": "Messenfeur-1.0.0-beta.2.apk.sha256", "browser_download_url": "https://example.invalid/b2.apk.sha256"},
+                 {"name": "Messenfeur-1.0.0-beta.2.apk", "browser_download_url": "https://example.invalid/b2.apk"}
+               ]}
+            ]
+        """.trimIndent()
+        val releases = UpdateCheck.parseReleases(json)
+        val newest = UpdateCheck.newestUpdate("1.0.0-beta.1", releases)
+        assertEquals("v1.0.0-beta.2", newest?.tag)
+        assertEquals("https://example.invalid/b2.apk", newest?.apkUrl)
+        assertEquals("https://example.invalid/b2.apk.sha256", newest?.checksumUrl)
+        assertEquals("1.0.0-beta.2", newest?.version)
+        // An iOS tag is never offered to the Android app.
+        assertNull(UpdateCheck.newestUpdate("0.1.0", releases.take(1)))
+    }
 }

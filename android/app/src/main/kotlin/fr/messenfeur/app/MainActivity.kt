@@ -15,7 +15,8 @@ import androidx.lifecycle.lifecycleScope
 import fr.messenfeur.app.navigation.MessenfeurNavigation
 import fr.messenfeur.app.navigation.destination
 import fr.messenfeur.app.ui.DatabaseErrorScreen
-import fr.messenfeur.app.update.UpdateCheck
+import fr.messenfeur.app.update.UpdateDialog
+import fr.messenfeur.app.update.Updater
 import fr.messenfeur.core.ffi.ConversationRef
 import fr.messenfeur.designsystem.MessenfeurTheme
 import fr.messenfeur.designsystem.ThemeMode
@@ -63,11 +64,12 @@ class MainActivity : ComponentActivity() {
                     MessenfeurApp.CoreState.Unreadable -> DatabaseErrorScreen(onReset = app::resetLocalData)
                     null -> Unit
                 }
+                UpdateDialog()
             }
         }
         if (savedInstanceState == null) {
             handle(intent)
-            lifecycleScope.launch { UpdateCheck(applicationContext).runIfDue() }
+            Updater.onAppOpened(applicationContext)
         }
     }
 
@@ -79,6 +81,7 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         (app.state.value as? MessenfeurApp.CoreState.Ready)?.sms?.start()
+        Updater.onForeground(this)
     }
 
     private fun handle(intent: Intent) {

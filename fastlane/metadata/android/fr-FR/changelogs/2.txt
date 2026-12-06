@@ -1,0 +1,1 @@
+Enregistrez photos, vidéos et fichiers dans la galerie depuis la visionneuse ou un appui long. Les mises à jour se téléchargent et s'installent depuis l'app. Corrigé : reels et publications cachés par leur légende, photos Instagram éphémères ouvrant une conversation vide, vocaux et messages de groupe WhatsApp, SMS avec deux SIM, plantage en déplaçant une photo de fond.

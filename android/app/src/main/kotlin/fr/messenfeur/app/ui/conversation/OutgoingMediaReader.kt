@@ -136,8 +136,10 @@ class VoiceRecorder(private val context: Context) {
     private var startedAt = 0L
     private val levels = mutableListOf<Float>()
     private var opus = false
+    // Opus recordings: samples encoded and put in Ogg by Messenfeur, the same on every phone.
+    private var capture: fr.messenfeur.app.media.OpusCapture? = null
 
-    val elapsedMs: Long get() = if (recorder == null) 0 else SystemClock.elapsedRealtime() - startedAt
+    val elapsedMs: Long get() = if (recorder == null && capture == null) 0 else SystemClock.elapsedRealtime() - startedAt
 
     /**
      * Starts recording. [opus] records Opus in Ogg, the only voice format Telegram and
@@ -145,6 +147,16 @@ class VoiceRecorder(private val context: Context) {
      */
     fun start(opus: Boolean = false) {
         this.opus = opus
+        if (opus) {
+            val started = fr.messenfeur.app.media.OpusCapture.start(context)
+            if (started != null) {
+                capture = started
+                startedAt = SystemClock.elapsedRealtime()
+                levels.clear()
+                return
+            }
+            // No Opus encoder on this phone: the system recorder's Ogg is the fallback.
+        }
         val file = File.createTempFile("voice-", if (opus) ".ogg" else ".m4a", context.noBackupFilesDir)
         val target = try {
             RandomAccessFile(file, "rw")
@@ -193,13 +205,19 @@ class VoiceRecorder(private val context: Context) {
 
     /** Called about ten times a second while recording, for the waveform. */
     fun sampleLevel(): Float {
-        val level = ((recorder?.maxAmplitude ?: 0) / 32_767f).coerceIn(0f, 1f)
+        val level = capture?.takePeak() ?: ((recorder?.maxAmplitude ?: 0) / 32_767f).coerceIn(0f, 1f)
         levels += level
         return level
     }
 
     fun stop(): OutgoingMedia? {
         val duration = elapsedMs
+        capture?.let { active ->
+            capture = null
+            val data = active.stop() ?: return null
+            if (duration < 350) return null
+            return voice(data, duration)
+        }
         val target = output ?: return null
         output = null
         return target.use {
@@ -208,21 +226,27 @@ class VoiceRecorder(private val context: Context) {
             val data = ByteArray(Math.toIntExact(target.length()))
             target.seek(0)
             target.readFully(data)
-            OutgoingMedia(
-                kind = ContentKind.VOICE,
-                mimeType = if (opus) "audio/ogg" else "audio/mp4",
-                fileName = if (opus) "voice.ogg" else "voice.m4a",
-                data = data,
-                width = null,
-                height = null,
-                durationMs = duration.toULong(),
-                waveform = levels.toList(),
-                localUri = null,
-            )
+            voice(data, duration)
         }
     }
 
+    private fun voice(data: ByteArray, duration: Long) = OutgoingMedia(
+        kind = ContentKind.VOICE,
+        mimeType = if (opus) "audio/ogg" else "audio/mp4",
+        fileName = if (opus) "voice.ogg" else "voice.m4a",
+        data = data,
+        width = null,
+        height = null,
+        durationMs = duration.toULong(),
+        waveform = levels.toList(),
+        localUri = null,
+    )
+
     fun cancel() {
+        capture?.let { active ->
+            capture = null
+            active.cancel()
+        }
         val target = output
         output = null
         try {

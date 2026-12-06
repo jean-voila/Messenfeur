@@ -5,7 +5,48 @@ release; its format is described in [docs/releasing.md](docs/releasing.md#releas
 
 ## Unreleased
 
+### Added
+- Experimental account setup on iOS for Instagram, Messenger, Signal and WhatsApp, with Telegram in builds configured with TDLib.
+- An iPhone and iPad interface preview with local spaces and a guide to installing it with AltStore Classic.
+- On iOS, conversations have a Liquid Glass contact header and actions menu, a media picker, a camera shortcut, stickers and voice drafts where services support them.
+
 ### Fixed
+- On iOS, the inbox and settings have more readable secondary text, and the local-data deletion alert has an explicit Cancel button.
+- On iOS, the space editor wraps color and icon choices on narrow screens and improves contrast in the selection and space icons.
+- On iOS, wallpaper images stay within their frame so the appearance preview’s message bubbles stay visible, and the photo picker is visible at the start of the wallpaper options.
+
+## 1.0.0-beta.2 - 2026-12-06
+
+Save what people send you, update from the app, and fixes for Instagram, WhatsApp, SMS and
+wallpapers.
+
+### Added
+- A download button in the full-screen viewer and a Save action on long press: photos go to
+  Pictures/Messenfeur, videos to Movies/Messenfeur and other files to Download/Messenfeur. Shared
+  Instagram posts and reels can be saved from their viewer too. View-once media is never saved.
+- Updates from the app: once a day Messenfeur looks for a new release and offers it in a dialog,
+  downloads it in the background with a progress notification, checks its SHA-256 and signing
+  key, and opens Android's installer. **Settings → About → Updates** checks at any time.
+- **Settings → Support**: star the project on GitHub or buy me a coffee.
+- A message that could not be sent shows why, under it.
+
+### Fixed
+- Shared Instagram reels and posts opened lower than the screen's middle, under their caption.
+- Ephemeral Instagram photos and videos landed in an empty conversation of their own instead of
+  the one they were sent in.
+- WhatsApp group messages never appeared, in history or as they arrived, and brought no
+  notification: every group message was dropped on its way to the inbox.
+- WhatsApp voice messages recorded on some phones (Samsung among them) could not be played by
+  the recipient: Messenfeur now writes the Ogg Opus file itself. Voice messages, photos and
+  files sent from Messenfeur can be played, opened and saved again afterwards.
+- With WhatsApp as the only account, Messenfeur now stays connected in the background and
+  notifies new messages.
+- A WhatsApp group can be created with a single other person, as WhatsApp allows.
+- Linking WhatsApp with a phone number: the copied code included a dash that WhatsApp refuses,
+  a new code is shown when WhatsApp asks for one, and an expired code says so.
+- SMS could fail every time on dual-SIM phones set to ask for a SIM: Messenfeur sends from the
+  SIM the conversation uses, or the default one.
+- Moving or zooming a photo while framing a conversation wallpaper could close the app.
 - Over a wallpaper, the shade at the bottom of a conversation no longer darkens the last messages.
 
 ## 1.0.0-beta.1 - 2026-12-04

@@ -1,0 +1,61 @@
+# Draft of the F-Droid metadata file for Messenfeur, to submit to
+# https://gitlab.com/fdroid/fdroiddata as metadata/fr.messenfeur.yml (see docs/fdroid.md).
+# The store texts and screenshots come from fastlane/metadata/android in this repository.
+# Check it with `fdroid lint fr.messenfeur` and `fdroid build -v -l fr.messenfeur` in a clone
+# of fdroiddata before opening the merge request.
+
+AntiFeatures:
+  NonFreeNet:
+    en-US: Instagram, Messenger and WhatsApp (Meta) and Telegram run on servers whose software is not free.
+    fr-FR: Instagram, Messenger et WhatsApp (Meta) et Telegram reposent sur des serveurs dont le logiciel n'est pas libre.
+Categories:
+  - Messaging
+  - Phone & SMS
+License: AGPL-3.0-only
+AuthorName: jean-voila
+WebSite: https://jean-voila.github.io/Messenfeur/
+SourceCode: https://github.com/jean-voila/Messenfeur
+IssueTracker: https://github.com/jean-voila/Messenfeur/issues
+Changelog: https://github.com/jean-voila/Messenfeur/blob/main/CHANGELOG.md
+Donate: https://buymeacoffee.com/jean_voila
+
+AutoName: Messenfeur
+
+RepoType: git
+Repo: https://github.com/jean-voila/Messenfeur.git
+
+Builds:
+  - versionName: 1.0.0-beta.2
+    versionCode: 2
+    # Replace with the commit the v1.0.0-beta.2 tag points to.
+    commit: v1.0.0-beta.2
+    subdir: android/app
+    sudo:
+      - apt-get update
+      - apt-get install -y protobuf-compiler ninja-build gperf cmake zlib1g-dev
+    gradle:
+      - yes
+    # No updater (F-Droid updates the app) and no install permission.
+    gradleprops:
+      - messenfeur.selfUpdate=false
+    ndk: 30.0.16248370
+    prebuild:
+      # Rust with the Android target and cargo-ndk, Go at the version of core/instagram-go/go.mod.
+      - curl -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --target aarch64-linux-android
+      - $$HOME$$/.cargo/bin/cargo install cargo-ndk --locked
+      - GO_VERSION=$(sed -n 's/^go //p' ../../core/instagram-go/go.mod)
+      - curl -sSfL https://go.dev/dl/go$GO_VERSION.linux-amd64.tar.gz | tar -C $$HOME$$ -xz
+      # TDLib for Telegram, built from source.
+      - ANDROID_NDK_HOME=$$NDK$$ ../../scripts/tdlib-android.sh $$HOME$$/tdlib
+    build:
+      - export PATH=$$HOME$$/.cargo/bin:$$HOME$$/go/bin:$PATH
+      - export TDLIB_ANDROID_DIR=$$HOME$$/tdlib/android
+      # Telegram needs API credentials (TELEGRAM_API_ID, TELEGRAM_API_HASH); without them the
+      # build has no Telegram. See docs/fdroid.md before deciding.
+    # Open point, see docs/fdroid.md: RingRTC (Signal calls) comes as a prebuilt library from
+    # Signal's Maven repository, which F-Droid does not accept as is.
+
+AutoUpdateMode: Version
+UpdateCheckMode: Tags ^v[0-9]+\.[0-9]+\.[0-9]+(-beta\.[0-9]+)?$
+CurrentVersion: 1.0.0-beta.2
+CurrentVersionCode: 2

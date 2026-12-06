@@ -241,6 +241,8 @@ class SmsService(
 
     private fun sendSms(request: OutgoingRequest, text: String) {
         val address = request.recipients.single()
+        val threadId = request.conversation.remoteId.toLong()
+        val subscription = sendingSubscription(context, threadId)
         try {
             val values = ContentValues().apply {
                 put(Telephony.Sms.ADDRESS, address)
@@ -249,14 +251,15 @@ class SmsService(
                 put(Telephony.Sms.READ, 1)
                 put(Telephony.Sms.SEEN, 1)
                 put(Telephony.Sms.TYPE, Telephony.Sms.MESSAGE_TYPE_OUTBOX)
-                put(Telephony.Sms.THREAD_ID, request.conversation.remoteId.toLong())
+                put(Telephony.Sms.THREAD_ID, threadId)
+                subscription?.let { put(Telephony.Sms.SUBSCRIPTION_ID, it) }
             }
             val uri = context.contentResolver.insert(Telephony.Sms.CONTENT_URI, values)
                 ?: error(context.getString(R.string.sms_send_refused))
             val providerId = uri.lastPathSegment!!.toLong()
             messenfeur.linkOutgoing(request.messageId, "sms:$providerId")
 
-            val manager = smsManager(context)
+            val manager = smsManager(context, subscription)
             val parts = manager.divideMessage(text)
             val sent = ArrayList<PendingIntent?>(parts.size)
             val delivered = ArrayList<PendingIntent?>(parts.size)
@@ -281,7 +284,7 @@ class SmsService(
             val parts = mms.parts(request.media, attachment?.mimeType, attachment?.fileName, text)
             val outgoing = mms.prepare(request.conversation.remoteId.toLong(), request.recipients, parts)
             messenfeur.linkOutgoing(request.messageId, "mms:${outgoing.providerId}")
-            mms.send(outgoing, statusIntent(SmsStatusReceiver.ACTION_MMS_SENT, request.messageId, outgoing.providerId))
+            mms.send(outgoing, sendingSubscription(context, request.conversation.remoteId.toLong()), statusIntent(SmsStatusReceiver.ACTION_MMS_SENT, request.messageId, outgoing.providerId))
         } catch (_: MmsSender.TooLarge) {
             messenfeur.reportOutgoing(request.messageId, OutgoingResult.Failed(context.getString(R.string.sms_send_too_large)))
         } catch (error: Exception) {

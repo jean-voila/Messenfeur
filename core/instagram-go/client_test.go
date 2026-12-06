@@ -45,3 +45,22 @@ func TestGeneratedGroupTitles(t *testing.T) {
 		}
 	}
 }
+
+func TestRealtimeThreadIdsMapToTheInboxThread(t *testing.T) {
+	c := newClient(clientConfig{Session: &session{FBID: 1}}, emitter{})
+	c.threads["340282366841710301244276000000000001"] = &threadRef{
+		ID: "340282366841710301244276000000000001", ThreadID: "340282366841710301244276000000000002", FBID: "100000000000001", Key: 1000000000000001,
+	}
+	for _, id := range []string{"340282366841710301244276000000000001", "340282366841710301244276000000000002", "100000000000001", "1000000000000001"} {
+		if got, ok := c.canonicalThread(id); !ok || got != "340282366841710301244276000000000001" {
+			t.Fatalf("canonicalThread(%s) = %q, %v", id, got, ok)
+		}
+	}
+	// The message's own thread id is tried when the event's is unknown.
+	if got, ok := c.canonicalThread("unknown", "100000000000001"); !ok || got != "340282366841710301244276000000000001" {
+		t.Fatalf("message thread id: %q, %v", got, ok)
+	}
+	if _, ok := c.canonicalThread("unknown", ""); ok {
+		t.Fatal("an unknown thread was matched")
+	}
+}

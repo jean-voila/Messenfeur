@@ -19,6 +19,7 @@
 # iOS / Xcode
 /ios/Messenfeur.xcodeproj/
 /ios/build/
+*.ipa
 /ios/MessenfeurCore/Frameworks/
 /ios/MessenfeurCore/Sources/MessenfeurCore/Generated/
 xcuserdata/

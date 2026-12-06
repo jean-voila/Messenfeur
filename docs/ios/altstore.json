@@ -1,0 +1,38 @@
+{
+  "name": "Messenfeur",
+  "subtitle": "Messenfeur for iPhone and iPad",
+  "website": "https://jean-voila.github.io/Messenfeur/ios/",
+  "iconURL": "https://jean-voila.github.io/Messenfeur/assets/img/icon.png",
+  "tintColor": "#3437E0",
+  "apps": [
+    {
+      "name": "Messenfeur",
+      "bundleIdentifier": "fr.messenfeur",
+      "developerName": "Messenfeur contributors",
+      "subtitle": "Early iOS preview",
+      "localizedDescription": "Explore the native conversation interface and local spaces, with experimental account setup for Signal, Instagram, Messenger and WhatsApp.",
+      "iconURL": "https://jean-voila.github.io/Messenfeur/assets/img/icon.png",
+      "category": "social",
+      "appPermissions": {
+        "entitlements": [],
+        "privacy": {
+          "NSCameraUsageDescription": "Take a photo to send in a conversation.",
+          "NSMicrophoneUsageDescription": "Record voice messages in conversations."
+        }
+      },
+      "versions": [
+        {
+          "version": "0.1.0",
+          "buildVersion": "1",
+          "date": "2026-12-06",
+          "localizedDescription": "Messenfeur's first iPhone and iPad preview adds local spaces and a Liquid Glass conversation interface.\nExperimental account setup uses the shared core for Signal, Instagram, Messenger and WhatsApp.\nTelegram is available in builds configured with TDLib and application credentials.\nLive service support, background delivery and installation with AltStore still need device testing.\nSMS uses the system composer on supported devices.",
+          "downloadURL": "https://github.com/jean-voila/Messenfeur/releases/download/ios-v0.1.0/Messenfeur-iOS-0.1.0.ipa",
+          "size": 36031953,
+          "sha256": "f06c44354644c95fefd1ba919eab2b78a2b0c5ea34838121cb0bf04e52a1bec6",
+          "minOSVersion": "26.0"
+        }
+      ]
+    }
+  ],
+  "news": []
+}

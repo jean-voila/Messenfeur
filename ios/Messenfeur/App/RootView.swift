@@ -10,7 +10,9 @@ struct RootView: View {
         case .ready(let messenfeur):
             TabView {
                 Tab("Chats", systemImage: "bubble.left.and.bubble.right.fill") {
-                    InboxView(messenfeur: messenfeur, query: "")
+                    NavigationStack {
+                        InboxView(messenfeur: messenfeur, query: "")
+                    }
                 }
                 Tab("Settings", systemImage: "gearshape.fill") {
                     SettingsView()

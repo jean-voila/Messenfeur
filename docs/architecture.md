@@ -46,7 +46,7 @@ the conversations of every service; each platform has its own native interface o
 | Conversation themes | The core holds the catalogs (Instagram's themes as Instagram gives them, Messenfeur's themes, palettes and wallpapers) and works out each conversation's look in both appearances; the apps draw it | One definition for both apps. A look has three parts (theme, bubbles, wallpaper); each comes from this device's choice, then the theme chosen on this device, then the service's shared theme. Only a shared theme reaches the service. |
 | Instagram themes | Read and set through Instagram's app API with the account's app session: the catalog (`direct_v2/selectable_themes/`), a thread's theme (`direct_v2/threads/<id>/`, read when the conversation opens, at most every six hours, and after an admin message), `set_theme` to change it; through the limiter | The web inbox Messenfeur syncs carries no theme. Theme backgrounds are downloaded once and kept encrypted in the database, like the person's own wallpaper photos. The catalog comes in the light appearance; each theme's alternative is its dark variant. |
 | Spaces | Local to the device, in the core's database; a conversation is in at most one space | Spaces sort conversations of every service; no service knows them. |
-| iOS distribution | AltStore | The App Store would not accept an unofficial Instagram client. |
+| iOS distribution | An IPA that each user signs in AltStore Classic with a free Apple Account | The iOS preview has experimental account setup. See [the iOS service status](ios-services.md) for verification and platform limits. |
 
 ## State and data flow
 

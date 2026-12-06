@@ -137,7 +137,7 @@ func (c *client) publishThreads(pinnedThreads []slidetypes.WrappedThreadInfo, ed
 		})
 		seen[info.ID] = true
 		c.threadsMu.Lock()
-		c.threads[info.ID] = &threadRef{ID: info.ID, ThreadID: info.ThreadID, Key: info.ThreadKey}
+		c.threads[info.ID] = &threadRef{ID: info.ID, ThreadID: info.ThreadID, FBID: info.ThreadFBID, Key: info.ThreadKey}
 		c.threadsMu.Unlock()
 		normalized := c.normalizeThread(info)
 		normalized.Pinned = normalized.Pinned || pinned
@@ -178,15 +178,63 @@ func (c *client) publishThreads(pinnedThreads []slidetypes.WrappedThreadInfo, ed
 // Activity this close to the latest stored message is that message (or a reaction, a read).
 const staleMargin = 2000
 
-func (c *client) handleDelta(delta *slidetypes.Delta) {
-	threadID := delta.ThreadIGID
+// canonicalThread turns the ids a real-time event may name a conversation by (its id, its
+// messaging id, its long thread id or its key) into the id Messenfeur keys it by. Ephemeral
+// photos and videos come with an id other than the inbox's; keyed as they come, they made a
+// conversation of their own, without anyone in it.
+func (c *client) canonicalThread(ids ...string) (string, bool) {
 	c.threadsMu.Lock()
-	_, known := c.threads[threadID]
-	c.threadsMu.Unlock()
-	if !known && threadID != "" {
-		// A conversation started after the inbox was loaded: fetch its participants.
-		go c.refreshThread(threadID)
+	defer c.threadsMu.Unlock()
+	for _, id := range ids {
+		if id == "" {
+			continue
+		}
+		if _, ok := c.threads[id]; ok {
+			return id, true
+		}
+		for key, ref := range c.threads {
+			if ref.ThreadID == id || ref.FBID == id || (ref.Key != 0 && strconv.FormatInt(ref.Key, 10) == id) {
+				return key, true
+			}
+		}
 	}
+	return "", false
+}
+
+func (c *client) handleDelta(delta *slidetypes.Delta) {
+	var messageThread string
+	switch event := delta.Data.(type) {
+	case *slidetypes.NewMessageEvent:
+		if event.Message != nil {
+			messageThread = event.Message.ThreadFBID
+		}
+	case *slidetypes.AdminMessageEvent:
+		if event.Message != nil {
+			messageThread = event.Message.ThreadFBID
+		}
+	}
+	if threadID, known := c.canonicalThread(delta.ThreadIGID, messageThread); known {
+		c.applyDelta(delta, threadID)
+		return
+	}
+	if delta.ThreadIGID == "" {
+		c.applyDelta(delta, "")
+		return
+	}
+	// A conversation started after the inbox was loaded: its participants are fetched first,
+	// so that its messages land in it rather than in a conversation without anyone.
+	go func() {
+		threadID := delta.ThreadIGID
+		if refreshed, ok := c.refreshThread(threadID); ok {
+			threadID = refreshed
+		} else if found, ok := c.canonicalThread(delta.ThreadIGID, messageThread); ok {
+			threadID = found
+		}
+		c.applyDelta(delta, threadID)
+	}()
+}
+
+func (c *client) applyDelta(delta *slidetypes.Delta, threadID string) {
 	emit := func(fields map[string]any) {
 		fields["thread"] = threadID
 		c.emitter.emit(fields)
@@ -247,30 +295,32 @@ func (c *client) handleDelta(delta *slidetypes.Delta) {
 	}
 }
 
-// refreshThread loads a thread Messenfeur has not seen yet (a new conversation).
-func (c *client) refreshThread(threadID string) {
+// refreshThread loads a thread Messenfeur has not seen yet (a new conversation) and returns
+// the id it is keyed by.
+func (c *client) refreshThread(threadID string) (string, bool) {
 	c.lock.Lock()
 	messaging := c.messaging
 	c.lock.Unlock()
 	if messaging == nil {
-		return
+		return "", false
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), maxBackgroundWait+time.Minute)
 	defer cancel()
 	if c.limiter.wait(ctx, background, 1) != nil {
-		return
+		return "", false
 	}
 	response, err := messaging.GetThread(ctx, slidetypes.MakeGetThreadInfoRequest(threadID))
 	c.limiter.observe(err)
 	if err != nil || response == nil || response.ThreadInfo.AsIGDirectThread == nil {
-		return
+		return "", false
 	}
 	info := response.ThreadInfo.AsIGDirectThread
 	c.threadsMu.Lock()
-	c.threads[info.ID] = &threadRef{ID: info.ID, ThreadID: info.ThreadID, Key: info.ThreadKey}
+	c.threads[info.ID] = &threadRef{ID: info.ID, ThreadID: info.ThreadID, FBID: info.ThreadFBID, Key: info.ThreadKey}
 	c.threadsMu.Unlock()
 	normalized := c.normalizeThread(info)
 	c.emitter.emit(map[string]any{"type": "threads", "threads": []thread{normalized}})
+	return info.ID, true
 }
 
 func (c *client) ready() (*clientRefs, error) {

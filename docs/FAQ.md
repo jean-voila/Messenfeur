@@ -65,15 +65,19 @@ settings.
 ## Phones
 
 **Which phones are supported?**
-Android 10 or later on a 64-bit ARM phone (nearly every phone since 2017). The iOS app is coming
-soon: its code builds but has not been tested on a device yet. Testers and pull requests
-are welcome.
+Android 10 or later on a 64-bit ARM phone (nearly every phone since 2017). The iOS preview
+runs on iPhone and iPad with iOS or iPadOS 26 or later. See [iOS service parity](ios-services.md)
+for the experimental account flows and physical-device checks.
 
 **Where do I download it?**
-From the [latest GitHub release](https://github.com/jean-voila/Messenfeur/releases/latest): open
-the APK on the phone and allow the installation. Messenfeur is in beta.
+On Android, open the APK from the [latest GitHub release](https://github.com/jean-voila/Messenfeur/releases/latest)
+and allow the installation. On iOS, follow the [AltStore Classic guide](https://jean-voila.github.io/Messenfeur/ios/)
+to install the preview using a free Apple Account.
 
 **How do I update?**
-Messenfeur checks GitHub once a day when it opens and shows a notification when a new version is
+On Android, Messenfeur checks GitHub once a day when it opens and shows a notification when a new version is
 out. Install the new APK over the app: your accounts stay. Each release lists the SHA-256 of its
 APK and of the signing certificate.
+
+On iOS, install updates from AltStore Classic over the existing app, and refresh the signature
+every seven days. [iOS update and refresh steps](https://jean-voila.github.io/Messenfeur/ios/#keep-title)

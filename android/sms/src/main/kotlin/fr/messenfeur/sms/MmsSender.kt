@@ -9,6 +9,7 @@ import android.net.Uri
 import android.os.Build
 import android.provider.Telephony
 import android.telephony.SmsManager
+import android.telephony.SubscriptionManager
 import androidx.core.content.FileProvider
 import androidx.core.net.toUri
 import java.io.ByteArrayOutputStream
@@ -96,9 +97,9 @@ internal class MmsSender(private val context: Context) {
         }
     }
 
-    fun send(outgoing: Outgoing, sent: android.app.PendingIntent) {
+    fun send(outgoing: Outgoing, subscription: Int?, sent: android.app.PendingIntent) {
         val uri: Uri = FileProvider.getUriForFile(context, "${context.packageName}.files", outgoing.pdu)
-        smsManager(context).sendMultimediaMessage(context, uri, null, null, sent)
+        smsManager(context, subscription).sendMultimediaMessage(context, uri, null, null, sent)
     }
 
     /** Moves the message to the sent or failed box once the MMS service reports. */
@@ -145,6 +146,49 @@ internal class MmsSender(private val context: Context) {
     }
 }
 
-internal fun smsManager(context: Context): SmsManager =
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) context.getSystemService(SmsManager::class.java)
-    else @Suppress("DEPRECATION") SmsManager.getDefault()
+/**
+ * The SMS manager for [subscription] when one is known, else for the default SMS SIM. Without an
+ * explicit SIM, a dual-SIM phone set to "ask every time" has no default, and some (Xiaomi's among
+ * them) then refuse every message with a generic failure.
+ */
+internal fun smsManager(context: Context, subscription: Int? = null): SmsManager {
+    val id = subscription?.takeIf(SubscriptionManager::isValidSubscriptionId)
+    return when {
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> context.getSystemService(SmsManager::class.java).let { if (id != null) it.createForSubscriptionId(id) else it }
+        id != null -> @Suppress("DEPRECATION") SmsManager.getSmsManagerForSubscriptionId(id)
+        else -> @Suppress("DEPRECATION") SmsManager.getDefault()
+    }
+}
+
+/**
+ * The SIM to send from: the one the conversation last used, when it is still in the phone, else
+ * the default SMS SIM, else the phone's only or first active SIM. Null when none can be told.
+ */
+internal fun sendingSubscription(context: Context, threadId: Long?): Int? {
+    val active = activeSubscriptions(context)
+    fun usable(id: Int) = SubscriptionManager.isValidSubscriptionId(id) && (active == null || id in active)
+    val lastUsed = threadId?.let { thread ->
+        runCatching {
+            context.contentResolver.query(
+                android.provider.Telephony.Sms.CONTENT_URI,
+                arrayOf(android.provider.Telephony.Sms.SUBSCRIPTION_ID),
+                "${android.provider.Telephony.Sms.THREAD_ID} = ? AND ${android.provider.Telephony.Sms.SUBSCRIPTION_ID} >= 0",
+                arrayOf(thread.toString()),
+                "${android.provider.Telephony.Sms.DATE} DESC LIMIT 1",
+            )?.use { cursor -> if (cursor.moveToFirst()) cursor.getInt(0) else null }
+        }.getOrNull()
+    }
+    return listOfNotNull(lastUsed, SubscriptionManager.getDefaultSmsSubscriptionId(), SubscriptionManager.getDefaultSubscriptionId())
+        .firstOrNull(::usable)
+        ?: active?.firstOrNull()
+}
+
+/** The ids of the active SIMs, or null without the phone permission to list them. */
+private fun activeSubscriptions(context: Context): List<Int>? {
+    if (context.checkSelfPermission(android.Manifest.permission.READ_PHONE_STATE) != android.content.pm.PackageManager.PERMISSION_GRANTED) return null
+    return runCatching {
+        context.getSystemService(SubscriptionManager::class.java)?.activeSubscriptionInfoList.orEmpty()
+            .sortedBy { it.simSlotIndex }
+            .map { it.subscriptionId }
+    }.getOrNull()
+}

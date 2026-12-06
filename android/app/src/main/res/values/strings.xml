@@ -68,6 +68,9 @@
     <string name="conversation_play">Play</string>
     <string name="conversation_pause">Pause</string>
     <string name="conversation_media_close">Close</string>
+    <string name="conversation_save_failed">Couldn’t save</string>
+    <string name="conversation_saved_gallery">Saved to gallery</string>
+    <string name="conversation_saved">Saved</string>
     <string name="conversation_media_failed">This media could not be loaded</string>
     <string name="conversation_reply">Reply</string>
     <string name="conversation_replying_to">Replying to %1$s</string>
@@ -113,6 +116,7 @@
     <string name="compose_new_group">New group</string>
     <string name="compose_create_group">Create the group</string>
     <string name="compose_group_hint">Choose at least two people</string>
+    <string name="compose_group_hint_one">Choose who to add</string>
     <string name="compose_remove_person">Remove %1$s</string>
     <string name="requests_title">Message requests</string>
     <string name="requests_empty">No message requests</string>
@@ -534,6 +538,7 @@
     <string name="whatsapp_privacy">Keys stay on this device, encrypted. Messenfeur has no server.</string>
     <string name="whatsapp_error_network">WhatsApp can\'t be reached.</string>
     <string name="whatsapp_error_service">WhatsApp refused the link.</string>
+    <string name="whatsapp_error_expired">The code expired. Get a new one.</string>
     <string name="compose_search_whatsapp">Name or number with country code</string>
     <string name="inbox_mark_read">Mark as read</string>
     <string name="details_owner">Owner</string>
@@ -629,5 +634,20 @@
     <string name="conversation_file_unavailable">Couldn’t open this file</string>
     <string name="update_channel">Updates</string>
     <string name="update_available">Update available</string>
+    <string name="settings_support">Support</string>
+    <string name="settings_star">Star on GitHub</string>
+    <string name="settings_star_body" translatable="false">jean-voila/Messenfeur</string>
+    <string name="settings_coffee" translatable="false">Buy Me a Coffee</string>
+    <string name="update_install">Update</string>
+    <string name="update_later">Later</string>
+    <string name="update_notes">What’s new</string>
+    <string name="update_downloading">Downloading…</string>
+    <string name="update_downloading_progress">Downloading · %1$d%%</string>
+    <string name="update_installing">Installing…</string>
+    <string name="update_ready">Ready to install</string>
+    <string name="update_checking">Checking…</string>
+    <string name="update_up_to_date">Up to date</string>
+    <string name="update_failed">Update failed · Try again</string>
+    <string name="update_check">Check for updates</string>
     <string name="update_version" translatable="false">Messenfeur %1$s</string>
 </resources>

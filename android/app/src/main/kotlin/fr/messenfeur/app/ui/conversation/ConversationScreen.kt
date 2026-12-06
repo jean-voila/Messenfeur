@@ -81,6 +81,7 @@ import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.NotificationsOff
 import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.SyncProblem
 import androidx.compose.material3.AlertDialog
@@ -791,6 +792,13 @@ private fun ConversationContent(
                         composerFocusRequest++
                     })
                 }
+                val savable = (body as? MessageContent.Media)?.attachments.orEmpty().filter(fr.messenfeur.app.media.SavedMedia::canSave)
+                if (savable.isNotEmpty()) {
+                    add(MessageAction(Icons.Rounded.Download, stringResource(R.string.conversation_save)) {
+                        close()
+                        scope.launch { saveAttachments(context, savable) }
+                    })
+                }
                 if (message.state is DeliveryState.Failed) {
                     add(MessageAction(Icons.Rounded.Refresh, stringResource(R.string.conversation_retry)) { viewModel.retry(message); close() })
                 }
@@ -879,7 +887,7 @@ private fun ConversationContent(
                 waveform = null,
             )
         }
-        MediaViewer(record, onDismiss = { previewing = null })
+        MediaViewer(record, onDismiss = { previewing = null }, saveable = false)
     }
     viewingEphemeral?.let { attachment -> MediaViewer(attachment, onDismiss = { viewingEphemeral = null }, secure = true) }
 }
@@ -1081,11 +1089,25 @@ private fun MessageBubble(
                     ),
             ) {
                 val time = timeOfDay(context, message.sentAtMs)
-                Text(
-                    text = if (failed) stringResource(R.string.conversation_state_failed) + " · " + time else time,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = if (failed) colors.error else colors.onSurfaceVariant,
-                )
+                // Why it failed, as the service or the radio said it, above the retry hint.
+                val reason = (message.state as? DeliveryState.Failed)?.reason?.trim().orEmpty()
+                Column(horizontalAlignment = Alignment.End) {
+                    if (reason.isNotEmpty()) {
+                        Text(
+                            reason,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = colors.error,
+                            maxLines = 2,
+                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                            textAlign = androidx.compose.ui.text.style.TextAlign.End,
+                        )
+                    }
+                    Text(
+                        text = if (failed) stringResource(R.string.conversation_state_failed) + " · " + time else time,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (failed) colors.error else colors.onSurfaceVariant,
+                    )
+                }
                 if (showState && !failed) {
                     val icon = when (message.state) {
                         DeliveryState.Read, DeliveryState.Delivered -> Icons.Rounded.DoneAll

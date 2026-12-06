@@ -51,6 +51,7 @@ impl Drop for Secret {
 pub(crate) struct Session {
     client: TelegramClient,
     directory: PathBuf,
+    pending_secret: Mutex<Option<Zeroizing<Vec<u8>>>>,
     account: Mutex<Option<AccountId>>,
     auth: Mutex<AuthState>,
     auth_changed: Condvar,
@@ -141,13 +142,18 @@ impl Telegram {
         !lock(&self.accounts).is_empty()
     }
 
-    fn open(&self, secret: &Secret) -> CoreResult<Arc<Session>> {
+    fn open(&self, secret: &Secret, linking: bool) -> CoreResult<Arc<Session>> {
         let (api_id, api_hash) = lock(&self.config).clone().ok_or_else(|| CoreError::Service { detail: "Telegram is not available".into() })?;
         let client = TelegramClient::new().map_err(telegram_error)?;
         let directory = self.directory.join(&secret.directory);
         let session = Arc::new(Session {
             client,
             directory: directory.clone(),
+            pending_secret: Mutex::new(if linking {
+                Some(Zeroizing::new(serde_json::to_vec(secret).map_err(|error| CoreError::Storage { detail: error.to_string() })?))
+            } else {
+                None
+            }),
             account: Mutex::new(None),
             auth: Mutex::new(AuthState::WaitParameters),
             auth_changed: Condvar::new(),
@@ -235,11 +241,8 @@ impl MessenfeurCore {
                     key.extend_from_slice(uuid::Uuid::new_v4().as_bytes());
                 }
                 let secret = Secret { directory: format!("telegram-{}", uuid::Uuid::new_v4().simple()), key: key.to_vec() };
-                let session = self.telegram.open(&secret)?;
+                let session = self.telegram.open(&secret, true)?;
                 *lock(&self.telegram.setup) = Some(Arc::clone(&session));
-                // The key goes with the account once it is signed in.
-                std::fs::write(session.directory.join(".messenfeur-key"), serde_json::to_vec(&secret).unwrap_or_default())
-                    .map_err(|error| CoreError::Storage { detail: error.to_string() })?;
                 session
             }
         };
@@ -422,8 +425,8 @@ impl MessenfeurCore {
             handle: person.and_then(|person| person.handle),
             state: AccountState::Active,
         };
-        let key_file = session.directory.join(".messenfeur-key");
-        let secret = Zeroizing::new(std::fs::read(&key_file).map_err(|error| CoreError::Storage { detail: error.to_string() })?);
+        let mut pending_secret = lock(&session.pending_secret);
+        let secret = pending_secret.as_ref().ok_or_else(|| CoreError::Storage { detail: "Telegram sign-in key is unavailable".into() })?;
         // The same account signed in again: its previous instance and directory go.
         if let Ok(Some(old)) = self.store().secret(&account_id) {
             if let Ok(old) = serde_json::from_slice::<Secret>(&old) {
@@ -437,9 +440,10 @@ impl MessenfeurCore {
         {
             let store = self.store();
             store.upsert_account(&account, now_ms())?;
-            store.set_secret(&account_id, &secret, now_ms())?;
+            store.set_secret(&account_id, secret, now_ms())?;
         }
-        let _ = std::fs::remove_file(key_file);
+        pending_secret.take();
+        drop(pending_secret);
         *lock(&session.account) = Some(account_id.clone());
         lock(&self.telegram.setup).take();
         lock(&self.telegram.accounts).insert(account_id.clone(), Arc::clone(session));
@@ -449,7 +453,7 @@ impl MessenfeurCore {
     }
 
     fn open_telegram_account(&self, account: &Account, secret: &Secret) -> CoreResult<()> {
-        let session = self.telegram.open(secret)?;
+        let session = self.telegram.open(secret, false)?;
         *lock(&session.account) = Some(account.id.clone());
         let state = session.wait_change(&AuthState::WaitParameters, Duration::from_secs(30));
         if state != AuthState::Ready {
@@ -1120,6 +1124,7 @@ fn test_session(core: &MessenfeurCore, account: &AccountId) -> Arc<Session> {
     let session = Arc::new(Session {
         client: TelegramClient::detached(),
         directory: std::env::temp_dir(),
+        pending_secret: Mutex::new(None),
         account: Mutex::new(Some(account.clone())),
         auth: Mutex::new(AuthState::Ready),
         auth_changed: Condvar::new(),

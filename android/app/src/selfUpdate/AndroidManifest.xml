@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Merged into release builds that update themselves from GitHub (messenfeur.selfUpdate, on by
+  default). Builds for a store that updates apps itself, such as F-Droid, leave it out.
+-->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+</manifest>

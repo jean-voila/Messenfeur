@@ -18,7 +18,11 @@ pub(crate) struct TdJson {
 }
 
 #[cfg(target_os = "ios")]
-const NAMES: &[&str] = &["tdjson.framework/tdjson", "libtdjson.dylib"];
+const NAMES: &[&str] = &[
+    "@executable_path/Frameworks/tdjson.framework/tdjson",
+    "tdjson.framework/tdjson",
+    "libtdjson.dylib",
+];
 #[cfg(target_os = "macos")]
 const NAMES: &[&str] = &["libtdjson.dylib"];
 #[cfg(not(any(target_os = "ios", target_os = "macos")))]

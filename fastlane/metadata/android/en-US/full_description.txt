@@ -1,15 +1,16 @@
-<p>Messenfeur is an open-source messaging app that brings your conversations from <b>Signal</b>, <b>WhatsApp</b>, <b>Telegram</b>, <b>Messenger</b>, <b>Instagram</b> and <b>SMS/MMS</b> into one inbox.</p>
+<p><b>Your Instagram direct messages, without the feed.</b> Messenfeur opens straight on your Instagram DMs: conversations, groups, message requests, photos, videos, voice messages, stickers, and the posts and reels people send you, which open in place. No feed, no reels to scroll, no stories, no suggestions. It signs in the way Instagram's own Android app does, and every request goes through a limiter that keeps its traffic close to the official app's.</p>
 
-<p>It speaks each service's own protocol from your phone. There is no Messenfeur server, no account to create, no analytics and no tracking.</p>
+<p>In the same inbox: <b>WhatsApp</b>, <b>Signal</b>, <b>Telegram</b>, <b>Messenger</b> and <b>SMS/MMS</b>. Messenfeur speaks each service's own protocol from your phone. There is no Messenfeur server, no account to create, no analytics and no tracking.</p>
 
 <ul>
+<li><b>Instagram DMs</b>: replies, reactions, edits, unsending, typing, seen, mute, the conversation's shared theme, and shared posts and reels you can watch and save.</li>
 <li><b>One inbox</b>, sorted by activity, with filters per service and your own spaces. The service is always visible on each conversation.</li>
+<li><b>WhatsApp</b>, linked as a companion device like WhatsApp Web, with groups.</li>
 <li><b>Signal</b>, linked as a new device like Signal Desktop, with Signal's protocol: end-to-end encryption, groups, polls, one-to-one voice and video calls.</li>
-<li><b>WhatsApp</b>, linked as a companion device like WhatsApp Web.</li>
 <li><b>Telegram</b>, through TDLib, Telegram's own library.</li>
-<li><b>Messenger</b> and <b>Instagram</b> direct messages and groups, without stories, feeds or reels.</li>
-<li><b>SMS and MMS</b>, as the default SMS app.</li>
-<li>Replies, reactions, edits, deletion for everyone, photos, videos, GIFs, voice messages with their waveform, typing indicators, read receipts and disappearing messages, wherever the service offers them.</li>
+<li><b>Messenger</b> direct messages and groups (experimental).</li>
+<li><b>SMS and MMS</b>, as the default SMS app, on single- and dual-SIM phones.</li>
+<li>Photos, videos, GIFs and voice messages with their waveform, saved to your gallery in one tap. Typing indicators, read receipts and disappearing messages wherever the service offers them.</li>
 <li>Material 3 Expressive, light and dark themes, wallpaper colors, conversation themes and wallpapers.</li>
 <li>Messages and keys in an encrypted database, its key held by the Android Keystore.</li>
 </ul>

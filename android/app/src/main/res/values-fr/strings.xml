@@ -56,6 +56,9 @@
     <string name="conversation_play">Lire</string>
     <string name="conversation_pause">Pause</string>
     <string name="conversation_media_close">Fermer</string>
+    <string name="conversation_save_failed">Enregistrement impossible</string>
+    <string name="conversation_saved_gallery">Enregistré dans la galerie</string>
+    <string name="conversation_saved">Enregistré</string>
     <string name="conversation_media_failed">Impossible de charger ce média</string>
     <string name="conversation_reply">Répondre</string>
     <string name="conversation_replying_to">Réponse à %1$s</string>
@@ -100,6 +103,7 @@
     <string name="compose_new_group">Nouveau groupe</string>
     <string name="compose_create_group">Créer le groupe</string>
     <string name="compose_group_hint">Choisissez au moins deux personnes</string>
+    <string name="compose_group_hint_one">Choisissez qui ajouter</string>
     <string name="compose_remove_person">Retirer %1$s</string>
     <string name="requests_title">Invitations</string>
     <string name="requests_empty">Aucune invitation</string>
@@ -524,6 +528,7 @@
     <string name="whatsapp_privacy">Les clés restent chiffrées sur cet appareil. Messenfeur n’a pas de serveur.</string>
     <string name="whatsapp_error_network">WhatsApp est injoignable.</string>
     <string name="whatsapp_error_service">WhatsApp a refusé l’association.</string>
+    <string name="whatsapp_error_expired">Le code a expiré. Demandez-en un nouveau.</string>
     <string name="compose_search_whatsapp">Nom ou numéro avec indicatif</string>
     <string name="inbox_mark_read">Marquer comme lu</string>
     <string name="details_owner">Propriétaire</string>
@@ -620,4 +625,17 @@
     <string name="conversation_file_unavailable">Impossible d’ouvrir ce fichier</string>
     <string name="update_channel">Mises à jour</string>
     <string name="update_available">Mise à jour disponible</string>
+    <string name="settings_support">Soutenir</string>
+    <string name="settings_star">Mettre une étoile sur GitHub</string>
+    <string name="update_install">Mettre à jour</string>
+    <string name="update_later">Plus tard</string>
+    <string name="update_notes">Nouveautés</string>
+    <string name="update_downloading">Téléchargement…</string>
+    <string name="update_downloading_progress">Téléchargement · %1$d %%</string>
+    <string name="update_installing">Installation…</string>
+    <string name="update_ready">Prête à installer</string>
+    <string name="update_checking">Recherche…</string>
+    <string name="update_up_to_date">À jour</string>
+    <string name="update_failed">Échec de la mise à jour · Réessayer</string>
+    <string name="update_check">Rechercher une mise à jour</string>
 </resources>

@@ -107,7 +107,7 @@ func (c *client) publishThread(ctx context.Context, messaging *instameow.Client,
 		return "", withKind(errorInvalid, errors.New("Instagram returned no thread"))
 	}
 	c.threadsMu.Lock()
-	c.threads[info.ID] = &threadRef{ID: info.ID, ThreadID: info.ThreadID, Key: info.ThreadKey}
+	c.threads[info.ID] = &threadRef{ID: info.ID, ThreadID: info.ThreadID, FBID: info.ThreadFBID, Key: info.ThreadKey}
 	c.threadsMu.Unlock()
 	c.emitter.emit(map[string]any{"type": "threads", "threads": []thread{c.normalizeThread(info)}})
 	return info.ID, nil

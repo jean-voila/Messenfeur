@@ -102,8 +102,8 @@ internal fun WallpaperCropper(picture: Bitmap, onCancel: () -> Unit, onDone: (Wa
                     val shown = newScale.coerceIn(fill, fill * 6f)
                     scale = shown
                     offset = Offset(
-                        newOffset.x.coerceIn(frame.right - width * shown, frame.left),
-                        newOffset.y.coerceIn(frame.bottom - height * shown, frame.top),
+                        keepCovering(newOffset.x, frame.left, frame.right, width * shown),
+                        keepCovering(newOffset.y, frame.top, frame.bottom, height * shown),
                     )
                 }
                 val corner = with(density) { 28.dp.toPx() }
@@ -172,6 +172,16 @@ internal fun WallpaperCropper(picture: Bitmap, onCancel: () -> Unit, onDone: (Wa
             }
         }
     }
+}
+
+/**
+ * The picture's start along one axis, kept so that it covers the frame from [start] to [end].
+ * At the smallest zoom the picture is exactly as large as the frame, and rounding can leave it a
+ * fraction of a pixel smaller: it is then centred instead of clamped to an empty range.
+ */
+internal fun keepCovering(position: Float, start: Float, end: Float, extent: Float): Float {
+    val lowest = end - extent
+    return if (lowest <= start) position.coerceIn(lowest, start) else (start + end - extent) / 2f
 }
 
 /** A photo from the picker, at most 2400 pixels on its longest side, ready to frame. */

@@ -20,12 +20,14 @@ final class AppModel {
     private(set) var appearanceRevision = 0
     /// Bumped per conversation when its messages change.
     private(set) var conversationRevisions: [ConversationRef: Int] = [:]
+    private(set) var typing: [ConversationRef: Set<String>] = [:]
 
     private var listener: Task<Void, Never>?
 
     init() {
         state = Self.openCore()
         listen()
+        connectAccounts()
     }
 
     var messenfeur: Messenfeur? {
@@ -40,8 +42,34 @@ final class AppModel {
         listener?.cancel()
         try? Messenfeur.resetLocalData()
         state = Self.openCore()
+        typing.removeAll()
         inboxRevision += 1
         listen()
+    }
+
+    private func connectAccounts() {
+        guard let core = messenfeur?.core else { return }
+        Task.detached {
+            if let url = Bundle.main.url(forResource: "TelegramConfig", withExtension: "plist"),
+               let bytes = try? Data(contentsOf: url),
+               let config = try? PropertyListDecoder().decode(TelegramConfig.self, from: bytes) {
+                core.telegramConfigure(apiId: config.apiId, apiHash: config.apiHash)
+                _ = try? core.connectTelegram()
+            }
+            _ = try? core.connectSignal()
+            _ = try? core.connectInstagram()
+            _ = try? core.connectWhatsapp()
+            await self.telegramConfigured(core: core)
+        }
+    }
+
+    private func telegramConfigured(core: MessenfeurCore) {
+        if messenfeur?.core === core { inboxRevision += 1 }
+    }
+
+    private struct TelegramConfig: Decodable {
+        let apiId: Int32
+        let apiHash: String
     }
 
     private static func openCore() -> State {
@@ -67,9 +95,10 @@ final class AppModel {
                 case .incoming:
                     // Local notifications on iOS come with background refresh, not yet built.
                     break
-                case .typing:
-                    // Typing indicators are shown on Android; the iOS conversation does not draw them yet.
-                    break
+                case .typing(let reference, let participant, let active):
+                    if active { self.typing[reference, default: []].insert(participant) }
+                    else { self.typing[reference]?.remove(participant) }
+                    if self.typing[reference]?.isEmpty == true { self.typing.removeValue(forKey: reference) }
                 case .call, .history:
                     // Calls and the Signal history transfer are on Android for now.
                     break

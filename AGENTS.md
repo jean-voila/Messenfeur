@@ -40,6 +40,8 @@ scripts/tdlib-android.sh                             # TDLib for Android (long; 
 scripts/ios.sh                                      # core for iOS, Xcode project, simulator build
 ```
 
+For iOS runs and CoreSimulator startup failures, use [docs/ios-simulator.md](docs/ios-simulator.md).
+
 ## Rules
 
 ### Repository
@@ -163,4 +165,7 @@ automation. Therefore:
 - WhatsApp: linking is the maintainer's act (QR code or pairing code on the phone); never automate
   WhatsApp on the phone.
 - SMS: taking the default SMS role affects Google Messages RCS on that phone; arrange it with the
-  maintainer first.
+  maintainer first, and give the role back to the previous app afterwards.
+- A secondary test number, on the test phone's second SIM, is the counterpart for WhatsApp
+  (one-to-one and groups) and SMS tests. Like the test account, it lives only in the maintainer's
+  keychain (`CLAUDE.local.md` names the item) and never in the repository, GitHub or screenshots.

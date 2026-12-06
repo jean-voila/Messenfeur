@@ -3,18 +3,27 @@ import SwiftUI
 
 struct ConversationView: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.dismiss) private var dismiss
     let messenfeur: Messenfeur
     let reference: ConversationRef
 
     @State private var conversation: ConversationSummaryRecord?
     @State private var messages: [MessageRecord] = []
     @State private var draft = ""
+    @State private var attachments: [OutgoingMedia] = []
+    @State private var sending = false
+    @State private var composerError = false
+    @State private var showingDetails = false
+    @State private var showingPoll = false
+    @State private var conversationActionFailed = false
     @State private var share: PresentedInstagramShare?
     @State private var unsendMessageId: String?
     @State private var confirmUnsend = false
     @State private var messageActionFailed = false
     @State private var limit: UInt32 = 60
     @State private var appearance: ConversationAppearanceRecord?
+    @State private var sentTyping = false
+    @State private var replyingTo: MessageRecord?
     @Environment(\.colorScheme) private var scheme
     @FocusState private var composerFocused: Bool
 
@@ -28,7 +37,12 @@ struct ConversationView: View {
                 .environment(\.gradientSpan, screen.frame(in: .global))
                 .environment(\.bubbleColors, look?.bubbles)
         }
-        .background { if let wallpaper = look?.wallpaper { WallpaperView(wallpaper: wallpaper, core: messenfeur.core, dim: appearance?.dim ?? false) } }
+        .background {
+            if let wallpaper = look?.wallpaper {
+                WallpaperView(wallpaper: wallpaper, core: messenfeur.core, dim: appearance?.dim ?? false)
+                    .ignoresSafeArea()
+            }
+        }
         .toolbarBackground(look?.wallpaper == nil ? .automatic : .hidden, for: .navigationBar)
         .tint(look?.bubbles?.accent.color)
         .task(id: model.appearanceRevision) { await reloadAppearance() }
@@ -43,28 +57,7 @@ struct ConversationView: View {
         ScrollView {
             LazyVStack(spacing: 0) {
                 ForEach(Array(chronological.enumerated()), id: \.element.id) { index, message in
-                    let previous = index > 0 ? chronological[index - 1] : nil
-                    let next = index + 1 < chronological.count ? chronological[index + 1] : nil
-                    let startsDay = previous.map { Timestamps.day($0.sentAtMs) != Timestamps.day(message.sentAtMs) } ?? true
-                    if startsDay {
-                        Text(Timestamps.dayLabel(Timestamps.day(message.sentAtMs)))
-                            .font(.footnote.weight(.medium))
-                            .foregroundStyle(.secondary)
-                            .padding(.vertical, 12)
-                    }
-                    MessageBubble(
-                        message: message,
-                        senderName: senderName(message, previous: previous, startsDay: startsDay),
-                        joinedAbove: !startsDay && previous.map { sameRun($0, message) } == true,
-                        joinedBelow: next.map { sameRun(message, $0) && Timestamps.day($0.sentAtMs) == Timestamps.day(message.sentAtMs) } == true,
-                        showState: message.senderRemoteId == nil && (next == nil || isFailed(message)),
-                        onRetry: { retry(message) },
-                        onOpenShare: service == .instagram ? { share = PresentedInstagramShare(link: $0) } : nil,
-                        onDelete: { removeMessage(message.id, forEveryone: false) },
-                        onUnsend: service == .instagram && message.senderRemoteId == nil && message.remoteId != nil
-                            ? { confirmRemoval(message.id) } : nil
-                    )
-                    .id(message.id)
+                    messageRow(message, at: index)
                 }
             }
             .padding(.horizontal, 12)
@@ -74,36 +67,40 @@ struct ConversationView: View {
         .safeAreaInset(edge: .bottom) { composer }
         .navigationTitle(conversation?.shownTitle ?? "")
         .navigationBarTitleDisplayMode(.inline)
-        .toolbar {
-            ToolbarItem(placement: .principal) {
-                VStack(spacing: 1) {
-                    Text(conversation?.shownTitle ?? "").font(.headline).lineLimit(1)
-                    Label {
-                        Text(service.name)
-                    } icon: {
-                        Image(systemName: messenfeur.core.capabilities(service: service).endToEndEncrypted ? "lock.fill" : "lock.open.fill")
-                    }
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .labelStyle(.titleAndIcon)
-                }
-            }
-        }
-        .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
-                NavigationLink {
-                    AppearanceView(messenfeur: messenfeur, reference: reference)
-                } label: {
-                    Image(systemName: "paintpalette")
-                }
-                .accessibilityLabel(Text("Appearance"))
-            }
-        }
+        .toolbar { conversationToolbar }
         .toolbar(.hidden, for: .tabBar)
         .task(id: model.revision(of: reference)) { await reload() }
         .task(id: model.inboxRevision) { await reloadConversation() }
+        .task(id: draft) {
+            guard messenfeur.core.capabilities(service: service).typingIndicators else { return }
+            let core = messenfeur.core
+            let reference = reference
+            if draft.isEmpty {
+                stopTyping()
+            } else {
+                if !sentTyping {
+                    sentTyping = true
+                    _ = try? await coreCall { try core.setTyping(reference: reference, typing: true) }
+                }
+                do { try await Task.sleep(for: .seconds(4)) } catch { return }
+                stopTyping()
+            }
+        }
+        .onDisappear(perform: stopTyping)
         .fullScreenCover(item: $share) { share in
             InstagramShareView(core: messenfeur.core, accountId: reference.accountId, link: share.link)
+        }
+        .sheet(isPresented: $showingDetails) {
+            if let conversation { ConversationPeopleView(conversation: conversation) }
+        }
+        .sheet(isPresented: $showingPoll) {
+            ConversationPollView(core: messenfeur.core, reference: reference)
+        }
+        .alert("Couldn’t update the conversation", isPresented: $conversationActionFailed) {
+            Button("OK", role: .cancel) {}
+        }
+        .alert("Couldn’t prepare or send the message", isPresented: $composerError) {
+            Button("OK", role: .cancel) {}
         }
         .alert("Unsend this message?", isPresented: $confirmUnsend, presenting: unsendMessageId) { id in
             Button("Unsend", role: .destructive) { removeMessage(id, forEveryone: true) }
@@ -116,34 +113,173 @@ struct ConversationView: View {
         }
     }
 
+    @ToolbarContentBuilder private var conversationToolbar: some ToolbarContent {
+        ToolbarItem(placement: .principal) {
+            if let conversation { contactButton(conversation) }
+        }
+        ToolbarItemGroup(placement: .topBarTrailing) {
+            NavigationLink {
+                AppearanceView(messenfeur: messenfeur, reference: reference)
+            } label: {
+                Image(systemName: "paintpalette")
+            }
+            .accessibilityLabel(Text("Appearance"))
+            if let conversation, !conversation.request { conversationMenu(conversation) }
+        }
+    }
+
+    private func contactButton(_ conversation: ConversationSummaryRecord) -> some View {
+        let title = conversation.shownTitle
+        let isTyping = model.typing[reference]?.isEmpty == false
+        return Button {
+            showingDetails = true
+        } label: {
+            HStack(spacing: 7) {
+                ConversationAvatar(name: title, service: nil, isGroup: conversation.kind == .group, size: 25)
+                Text(title).font(.subheadline.weight(.semibold)).lineLimit(1).foregroundStyle(.primary)
+                if isTyping { Image(systemName: "ellipsis.bubble").font(.caption).accessibilityLabel(Text("Typing…")) }
+            }
+            .padding(.leading, 7)
+            .padding(.trailing, 13)
+            .frame(minHeight: 40)
+            .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .glassEffect(.regular.interactive(), in: .capsule)
+        .accessibilityLabel(Text(title))
+        .accessibilityIdentifier("conversation-contact")
+    }
+
+    private func conversationMenu(_ conversation: ConversationSummaryRecord) -> some View {
+        Menu {
+            Button(conversation.pinned ? "Unpin" : "Pin", systemImage: conversation.pinned ? "pin.slash" : "pin") {
+                updateConversation(conversation, pin: true)
+            }
+            Button(conversation.muted ? "Unmute" : "Mute", systemImage: conversation.muted ? "bell" : "bell.slash") {
+                updateConversation(conversation, pin: false)
+            }
+            if service == .signal && conversation.kind == .group {
+                Button("New poll", systemImage: "chart.bar.xaxis") { showingPoll = true }
+            }
+        } label: { Image(systemName: "ellipsis") }
+        .accessibilityLabel(Text("Conversation actions"))
+    }
+
     private var chronological: [MessageRecord] { messages.reversed() }
 
-    private var composer: some View {
-        HStack(alignment: .bottom, spacing: 8) {
-            TextField(text: $draft, axis: .vertical) {
-                Text("Message")
-            }
-            .lineLimit(1...6)
-            .focused($composerFocused)
-            .padding(.horizontal, 16)
-            .padding(.vertical, 11)
-            .glassEffect(.regular.interactive(), in: .rect(cornerRadius: 22))
+    @ViewBuilder private func messageRow(_ message: MessageRecord, at index: Int) -> some View {
+        let previous = index > 0 ? chronological[index - 1] : nil
+        let next = index + 1 < chronological.count ? chronological[index + 1] : nil
+        let day = Timestamps.day(message.sentAtMs)
+        let startsDay = previous.map { Timestamps.day($0.sentAtMs) != day } ?? true
+        if startsDay {
+            Text(Timestamps.dayLabel(day))
+                .font(.footnote.weight(.medium))
+                .foregroundStyle(.secondary)
+                .padding(.vertical, 12)
+        }
+        let capabilities = messenfeur.core.capabilities(service: service)
+        let backedByService = message.remoteId != nil
+        let onReply: (() -> Void)? = backedByService && capabilities.replies ? { beginReply(to: message) } : nil
+        let onReact: ((String?) -> Void)? = backedByService && capabilities.reactions ? { react(to: message.id, emoji: $0) } : nil
+        let onOpenShare: ((InstagramShareLink) -> Void)? = service == .instagram ? { share = PresentedInstagramShare(link: $0) } : nil
+        let onUnsend: (() -> Void)? = backedByService && capabilities.unsend && message.senderRemoteId == nil ? { confirmRemoval(message.id) } : nil
+        MessageBubble(
+            message: message,
+            senderName: senderName(message, previous: previous, startsDay: startsDay),
+            joinedAbove: !startsDay && previous.map { sameRun($0, message) } == true,
+            joinedBelow: next.map { sameRun(message, $0) && Timestamps.day($0.sentAtMs) == day } == true,
+            showState: message.senderRemoteId == nil && (next == nil || isFailed(message)),
+            onRetry: { retry(message) }, onReply: onReply, onReact: onReact, onOpenShare: onOpenShare,
+            onDelete: { removeMessage(message.id, forEveryone: false) }, onUnsend: onUnsend
+        )
+        .id(message.id)
+    }
 
-            if !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                Button(action: send) {
-                    Image(systemName: "arrow.up")
-                        .font(.body.weight(.semibold))
-                        .frame(width: 30, height: 30)
+    private func beginReply(to message: MessageRecord) {
+        replyingTo = message
+        composerFocused = true
+    }
+
+    private func stopTyping() {
+        guard sentTyping else { return }
+        sentTyping = false
+        let core = messenfeur.core
+        let reference = reference
+        Task { _ = try? await coreCall { try core.setTyping(reference: reference, typing: false) } }
+    }
+
+    private var composer: some View {
+        VStack(spacing: 6) {
+            if conversation?.request == true {
+                HStack {
+                    Button("Decline", role: .destructive) { handleRequest(accept: false) }
+                        .buttonStyle(.glass)
+                    Button("Accept") { handleRequest(accept: true) }
+                        .buttonStyle(.glassProminent)
                 }
-                .buttonStyle(.glassProminent)
-                .buttonBorderShape(.circle)
-                .accessibilityLabel(Text("Send"))
-                .transition(.scale.combined(with: .opacity))
+                .padding(.bottom, 8)
+            } else {
+                writingComposer
             }
         }
-        .animation(.spring(duration: 0.3), value: draft.isEmpty)
-        .padding(.horizontal, 12)
-        .padding(.bottom, 8)
+    }
+
+    private var writingComposer: some View {
+        VStack(spacing: 6) {
+            if let message = replyingTo {
+                HStack {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Reply").font(.caption.bold())
+                        if case .text(let text) = message.content { Text(text).font(.subheadline).lineLimit(1) }
+                    }
+                    Spacer()
+                    Button("Cancel", systemImage: "xmark") { replyingTo = nil }
+                        .labelStyle(.iconOnly)
+                        .frame(width: 44, height: 44)
+                }
+                .padding(.leading, 14)
+                .background(Color(uiColor: .secondarySystemBackground), in: .rect(cornerRadius: 16))
+                .padding(.horizontal, 12)
+            }
+            ConversationComposer(
+                text: $draft, attachments: $attachments, focused: $composerFocused,
+                core: messenfeur.core, reference: reference, service: service,
+                sending: sending, onSend: send, onError: { composerError = true }
+            )
+        }
+    }
+
+    private func handleRequest(accept: Bool) {
+        let core = messenfeur.core
+        let reference = reference
+        Task {
+            do {
+                try await coreCall {
+                    if accept { try core.acceptRequest(reference: reference) }
+                    else { try core.declineRequest(reference: reference) }
+                }
+                if !accept { dismiss() }
+            } catch { conversationActionFailed = true }
+        }
+    }
+
+    private func updateConversation(_ current: ConversationSummaryRecord, pin: Bool) {
+        let core = messenfeur.core
+        let reference = reference
+        Task {
+            do {
+                try await coreCall {
+                    if pin {
+                        try core.setConversationFlags(reference: reference, pinned: !current.pinned, muted: current.muted, archived: current.archived)
+                    } else {
+                        try core.setMuted(reference: reference, muted: !current.muted)
+                    }
+                }
+            } catch {
+                conversationActionFailed = true
+            }
+        }
     }
 
     private func sameRun(_ first: MessageRecord, _ second: MessageRecord) -> Bool {
@@ -187,11 +323,35 @@ struct ConversationView: View {
 
     private func send() {
         let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !text.isEmpty else { return }
-        draft = ""
+        guard !sending, !text.isEmpty || !attachments.isEmpty else { return }
+        sending = true
         let core = messenfeur.core
         let reference = reference
-        Task { _ = try? await coreCall { try core.sendText(reference: reference, text: text, replyTo: nil) } }
+        let reply = replyingTo?.id
+        Task {
+            defer { sending = false }
+            do {
+                while let media = attachments.first {
+                    _ = try await coreCall { try core.sendMedia(reference: reference, media: media, replyTo: reply) }
+                    attachments.removeFirst()
+                }
+                if !text.isEmpty {
+                    _ = try await coreCall { try core.sendText(reference: reference, text: text, replyTo: reply) }
+                    draft = ""
+                }
+                replyingTo = nil
+            } catch {
+                composerError = true
+            }
+        }
+    }
+
+    private func react(to id: String, emoji: String?) {
+        let core = messenfeur.core
+        Task {
+            do { try await coreCall { try core.react(messageId: id, emoji: emoji) } }
+            catch { conversationActionFailed = true }
+        }
     }
 
     private func confirmRemoval(_ id: String) {
@@ -227,6 +387,8 @@ private struct MessageBubble: View {
     let joinedBelow: Bool
     let showState: Bool
     let onRetry: () -> Void
+    let onReply: (() -> Void)?
+    let onReact: ((String?) -> Void)?
     let onOpenShare: ((InstagramShareLink) -> Void)?
     let onDelete: () -> Void
     let onUnsend: (() -> Void)?
@@ -255,6 +417,15 @@ private struct MessageBubble: View {
                 }
                 .frame(maxWidth: 300, alignment: mine ? .trailing : .leading)
                 .contextMenu {
+                    if let onReply { Button("Reply", systemImage: "arrowshape.turn.up.left", action: onReply) }
+                    if let onReact {
+                        Menu("React", systemImage: "face.smiling") {
+                            ForEach(["❤️", "👍", "😂", "😮", "😢", "🙏"], id: \.self) { emoji in
+                                Button(emoji) { onReact(emoji) }
+                            }
+                            Button("Remove reaction") { onReact(nil) }
+                        }
+                    }
                     if case .text(let text) = message.content {
                         Button("Copy", systemImage: "doc.on.doc") { UIPasteboard.general.string = text }
                     }
@@ -271,6 +442,13 @@ private struct MessageBubble: View {
                     }
                 }
                 .gesture(TapGesture().onEnded { onRetry() }, including: failed ? .all : .subviews)
+            if !message.reactions.isEmpty {
+                Text(message.reactions.map(\.emoji).joined(separator: " "))
+                    .font(.caption)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 4)
+                    .background(Color(uiColor: .secondarySystemBackground), in: .capsule)
+            }
             if showState {
                 Text("\(stateLabel) · \(Timestamps.time(message.sentAtMs))")
                     .font(.caption2)

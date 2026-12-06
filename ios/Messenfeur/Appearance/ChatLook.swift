@@ -90,7 +90,15 @@ struct WallpaperView: View {
             case .picture(let reference, let color, _):
                 color.color
                 if let image {
-                    Image(uiImage: image).resizable().scaledToFill()
+                    Color.clear.overlay {
+                        GeometryReader { proxy in
+                            Image(uiImage: image)
+                                .resizable()
+                                .scaledToFill()
+                                .frame(width: proxy.size.width, height: proxy.size.height)
+                                .clipped()
+                        }
+                    }
                 }
                 if dim {
                     (scheme == .dark ? Color.black.opacity(0.5) : Color.white.opacity(0.3))
@@ -99,7 +107,6 @@ struct WallpaperView: View {
                 Color.clear.task(id: reference) { await load() }
             }
         }
-        .ignoresSafeArea()
         .animation(.easeInOut(duration: 0.3), value: image != nil)
     }
 

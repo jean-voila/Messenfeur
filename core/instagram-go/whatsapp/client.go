@@ -13,6 +13,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"regexp"
 	"strings"
 	"sync"
 	"time"
@@ -21,6 +22,7 @@ import (
 	_ "github.com/ncruces/go-sqlite3/vfs/adiantum"
 	"github.com/rs/zerolog"
 	"go.mau.fi/whatsmeow"
+	waBinary "go.mau.fi/whatsmeow/binary"
 	"go.mau.fi/whatsmeow/proto/waCompanionReg"
 	"go.mau.fi/whatsmeow/store"
 	"go.mau.fi/whatsmeow/store/sqlstore"
@@ -82,7 +84,9 @@ type Client struct {
 	db        *sql.DB
 	container *sqlstore.Container
 	wa        *whatsmeow.Client
-	ctx       context.Context
+	// The number a pairing code was asked for, to ask again when WhatsApp wants a new one.
+	pairingPhone string
+	ctx          context.Context
 	cancel    context.CancelFunc
 
 	// Addressing mode of groups (LID or phone number), learned from their info.
@@ -156,7 +160,7 @@ func (c *Client) device(ctx context.Context) (*store.Device, error) {
 }
 
 func (c *Client) newClient(device *store.Device) *whatsmeow.Client {
-	client := whatsmeow.NewClient(device, waLog.Noop)
+	client := whatsmeow.NewClient(device, &pairWatcher{onRefresh: c.refreshPairCode, log: c.log})
 	client.EnableAutoReconnect = true
 	client.AutomaticMessageRerequestFromPhone = true
 	client.AddEventHandler(c.handle)
@@ -257,7 +261,81 @@ func (c *Client) pairPhone(client *whatsmeow.Client, phone string) (any, error) 
 	if err != nil {
 		return nil, fail(KindService, "%v", err)
 	}
+	c.pairingPhone = digits
 	return linkResult{Code: code}, nil
+}
+
+// refreshPairCode answers WhatsApp asking for a new code on the same connection: it does so when
+// the code typed on the phone did not match, and whatsmeow does not handle that request itself.
+func (c *Client) refreshPairCode() {
+	c.lock.Lock()
+	client, phone := c.wa, c.pairingPhone
+	c.lock.Unlock()
+	if client == nil || client.Store.ID != nil || phone == "" {
+		return
+	}
+	code, err := client.PairPhone(c.ctx, phone, true, whatsmeow.PairClientChrome, "Chrome (Linux)")
+	if err != nil {
+		c.emit(map[string]any{"type": "pair_failed", "message": fmt.Sprint(err)})
+		return
+	}
+	c.emit(map[string]any{"type": "pair_code", "code": code})
+}
+
+// pairWatcher is whatsmeow's logger. It logs nothing (nodes carry numbers and keys) and only
+// watches received nodes for WhatsApp's request for a new pairing code.
+type pairWatcher struct {
+	module    string
+	onRefresh func()
+	log       zerolog.Logger
+}
+
+// Warnings and errors go to the app's log without numbers: JIDs and phone numbers are masked.
+func (w *pairWatcher) Errorf(msg string, args ...any) {
+	w.log.Error().Str("module", w.module).Msg(redactNumbers(fmt.Sprintf(msg, args...)))
+}
+
+func (w *pairWatcher) Warnf(msg string, args ...any) {
+	w.log.Warn().Str("module", w.module).Msg(redactNumbers(fmt.Sprintf(msg, args...)))
+}
+
+func (w *pairWatcher) Infof(string, ...any) {}
+
+func (w *pairWatcher) Debugf(_ string, args ...any) {
+	if w.module != "Recv" || len(args) != 1 {
+		return
+	}
+	node, ok := args[0].(*waBinary.Node)
+	if !ok || node == nil || node.Tag != "notification" || node.AttrGetter().OptionalString("type") != "link_code_companion_reg" {
+		return
+	}
+	if child, found := node.GetOptionalChildByTag("link_code_companion_reg"); found {
+		// The stage only: the rest carries keys and the phone number.
+		w.log.Info().Str("stage", child.AttrGetter().OptionalString("stage")).Msg("WhatsApp pairing code")
+	}
+	if isPairCodeRefresh(node) {
+		go w.onRefresh()
+	}
+}
+
+func (w *pairWatcher) Sub(module string) waLog.Logger {
+	return &pairWatcher{module: module, onRefresh: w.onRefresh, log: w.log}
+}
+
+var longNumbers = regexp.MustCompile(`\d{6,}`)
+
+// redactNumbers masks runs of six digits or more: phone numbers, user ids, message ids.
+func redactNumbers(text string) string {
+	return longNumbers.ReplaceAllString(text, "#")
+}
+
+// isPairCodeRefresh says a node is WhatsApp's <link_code_companion_reg stage="refresh_code">.
+func isPairCodeRefresh(node *waBinary.Node) bool {
+	if node == nil || node.Tag != "notification" || node.AttrGetter().OptionalString("type") != "link_code_companion_reg" {
+		return false
+	}
+	child, ok := node.GetOptionalChildByTag("link_code_companion_reg")
+	return ok && child.AttrGetter().OptionalString("stage") == "refresh_code"
 }
 
 func (c *Client) cancelLink() {

@@ -37,6 +37,8 @@ targets:
       path: Messenfeur/Info.plist
       properties:
         CFBundleDisplayName: Messenfeur
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         CFBundleLocalizations: [en, fr]
         UILaunchScreen:
           UIColorName: LaunchBackground
@@ -45,6 +47,8 @@ targets:
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
         UISupportedInterfaceOrientations~ipad: [UIInterfaceOrientationPortrait, UIInterfaceOrientationPortraitUpsideDown, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
         ITSAppUsesNonExemptEncryption: false
+        NSCameraUsageDescription: Take a photo to send in a conversation.
+        NSMicrophoneUsageDescription: Record voice messages in conversations.
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: fr.messenfeur

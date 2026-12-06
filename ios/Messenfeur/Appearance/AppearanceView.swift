@@ -115,6 +115,16 @@ struct AppearanceView: View {
                     ChoiceCard(label: String(localized: "Theme"), selected: appearance.wallpaper == nil) {
                         choose(appearance.theme, appearance.palette, nil)
                     } content: { PlainTile(symbol: "sparkles") }
+                    PhotosPicker(selection: $photo, matching: .images) {
+                        CardFrame(label: String(localized: "Photo"), selected: appearance.wallpaper?.hasPrefix("photo:") == true, busy: false) {
+                            if let current = appearance.wallpaper, current.hasPrefix("photo:") {
+                                LookTile(look: LookRecord(bubbles: nil, wallpaper: .picture(reference: "wallpaper-image:\(current)", color: 0xFF000000, keepAs: nil)), icon: nil, core: messenfeur.core)
+                            } else {
+                                PlainTile(symbol: "photo.badge.plus")
+                            }
+                        }
+                    }
+                    .buttonStyle(.plain)
                     ForEach(catalog.wallpapers, id: \.id) { option in
                         let wallpaper = scheme == .dark ? option.dark : option.light
                         ChoiceCard(label: LookNames.name(option.id, fallback: option.name), selected: appearance.wallpaper == option.id) {
@@ -127,16 +137,6 @@ struct AppearanceView: View {
                             }
                         }
                     }
-                    PhotosPicker(selection: $photo, matching: .images) {
-                        CardFrame(label: String(localized: "Photo"), selected: appearance.wallpaper?.hasPrefix("photo:") == true, busy: false) {
-                            if let current = appearance.wallpaper, current.hasPrefix("photo:") {
-                                LookTile(look: LookRecord(bubbles: nil, wallpaper: .picture(reference: "wallpaper-image:\(current)", color: 0xFF000000, keepAs: nil)), icon: nil, core: messenfeur.core)
-                            } else {
-                                PlainTile(symbol: "photo.badge.plus")
-                            }
-                        }
-                    }
-                    .buttonStyle(.plain)
                 }
                 Toggle("Dim the wallpaper", isOn: Binding(get: { appearance.dim }, set: { setDim($0) }))
                     .padding(.horizontal, 20)
@@ -295,7 +295,7 @@ private struct RailLabel: View {
     init(_ text: LocalizedStringKey) { self.text = text }
 
     var body: some View {
-        Text(text).font(.subheadline.weight(.medium)).foregroundStyle(.secondary)
+        Text(text).font(.subheadline.weight(.medium)).foregroundStyle(Color.primary.opacity(0.72))
             .padding(.horizontal, 20).padding(.top, 10)
             .accessibilityAddTraits(.isHeader)
     }

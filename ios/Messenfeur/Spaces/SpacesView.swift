@@ -3,9 +3,11 @@ import SwiftUI
 
 /// Symbols and colors offered for spaces, shared with Android (`icon:<name>` or an emoji).
 enum SpaceStyle {
-    static let colors: [UInt32] = [
-        0xFF2F80ED, 0xFF10A090, 0xFF2C9154, 0xFFA3DA1F, 0xFFF2B01E,
-        0xFFE85C24, 0xFFDF4F88, 0xFF7A69EE, 0xFF8E8E9A, 0xFFB82318,
+    static let colors: [(value: UInt32, name: LocalizedStringResource)] = [
+        (0xFF2F80ED, "Blue"), (0xFF10A090, "Teal"), (0xFF2C9154, "Green"),
+        (0xFFA3DA1F, "Lime"), (0xFFF2B01E, "Amber"), (0xFFE85C24, "Orange"),
+        (0xFFDF4F88, "Pink"), (0xFF7A69EE, "Purple"), (0xFF8E8E9A, "Gray"),
+        (0xFFB82318, "Red"),
     ]
     static let icons: [(key: String, symbol: String)] = [
         ("work", "briefcase.fill"), ("home", "house.fill"), ("family", "person.3.fill"),
@@ -26,11 +28,23 @@ struct SpaceSymbol: View {
     var size: CGFloat = 28
     var filled = false
 
+    private var symbolColor: Color {
+        guard filled else { return .primary }
+
+        func linearComponent(_ shift: Int) -> Double {
+            let component = Double((color >> shift) & 0xFF) / 255
+            return component <= 0.04045 ? component / 12.92 : pow((component + 0.055) / 1.055, 2.4)
+        }
+
+        let luminance = 0.2126 * linearComponent(16) + 0.7152 * linearComponent(8) + 0.0722 * linearComponent(0)
+        return luminance > 0.179 ? .black : .white
+    }
+
     var body: some View {
         ZStack {
             Circle().fill(filled ? color.color : color.color.opacity(0.22))
             if let sf = SpaceStyle.sfSymbol(symbol) {
-                Image(systemName: sf).font(.system(size: size * 0.45, weight: .semibold)).foregroundStyle(filled ? .white : color.color)
+                Image(systemName: sf).font(.system(size: size * 0.45, weight: .semibold)).foregroundStyle(symbolColor)
             } else {
                 Text(symbol).font(.system(size: size * 0.5))
             }
@@ -120,8 +134,10 @@ struct SpaceEditor: View {
 
     @State private var name = ""
     @State private var symbol = SpaceStyle.emoji[0]
-    @State private var color = SpaceStyle.colors[0]
+    @State private var color = SpaceStyle.colors[0].value
     @State private var other = ""
+
+    private let choices = [GridItem(.adaptive(minimum: 44), spacing: 6)]
 
     var body: some View {
         NavigationStack {
@@ -133,7 +149,7 @@ struct SpaceEditor: View {
                     }
                 }
                 Section("Emoji or icon") {
-                    LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: 6), spacing: 10) {
+                    LazyVGrid(columns: choices, spacing: 6) {
                         ForEach(SpaceStyle.emoji, id: \.self) { emoji in
                             choice(selected: symbol == emoji) { symbol = emoji } content: { Text(emoji).font(.title3) }
                         }
@@ -147,14 +163,24 @@ struct SpaceEditor: View {
                         .onChange(of: other) { _, typed in if let first = typed.first { symbol = String(first) } }
                 }
                 Section("Color") {
-                    HStack {
-                        ForEach(SpaceStyle.colors, id: \.self) { swatch in
-                            Button { color = swatch } label: {
-                                Circle().fill(swatch.color)
-                                    .overlay { if swatch == color { Image(systemName: "checkmark").font(.caption.weight(.bold)).foregroundStyle(.white) } }
+                    LazyVGrid(columns: choices, spacing: 6) {
+                        ForEach(SpaceStyle.colors, id: \.value) { swatch in
+                            Button { color = swatch.value } label: {
+                                Circle().fill(swatch.value.color)
+                                    .overlay {
+                                        if swatch.value == color {
+                                            Image(systemName: "checkmark.circle.fill")
+                                                .symbolRenderingMode(.palette)
+                                                .foregroundStyle(.white, .black)
+                                        }
+                                    }
                                     .frame(width: 26, height: 26)
+                                    .frame(width: 44, height: 44)
+                                    .contentShape(.rect)
                             }
                             .buttonStyle(.plain)
+                            .accessibilityLabel(Text(swatch.name))
+                            .accessibilityAddTraits(swatch.value == color ? .isSelected : [])
                         }
                     }
                 }
@@ -181,10 +207,11 @@ struct SpaceEditor: View {
     private func choice(selected: Bool, action: @escaping () -> Void, @ViewBuilder content: () -> some View) -> some View {
         Button(action: action) {
             content()
-                .frame(width: 40, height: 40)
+                .frame(width: 44, height: 44)
                 .background(selected ? AnyShapeStyle(.tint.opacity(0.25)) : AnyShapeStyle(.fill.tertiary), in: .rect(cornerRadius: selected ? 12 : 20))
         }
         .buttonStyle(.plain)
+        .accessibilityAddTraits(selected ? .isSelected : [])
         .animation(.spring(duration: 0.25), value: selected)
     }
 

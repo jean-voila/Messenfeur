@@ -33,7 +33,7 @@ type Chat struct {
 	Group        bool     `json:"group"`
 	Title        string   `json:"title,omitempty"`
 	Description  string   `json:"description,omitempty"`
-	Participants []Person `json:"participants"`
+	Participants []Person `json:"participants,omitempty"`
 	Unread       *uint32  `json:"unread,omitempty"`
 	Archived     *bool    `json:"archived,omitempty"`
 	Pinned       *bool    `json:"pinned,omitempty"`
@@ -196,6 +196,8 @@ func (c *Client) onMessage(event *events.Message, history bool) {
 		return
 	}
 	chat := c.chatFor(event.Info.Chat, event.Info.IsGroup)
+	// One id for the conversation and its message: a LID may map to a number between two lookups.
+	message.Chat = chat.ID
 	c.emit(map[string]any{"type": "message", "message": message, "chat": chat, "history": history})
 }
 
@@ -582,6 +584,7 @@ func (c *Client) onHistory(event *events.HistorySync) {
 				parsed.SourceWebMsg = web
 			}
 			if message := c.normalize(parsed); message != nil {
+				message.Chat = chat.ID
 				if message.FromMe {
 					switch {
 					case web.GetStatus() >= waWeb.WebMessageInfo_READ:
