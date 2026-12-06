@@ -7,7 +7,7 @@ How Messenfeur gets into F-Droid clients, and what is ready in this repository.
 | Item | Where |
 | --- | --- |
 | Store texts in English and French (title, summary, description), Instagram direct messages first | [`fastlane/metadata/android/`](../fastlane/metadata/android/) |
-| Icon, feature graphic and phone screenshots | `fastlane/metadata/android/en-US/images/` |
+| Icon, feature graphic and six phone screenshots, in English and French | `fastlane/metadata/android/{en-US,fr-FR}/images/`, built by [`design/build-store.js`](../design/build-store.js) |
 | A changelog per `versionCode` (500 characters at most) | `fastlane/metadata/android/{en-US,fr-FR}/changelogs/<versionCode>.txt` |
 | A build without the GitHub updater and without the install permission | `-Pmessenfeur.selfUpdate=false` ([`android/app/build.gradle.kts`](../android/app/build.gradle.kts)) |
 | A draft of F-Droid's metadata file | [`docs/fdroid/fr.messenfeur.yml`](fdroid/fr.messenfeur.yml) |

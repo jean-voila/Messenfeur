@@ -56,6 +56,15 @@ that bleed off the bottom edge, no numbering. `Stories` also has `story-beta`, w
 Android beta and leaves a band empty above Instagram's bottom bar for a link sticker, and `story-download`, the last story of the series: the logo and the name centred near the top, the lower part empty for a link sticker to the latest release. Social exports go outside the repository, with
 `--context.output` (in `Stories/` and `Carousel/`).
 
+## Store artwork
+
+[`messenfeur-store.sketch`](messenfeur-store.sketch), built by [`build-store.js`](build-store.js)
+(run like `build-artwork.js`, with `build-store.js` in the command), holds what F-Droid and
+IzzyOnDroid show, in two pages, `en-US` and `fr-FR`: six phone screenshots (1080 × 1920, a title
+and one sentence above the phones, Instagram direct messages first) and the `featureGraphic`
+(1024 × 500). They are exported straight to `fastlane/metadata/android/<locale>/images/`. The
+screens come from `docs/assets/img/screens/`, including `save`, `viewer` and `support`.
+
 ## Logo board
 
 [`messenfeur-logo.sketch`](messenfeur-logo.sketch) lays out the renders of `build-logo.py` side
