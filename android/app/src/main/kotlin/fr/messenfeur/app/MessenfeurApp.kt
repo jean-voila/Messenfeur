@@ -162,7 +162,7 @@ class MessenfeurApp : Application(), SmsHost, SingletonImageLoader.Factory {
                     }
                 }
                 if (change is CoreChange.Call) {
-                    fr.messenfeur.app.calls.SignalCalls.get(this@MessenfeurApp).onSignal(change.signal)
+                    fr.messenfeur.app.calls.SignalCalling.receive(this@MessenfeurApp, change.signal)
                 }
             }
         }

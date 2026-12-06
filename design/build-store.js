@@ -118,8 +118,8 @@ const shots = [
     en: ['Instagram DMs, without the feed', 'Chats, groups and requests. The posts and reels people send you open in the conversation.'],
     fr: ['Vos DM Instagram, sans le fil', 'Discussions, groupes et invitations. Les publications et reels reçus s’ouvrent dans la conversation.']},
   {name: 'inbox', files: ['inbox'], services: true,
-    en: ['One inbox for every service', 'Instagram, WhatsApp, Signal, Telegram, Messenger and SMS, sorted by activity, with your own spaces.'],
-    fr: ['Une boîte pour tous les services', 'Instagram, WhatsApp, Signal, Telegram, Messenger et SMS, triés par activité, avec vos propres espaces.']},
+    en: ['One inbox for every service', 'Instagram, WhatsApp, Signal, Messenger and SMS, sorted by activity, with your own spaces.'],
+    fr: ['Une boîte pour tous les services', 'Instagram, WhatsApp, Signal, Messenger et SMS, triés par activité, avec vos propres espaces.']},
   {name: 'conversation', files: ['conversation'],
     en: ['Everything a conversation needs', 'Replies, reactions, photos, voice messages and polls, wherever the service has them.'],
     fr: ['Tout pour discuter', 'Réponses, réactions, photos, messages vocaux et sondages, partout où le service les propose.']},
@@ -178,8 +178,8 @@ Object.keys(pages).forEach(locale => {
 // The feature graphic (1024 x 500): the logo, the name, Instagram direct messages first, and the
 // inbox in a phone that runs off the right edge.
 const FEATURE = {
-  'en-US': ['Instagram DMs without the feed, and all your chats in one inbox', 'Instagram · WhatsApp · Signal · Telegram · Messenger · SMS'],
-  'fr-FR': ['Vos DM Instagram sans le fil, et toutes vos discussions au même endroit', 'Instagram · WhatsApp · Signal · Telegram · Messenger · SMS'],
+  'en-US': ['Instagram DMs without the feed, and all your chats in one inbox', 'Instagram · WhatsApp · Signal · Messenger · SMS'],
+  'fr-FR': ['Vos DM Instagram sans le fil, et toutes vos discussions au même endroit', 'Instagram · WhatsApp · Signal · Messenger · SMS'],
 };
 Object.keys(FEATURE).forEach((locale, k) => {
   const page = pages[locale];

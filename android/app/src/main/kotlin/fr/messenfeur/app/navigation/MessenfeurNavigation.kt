@@ -106,10 +106,10 @@ fun MessenfeurNavigation(app: MessenfeurApp, openRequests: Flow<Conversation>) {
                     onDetails = { backStack.add(ConversationDetails(destination.accountId, destination.remoteId)) },
                     onOpenShare = { backStack.add(InstagramShare(destination.accountId, it.url)) },
                     onAppearance = { backStack.add(ConversationAppearance(destination.accountId, destination.remoteId)) },
-                    onCall = { video ->
+                    onCall = if (!fr.messenfeur.app.calls.SignalCalling.available) null else { video ->
                         scope.launch {
                             val conversation = app.messenfeur.conversation(destination.reference).first()
-                            fr.messenfeur.app.calls.CallActivity.call(
+                            fr.messenfeur.app.calls.SignalCalling.start(
                                 context,
                                 destination.accountId,
                                 destination.remoteId,

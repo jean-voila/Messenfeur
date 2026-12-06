@@ -9,6 +9,7 @@ release; its format is described in [docs/releasing.md](docs/releasing.md#releas
 - Experimental account setup on iOS for Instagram, Messenger, Signal and WhatsApp, with Telegram in builds configured with TDLib.
 - An iPhone and iPad interface preview with local spaces and a guide to installing it with AltStore Classic.
 - On iOS, conversations have a Liquid Glass contact header and actions menu, a media picker, a camera shortcut, stickers and voice drafts where services support them.
+- An F-Droid build with Signal messaging and store-managed updates. Signal calls and Telegram are available in the GitHub edition.
 
 ### Fixed
 - On iOS, the inbox and settings have more readable secondary text, and the local-data deletion alert has an explicit Cancel button.

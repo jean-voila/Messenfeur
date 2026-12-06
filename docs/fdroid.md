@@ -9,7 +9,7 @@ How Messenfeur gets into F-Droid clients, and what is ready in this repository.
 | Store texts in English and French (title, summary, description), Instagram direct messages first | [`fastlane/metadata/android/`](../fastlane/metadata/android/) |
 | Icon, feature graphic and six phone screenshots, in English and French | `fastlane/metadata/android/{en-US,fr-FR}/images/`, built by [`design/build-store.js`](../design/build-store.js) |
 | A changelog per `versionCode` (500 characters at most) | `fastlane/metadata/android/{en-US,fr-FR}/changelogs/<versionCode>.txt` |
-| A build without the GitHub updater and without the install permission | `-Pmessenfeur.selfUpdate=false` ([`android/app/build.gradle.kts`](../android/app/build.gradle.kts)) |
+| A build with Signal messaging and updates managed by F-Droid | `-Pmessenfeur.fdroid=true` ([`android/app/build.gradle.kts`](../android/app/build.gradle.kts)) |
 | A draft of F-Droid's metadata file | [`docs/fdroid/fr.messenfeur.yml`](fdroid/fr.messenfeur.yml) |
 
 F-Droid reads the fastlane folder from the tagged commit: texts and screenshots are updated by
@@ -39,8 +39,9 @@ GitHub one, the app's own updater and IzzyOnDroid's updates agree on the signatu
 
 F-Droid builds the app itself from the tagged source and signs it with its own key, unless the
 build is [reproducible](https://f-droid.org/docs/Reproducible_Builds/), in which case it can
-ship the APK signed with Messenfeur's key. An F-Droid build has no GitHub updater
-(`messenfeur.selfUpdate=false`): F-Droid updates it.
+ship the APK signed with Messenfeur's key. The `-Pmessenfeur.fdroid=true` build leaves out
+RingRTC, Signal calls and the GitHub updater. It keeps Signal messaging. The F-Droid recipe skips
+TDLib and does not provide Telegram API credentials, so Telegram is hidden.
 
 1. Fork [fdroiddata](https://gitlab.com/fdroid/fdroiddata) on GitLab and add
    `metadata/fr.messenfeur.yml` from [the draft](fdroid/fr.messenfeur.yml), with the commit of
@@ -52,18 +53,4 @@ ship the APK signed with Messenfeur's key. An F-Droid build has no GitHub update
 4. After the merge, the app appears in F-Droid within a few days. New tags are picked up by
    `UpdateCheckMode`.
 
-Before step 1, three points need a decision, because F-Droid builds everything from source
-and accepts no secrets:
-
-- **Signal calls (RingRTC).** `org.signal:ringrtc-android` is a prebuilt library from
-  Signal's own Maven repository, which F-Droid does not use. Either the recipe builds RingRTC
-  and its WebRTC from source (very large, and long for F-Droid's build servers), or the F-Droid
-  build leaves calls out.
-- **Telegram.** The build needs Telegram API credentials. F-Droid cannot hold secrets: either
-  they are written in the public recipe, as other open-source Telegram clients do, or the
-  F-Droid build has no Telegram. The project's rule today keeps them out of public files.
-- **Build time.** TDLib, the Rust core and the Go library are built from source in the same
-  job; TDLib alone takes most of it.
-
-F-Droid also lists the app with the NonFreeNet anti-feature (Instagram, Messenger, WhatsApp,
-Telegram), shown to its users before they install.
+F-Droid lists the app with the NonFreeNet anti-feature for Instagram, Messenger and WhatsApp.

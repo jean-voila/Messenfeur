@@ -28,8 +28,9 @@ val releaseStoreFile = releaseSetting("release.storeFile", "MESSENFEUR_KEYSTORE"
 // Whether the app updates itself from GitHub releases (update/Updater.kt). On for the APK
 // published on GitHub; a store that updates apps itself (F-Droid) builds with
 // -Pmessenfeur.selfUpdate=false, which also leaves out the install permission.
-val selfUpdate = (findProperty("messenfeur.selfUpdate") as String? ?: System.getenv("MESSENFEUR_SELF_UPDATE"))
-    ?.toBooleanStrictOrNull() ?: true
+val fdroid = providers.gradleProperty("messenfeur.fdroid").orNull == "true"
+val selfUpdate = !fdroid && ((findProperty("messenfeur.selfUpdate") as String? ?: System.getenv("MESSENFEUR_SELF_UPDATE"))
+    ?.toBooleanStrictOrNull() ?: true)
 val releaseStorePassword = releaseSetting("release.storePassword", "MESSENFEUR_KEYSTORE_PASSWORD")
 
 
@@ -103,6 +104,14 @@ android {
     // The install permission, only in release builds that update themselves.
     if (selfUpdate) sourceSets.getByName("release").manifest.srcFile("src/selfUpdate/AndroidManifest.xml")
 
+    val callsSource = if (fdroid) "fdroid" else "signalCalls"
+    sourceSets.getByName("main").kotlin.directories.add(file("src/$callsSource/kotlin").path)
+    if (fdroid) {
+        sourceSets.matching { it.name in setOf("debug", "release", "demo") }.configureEach {
+            manifest.srcFile("src/fdroid/AndroidManifest.xml")
+        }
+    }
+
     // Wallpapers shared with the iOS app (design/wallpapers/CREDITS.md).
     sourceSets.getByName("main").assets.srcDir(rootProject.file("../design/wallpapers/assets"))
 }
@@ -128,7 +137,7 @@ dependencies {
     implementation(libs.lottie.compose)
     implementation(libs.photopicker.compose)
     implementation(libs.zxing.core)
-    implementation(libs.ringrtc)
+    if (!fdroid) implementation(libs.ringrtc)
     coreLibraryDesugaring(libs.desugar.jdk.libs)
     debugImplementation(libs.compose.ui.tooling)
     testImplementation(libs.junit)

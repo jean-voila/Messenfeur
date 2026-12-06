@@ -1,0 +1,12 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+    <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" tools:node="remove" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" tools:node="remove" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CAMERA" tools:node="remove" />
+
+    <application>
+        <activity android:name=".calls.CallActivity" tools:node="remove" />
+        <service android:name=".calls.CallService" tools:node="remove" />
+        <receiver android:name=".calls.CallActionReceiver" tools:node="remove" />
+    </application>
+</manifest>

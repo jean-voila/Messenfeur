@@ -1,18 +1,19 @@
 <p><b>Vos messages privés Instagram, sans le fil.</b> Messenfeur s'ouvre directement sur vos DM Instagram : conversations, groupes, invitations, photos, vidéos, messages vocaux, stickers, et les publications et reels qu'on vous envoie, qui s'ouvrent sur place. Ni fil, ni reels à faire défiler, ni stories, ni suggestions. La connexion se fait comme dans l'application Android d'Instagram, et chaque requête passe par un limiteur qui garde un trafic proche de celui de l'application officielle.</p>
 
-<p>Dans la même boîte : <b>WhatsApp</b>, <b>Signal</b>, <b>Telegram</b>, <b>Messenger</b> et <b>SMS/MMS</b>. Messenfeur parle le protocole de chaque service depuis votre téléphone. Il n'y a pas de serveur Messenfeur, pas de compte à créer, ni statistiques ni pistage.</p>
+<p>Dans la même boîte : <b>WhatsApp</b>, <b>Signal</b>, <b>Messenger</b> et <b>SMS/MMS</b>. Messenfeur parle le protocole de chaque service depuis votre téléphone. Il n'y a pas de serveur Messenfeur, pas de compte à créer, ni statistiques ni pistage.</p>
 
 <ul>
 <li><b>DM Instagram</b> : réponses, réactions, modifications, annulation d'envoi, saisie, vu, sourdine, thème partagé de la conversation, et publications et reels partagés à regarder et enregistrer.</li>
 <li><b>Une seule boîte</b>, triée par activité, avec des filtres par service et vos propres espaces. Le service reste visible sur chaque conversation.</li>
 <li><b>WhatsApp</b>, associé comme appareil compagnon, comme WhatsApp Web, avec les groupes.</li>
-<li><b>Signal</b>, associé comme un nouvel appareil, comme Signal Desktop, avec le protocole de Signal : chiffrement de bout en bout, groupes, sondages, appels vocaux et vidéo à deux.</li>
-<li><b>Telegram</b>, via TDLib, la bibliothèque de Telegram.</li>
+<li><b>Signal</b>, associé comme un nouvel appareil, comme Signal Desktop, avec le protocole de Signal : chiffrement de bout en bout, groupes, sondages.</li>
 <li>Les messages privés et groupes <b>Messenger</b> (expérimental).</li>
 <li><b>SMS et MMS</b>, comme application SMS par défaut, avec une ou deux SIM.</li>
 <li>Photos, vidéos, GIF et messages vocaux avec leur forme d'onde, enregistrés dans la galerie en un geste. Indicateurs de saisie, accusés de lecture et messages éphémères, partout où le service les propose.</li>
 <li>Material 3 Expressive, thèmes clair et sombre, couleurs du fond d'écran, thèmes et fonds de conversation.</li>
 <li>Messages et clés dans une base chiffrée, dont la clé est gardée par le Keystore Android.</li>
 </ul>
+
+<p>Les appels vocaux et vidéo Signal et Telegram sont disponibles dans l’édition GitHub.</p>
 
 <p>Utiliser Instagram, Messenger ou WhatsApp depuis une application tierce est contraire aux conditions de Meta : le service peut demander de confirmer votre identité, ou restreindre le compte. Messenfeur n'est ni fait par Signal, Meta, WhatsApp, Instagram, Telegram ou Google, ni affilié à eux.</p>
