@@ -1,0 +1,133 @@
+name: Ultimate APK
+
+on:
+  push:
+    branches: [ultimate]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: ultimate-apk-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  apk:
+    name: Build Ultimate APK
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      ANDROID_ABIS: arm64-v8a
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Apply Ultimate sources from patch bundles
+        run: |
+          set -euo pipefail
+          if [ ! -f patches/MANIFEST ]; then
+            echo "patches/MANIFEST missing; nothing to apply"
+            exit 0
+          fi
+          missing=""
+          while IFS= read -r f; do
+            [ -z "$f" ] && continue
+            if [ ! -f "patches/$f" ]; then missing="$missing $f"; fi
+          done < patches/MANIFEST
+          if [ -n "$missing" ]; then
+            echo "chunks not uploaded yet:$missing; ending this run early"
+            exit 0
+          fi
+          : > /tmp/ultimate.patch
+          while IFS= read -r f; do
+            [ -z "$f" ] && continue
+            base64 -d "patches/$f" | gunzip -c >> /tmp/ultimate.patch
+          done < patches/MANIFEST
+          applied=0
+          if git apply --check /tmp/ultimate.patch; then
+            git apply /tmp/ultimate.patch
+            applied=1
+          else
+            echo "main patch already applied"
+          fi
+          for fp in patches/fix-*.patch; do
+            [ -e "$fp" ] || continue
+            if git apply --check "$fp"; then
+              git apply "$fp"
+              applied=1
+            else
+              echo "fix already applied: $fp"
+            fi
+          done
+          if [ "$applied" = 1 ]; then
+            git config user.name "messenfeur-bot"
+            git config user.email "actions@users.noreply.github.com"
+            git add -A
+            git commit -m "Apply Ultimate sources [skip ci]" -m "P1-P4 implementation applied from the patch bundles in patches/."
+            git push origin HEAD:ultimate
+            echo "Sources committed to the ultimate branch."
+          fi
+
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "21"
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: core
+      - name: Android SDK packages
+        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "platforms;android-37.2" "ndk;30.0.16248370" > /dev/null
+      - name: Cache cargo-ndk
+        id: cache_cargo_ndk
+        uses: actions/cache@v4
+        with:
+          path: ~/.cargo/bin/cargo-ndk
+          key: cargo-ndk-locked-v1
+      - name: Install cargo-ndk
+        if: steps.cache_cargo_ndk.outputs.cache-hit != 'true'
+        run: cargo install cargo-ndk --locked
+      - name: Protocol Buffers compiler
+        run: sudo apt-get update -q && sudo apt-get install -y -q protobuf-compiler
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: core/instagram-go/go.mod
+          cache-dependency-path: core/instagram-go/go.sum
+      - uses: gradle/actions/setup-gradle@v5
+      - name: Assemble debug APK
+        working-directory: android
+        run: |
+          set -o pipefail
+          ./gradlew --no-daemon :app:assembleDebug 2>&1 | tee /tmp/gradle-build.log
+      - name: Publish APK to GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          apk="$(ls android/app/build/outputs/apk/debug/*.apk | head -n 1)"
+          ls -lh "$apk"
+          sha256sum "$apk"
+          if gh release view ultimate-apk -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload ultimate-apk "$apk" --clobber -R "$GITHUB_REPOSITORY"
+          else
+            gh release create ultimate-apk "$apk" --title "Messenfeur Ultimate (debug APK)" --notes "Automated build from the ultimate branch (arm64-v8a, debug-signed). Allow unknown sources to install." -R "$GITHUB_REPOSITORY"
+          fi
+      - name: Upload build log on failure
+        if: failure()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          cp /tmp/gradle-build.log build-error.log 2>/dev/null || { echo "no gradle log found"; exit 0; }
+          if gh release view ultimate-apk -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload ultimate-apk build-error.log --clobber -R "$GITHUB_REPOSITORY"
+          else
+            gh release create ultimate-apk build-error.log --title "Messenfeur Ultimate (debug APK)" --notes "Build in progress; this asset is the error log of the last failed attempt." -R "$GITHUB_REPOSITORY"
+          fi
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: messenfeur-ultimate-apk
+          path: android/app/build/outputs/apk/debug/*.apk
